@@ -1,0 +1,263 @@
+import { describe, expect, test } from 'bun:test';
+import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
+import { readNumericPath, writeNumericPath } from '../core/reactions.js';
+import { refreshResolvedColors } from '../core/paint.js';
+import { EmberPalette } from '../core/presets.js';
+import { backdropDefinition } from './layers/backdrop.js';
+import { lookaheadDefinition } from './layers/lookahead-waveform.js';
+import { oscilloscopeDefinition } from './layers/oscilloscope.js';
+import { psyscopeDefinition } from './layers/psyscope.js';
+import { radialDefinition } from './layers/radial.js';
+import { goniometerDefinition } from './layers/goniometer.js';
+import { spatialMetersDefinition } from './layers/spatial-meters.js';
+import { createDefaultRegistry } from './registry.js';
+import { spectrumDefinition } from './layers/spectrum.js';
+
+describe('built-in layer paint and view schemas', () => {
+	test('spectrum paint resolves colors and expands palettes with explicit overrides', () => {
+		expect(resolveLayerParams(spectrumDefinition, { gain: 2 })).toEqual({ gain: 2 });
+		expect(resolveLayerParams(spectrumDefinition, { gain: -1 })).toEqual({ gain: 0 });
+		expect(spectrumDefinition.paint?.defaults).not.toHaveProperty('width');
+
+		const defaults = resolveLayerPaint(spectrumDefinition.paint, {});
+		expect(defaults.style).toBe('fill');
+		expect(defaults.thickness).toBe(2);
+		expect(defaults.foreground.color).toBe('#7c8cf8');
+		expect(defaults.foreground.hue).toBe(0);
+		expect(defaults.foreground.opacity).toBe(1);
+		expect(defaults.peaks.show).toBe(false);
+
+		const palettePaint = resolveLayerPaint(spectrumDefinition.paint, {
+			palette: EmberPalette
+		});
+		expect(palettePaint.foreground.gradient).toBe(true);
+		expect(palettePaint.peaks.color.color).toBe('#fbbf24');
+		const explicit = resolveLayerPaint(spectrumDefinition.paint, {
+			palette: EmberPalette,
+			foreground: '#00ff00',
+			style: 'bars',
+			thickness: 99
+		});
+		expect(explicit.foreground.gradient).toBe(false);
+		expect(explicit.foreground.color).toBe('#00ff00');
+		expect(explicit.style).toBe('bars');
+		expect(explicit.thickness).toBe(64);
+
+		const invalid = resolveLayerPaint(spectrumDefinition.paint, { style: 'nope' });
+		expect(invalid.style).toBe('fill');
+		const view = resolveLayerView(spectrumDefinition.view, { bands: 64 });
+		expect(view.bands).toBe(64);
+		expect(view.minHz).toBe(20);
+		expect(spectrumDefinition.data?.spectrum).toBeTypeOf('function');
+	});
+
+	test('radial spectrum owns its style and arrangement instead of overwriting mode', () => {
+		expect(radialDefinition.paint?.defaults).not.toHaveProperty('width');
+		expect(resolveLayerParams(radialDefinition, {})).toEqual({
+			radius: 0.32,
+			gain: 1,
+			mirror: true
+		});
+		const paint = resolveLayerPaint(radialDefinition.paint, {
+			arrangement: 'gapped',
+			thickness: 6,
+			foreground: { color: '#ff0000', hue: 10 }
+		});
+		expect(paint.arrangement).toBe('gapped');
+		expect(paint.thickness).toBe(6);
+		expect(paint.left).toBeNull();
+		expect(paint.right).toBeNull();
+		expect(paint.foreground.hue).toBe(10);
+		const withLeft = resolveLayerPaint(radialDefinition.paint, {
+			left: '#111111',
+			right: '#222222'
+		});
+		expect(withLeft.left?.color).toBe('#111111');
+		expect(withLeft.right?.color).toBe('#222222');
+
+		const base = resolveLayerPaint(radialDefinition.paint, { foreground: '#ff0000' });
+		const frame = { ...base, foreground: { ...base.foreground } };
+		const before = frame.foreground.key;
+		writeNumericPath(frame, 'foreground.hue', 30);
+		refreshResolvedColors(frame);
+		expect(readNumericPath(frame, 'foreground.hue')).toBe(30);
+		expect(frame.foreground.key).not.toBe(before);
+		expect(base.foreground.hue).toBe(0);
+	});
+
+	test('non-spectral layers declare no spectrum request and own their view/params', () => {
+		for (const definition of [
+			backdropDefinition,
+			oscilloscopeDefinition,
+			lookaheadDefinition,
+			psyscopeDefinition,
+			goniometerDefinition,
+			spatialMetersDefinition
+		]) {
+			expect(definition.data?.spectrum).toBeUndefined();
+		}
+		expect(backdropDefinition.view).toBeUndefined();
+
+		const oscilloscopeView = resolveLayerView(oscilloscopeDefinition.view, {
+			channel: 'left',
+			points: 2048
+		});
+		expect(oscilloscopeView).toEqual({ channel: 'left', points: 2048 });
+		expect(resolveLayerView(oscilloscopeDefinition.view, {})).toEqual({
+			channel: 'mix',
+			points: 1024
+		});
+		const oscilloscopePaint = resolveLayerPaint(oscilloscopeDefinition.paint, {
+			style: 'line',
+			color: '#ff0000'
+		});
+		expect(oscilloscopePaint.style).toBe('line');
+		expect(oscilloscopePaint.color.color).toBe('#ff0000');
+		expect(oscilloscopePaint.zeroLine.show).toBe(true);
+
+		const lookaheadView = resolveLayerView(lookaheadDefinition.view, {
+			peaks: 64,
+			windowBeats: 8
+		});
+		expect(lookaheadView).toEqual({ peaks: 64, windowBeats: 8 });
+		expect(resolveLayerParams(lookaheadDefinition, {})).toEqual({
+			gain: 1,
+			playheadFraction: 0.25
+		});
+		const lookaheadPaint = resolveLayerPaint(lookaheadDefinition.paint, {
+			color: '#ff000080'
+		});
+		expect(lookaheadPaint.color.opacity).toBeCloseTo(128 / 255, 2);
+		expect(lookaheadPaint.grid.show).toBe(true);
+		expect(lookaheadPaint.onsets.color.opacity).toBeCloseTo(0.95, 2);
+		expect(lookaheadPaint.playhead.show).toBe(true);
+
+		const psyscopeView = resolveLayerView(psyscopeDefinition.view, {
+			channels: ['left', 'left', 'bogus', 'mix']
+		});
+		expect(psyscopeView.channels).toEqual(['left', 'mix']);
+		expect(psyscopeView.beats).toBe(1);
+		const psyscopePaint = resolveLayerPaint(psyscopeDefinition.paint, {
+			left: '#111111',
+			right: '#222222',
+			mix: '#333333',
+			style: 'ghost'
+		});
+		expect(psyscopePaint.left.color).toBe('#111111');
+		expect(psyscopePaint.right.color).toBe('#222222');
+		expect(psyscopePaint.mix.color).toBe('#333333');
+		expect(psyscopePaint.style).toBe('ghost');
+		const psyscopePalette = resolveLayerPaint(psyscopeDefinition.paint, {
+			palette: { left: '#aaaaaa', accent: '#bbbbbb' }
+		});
+		expect(psyscopePalette.left.color).toBe('#aaaaaa');
+		expect(psyscopePalette.right.color).toBe('#bbbbbb');
+
+		const goniometerView = resolveLayerView(goniometerDefinition.view, { points: 1024 });
+		expect(goniometerView.windowSeconds).toBe(0.035);
+		expect(goniometerView.points).toBe(1024);
+		expect(goniometerDefinition.data).toBeUndefined();
+		expect(resolveLayerParams(goniometerDefinition, {})).toEqual({ radius: 0.82 });
+		expect(resolveLayerParams(goniometerDefinition, { radius: 5 })).toEqual({ radius: 1.5 });
+		const goniometerPaint = resolveLayerPaint(goniometerDefinition.paint, {
+			style: 'both',
+			points: { color: EmberPalette.foreground, size: 5, gain: 2 },
+			curve: { opacity: 0.4 },
+			ring: { show: false },
+			axes: { show: false },
+			diagonals: { show: false }
+		});
+		expect(goniometerPaint.style).toBe('both');
+		expect(goniometerPaint.points.color.gradient).toBe(true);
+		expect(goniometerPaint.points.size).toBe(5);
+		expect(goniometerPaint.points.gain).toBe(2);
+		expect(goniometerPaint.curve.opacity).toBe(0.4);
+		expect(goniometerPaint.ring.show).toBe(false);
+		expect(goniometerPaint.axes.show).toBe(false);
+		expect(goniometerPaint.diagonals.show).toBe(false);
+		const goniometerPalette = resolveLayerPaint(goniometerDefinition.paint, {
+			palette: { points: '#111111', ring: '#222222' }
+		});
+		expect(goniometerPalette.points.color.color).toBe('#111111');
+		expect(goniometerPalette.ring.color.color).toBe('#222222');
+
+		expect(spatialMetersDefinition.view).toBeUndefined();
+		expect(spatialMetersDefinition.data).toBeUndefined();
+		expect(resolveLayerParams(spatialMetersDefinition, { showBalance: false })).toEqual({
+			showCorrelation: true,
+			showWidth: true,
+			showBalance: false
+		});
+		const metersPaint = resolveLayerPaint(spatialMetersDefinition.paint, {
+			palette: { fill: EmberPalette.foreground, labels: '#abcdef' },
+			track: { color: '#112233' },
+			background: { show: true },
+			labels: { placement: 'inside', format: 'percent' },
+			thickness: 99,
+			inset: 1
+		});
+		expect(metersPaint.fill.color.gradient).toBe(true);
+		expect(metersPaint.track.color.color).toBe('#112233');
+		expect(metersPaint.background.show).toBe(true);
+		expect(metersPaint.labels.placement).toBe('inside');
+		expect(metersPaint.labels.format).toBe('percent');
+		expect(metersPaint.labels.color.color).toBe('#abcdef');
+		expect(metersPaint.thickness).toBe(64);
+		expect(metersPaint.inset).toBe(0.45);
+
+		const backdropPaint = resolveLayerPaint(backdropDefinition.paint, {});
+		expect(backdropPaint.gradient.gradient).toBe(true);
+		expect(backdropPaint.tint.color).toBe('#0d121f');
+		const backdropPalette = resolveLayerPaint(backdropDefinition.paint, {
+			palette: EmberPalette
+		});
+		expect(backdropPalette.gradient.stops[0].color).toBe('#fb923c');
+		const backdropExplicit = resolveLayerPaint(backdropDefinition.paint, {
+			palette: EmberPalette,
+			gradient: '#123456'
+		});
+		expect(backdropExplicit.gradient.color).toBe('#123456');
+	});
+
+	test('style aliases validate for oscilloscope and psyscope', () => {
+		for (const style of ['fill', 'smooth', 'line', 'ghost'] as const) {
+			expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style }).style).toBe(style);
+			expect(resolveLayerPaint(psyscopeDefinition.paint, { style }).style).toBe(style);
+		}
+		expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style: 'bogus' }).style).toBe(
+			'fill'
+		);
+		expect(resolveLayerPaint(psyscopeDefinition.paint, { style: 'bogus' }).style).toBe('fill');
+	});
+
+	test('backdrop and oscilloscope params metadata expose flat controls', () => {
+		expect(backdropDefinition.params?.src).toMatchObject({
+			label: 'Video URL',
+			default: ''
+		});
+		expect(oscilloscopeDefinition.params?.gain).toMatchObject({
+			label: 'Gain',
+			min: 0,
+			max: 3,
+			step: 0.01,
+			default: 1
+		});
+		expect(oscilloscopeDefinition.params?.windowSeconds).toMatchObject({
+			label: 'Window (seconds)',
+			min: 0.01,
+			max: 1,
+			step: 0.01,
+			default: 0.1
+		});
+		// Nested trigger params are schema-owned but intentionally omitted from flat LayerParamMeta.
+		expect(oscilloscopeDefinition.params).not.toHaveProperty('trigger');
+	});
+
+	test('default registry registers both spatial layers and drops the combined spatial type', () => {
+		const registry = createDefaultRegistry();
+		expect(registry.has('goniometer')).toBe(true);
+		expect(registry.has('spatial-meters')).toBe(true);
+		expect(registry.has('spatial')).toBe(false);
+		expect(registry.types()).toHaveLength(8);
+	});
+});
