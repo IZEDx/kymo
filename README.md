@@ -24,26 +24,28 @@ Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [
 
 Use Bun for everything (`bun`, `bunx`, `bun run`).
 
-| Command                                   | Purpose                                                                       |
-| ----------------------------------------- | ----------------------------------------------------------------------------- |
-| `bun run dev`                             | Start the SvelteKit demo server.                                              |
-| `bun run build`                           | Build the demo at `/` and package the library (`svelte-package` + `publint`). |
-| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.       |
-| `bun run preview`                         | Preview the production demo build.                                            |
-| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                |
-| `bun run check:pages`                     | Build and verify the static Pages routes, fallback and assets under `/kymo/`. |
-| `bun run check`                           | Run `svelte-check`.                                                           |
-| `bun run lint`                            | Run ESLint, including the package boundary rules.                             |
-| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                    |
-| `bun run docs:check`                      | Run the documentation checker.                                                |
-| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                          |
-| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).              |
-| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                          |
-| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.             |
+| Command                                   | Purpose                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------- |
+| `bun run dev`                             | Start the SvelteKit demo server.                                                 |
+| `bun run build`                           | Build the demo at `/` and package the library (`svelte-package` + `publint`).    |
+| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.          |
+| `bun run preview`                         | Preview the production demo build.                                               |
+| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                   |
+| `bun run check:pages`                     | Build and verify the static Pages routes, fallback and assets under `/kymo/`.    |
+| `bun run deploy:pages`                    | Build, verify and force-update the orphan `gh-pages` branch with `build-pages/`. |
+| `bun run check`                           | Run `svelte-check`.                                                              |
+| `bun run lint`                            | Run ESLint, including the package boundary rules.                                |
+| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                       |
+| `bun run docs:check`                      | Run the documentation checker.                                                   |
+| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                             |
+| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).                 |
+| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                             |
+| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                |
 
 `bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium. Run it
 before closing changes that touch rendering, WebGL, audio wiring or demo routes. Run `bun run check:pages` when
-changing the static Pages build, base path or demo static assets.
+changing the static Pages build, base path or demo static assets. `bun run deploy:pages` builds, verifies and
+force-updates only the orphan `gh-pages` branch with `build-pages/`; see [docs/operations/deploy.md](docs/operations/deploy.md).
 
 ## Quick usage
 
@@ -243,7 +245,7 @@ for custom layers, reactions and signals.
 The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/waveform`,
 `/psyscope`, `/spatial` and an index at `/`. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
-for the static build, local `/kymo/` preview and GitHub Pages workflow. The root layout is a shared app shell: a sidebar with home/overview and
+for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell: a sidebar with home/overview and
 demo links (active state via `$app/state` `page.url.pathname`), a scrollable content area, and a persistent bottom
 player bar. There is no back button.
 

@@ -23,7 +23,7 @@ over global agent guidance or templates. Among local documents, the ownership ta
 | `docs/decisions.md`         | Durable decisions and their rationale, including rejected alternatives worth remembering.                                                  |
 | `docs/specs/`               | Active specifications only; `.gitkeep` keeps the folder present when none exist. Unfinished multi-commit changes go here.                  |
 | `docs/extending.md`         | Guide for adding layers, reactions and signals, with minimal templates in `docs/templates/`.                                               |
-| `docs/operations/deploy.md` | Static demo hosting: `/kymo/` base, Pages build and local preview commands, GitHub Pages workflow and repository settings.                 |
+| `docs/operations/deploy.md` | Static demo hosting: `/kymo/` base, Pages build/preview/check commands, zero-CI `gh-pages` branch deploy and Pages settings.               |
 
 ## Update triggers
 

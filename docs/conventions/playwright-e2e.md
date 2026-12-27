@@ -18,8 +18,8 @@ Do not install a second conflicting Playwright skill.
   are generated deterministically for tests; tests that rely on media must reset playback or route state in `finally`.
 - The browser suite is separate from the fast `bun run verify` gate. Name `bun run test:e2e` in `README.md`; run it
   before closing changes that touch rendering, the canvas, audio or browser-visible surfaces. The static Pages
-  artifact has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
-  `/kymo/` for every route, fallback, navigation and artifact file.
+  build has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
+  `/kymo/` for every route, fallback, navigation and build file.
 - Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, one persistent
   layout-owned `<audio controls>` in the bottom player bar, and a rendered WebGL canvas (async top-level pre-analysis
   means status text may appear after a longer timeout). Smoke tests should verify sidebar links and active state,

@@ -780,18 +780,20 @@ path `/kymo/`, while the package build, dev server and e2e keep the root base an
 
 **Decision.** Use `@sveltejs/adapter-static` with `fallback: '404.html'`, prerender all routes from the root layout
 alongside `ssr = false`, and make the base path mode-driven: Vite `pages` mode sets `paths.base = '/kymo'` and writes
-to `build-pages/`, while normal builds keep the empty base and write to `build/`. `bun run build:pages` runs only
-`vite build --mode pages` (no `prepack`), and the Pages workflow uploads only `build-pages/`. Route links use
-`resolve(...)`, static media uses `asset(...)` from `$app/paths`, and `static/.nojekyll` ships in the artifact.
-`scripts/preview-pages.ts` serves the artifact under `/kymo/` with extensionless HTML resolution and `404.html`
-fallback; `scripts/check-pages.ts` verifies routes, fallback, navigation and every artifact file via HTTP/Playwright.
+to `build-pages/`; normal builds keep the empty base and write to `build/`. `bun run build:pages` runs only
+`vite build --mode pages` (no `prepack`). `bun run deploy:pages` (`scripts/deploy-pages.ts`) builds and verifies
+`build-pages/`, stages it with a temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and
+force-updates only `refs/heads/gh-pages`; `main` stays clean. Route links use `resolve(...)`, static media uses
+`asset(...)` from `$app/paths`, and `static/.nojekyll` ships in the build. `scripts/preview-pages.ts` and
+`scripts/check-pages.ts` serve and verify `/kymo/` routes, fallback and build files; Pages serves `gh-pages` `/ (root)`.
 
 **Why.** A static adapter with prerendered shells and a 404 fallback makes deep links and reloads work without a
-server, while keeping library output and base-less dev/e2e behavior isolated. The base path is a build mode rather
-than a runtime guess, so normal development and tests need no prefix changes.
+server while keeping library output and base-less dev/e2e isolated. The base path is a build mode, not a runtime
+guess; an orphan branch avoids CI and leaves `main` clean.
 
-**Alternatives and consequences.** Keeping `adapter-auto` would not produce a deployable static artifact without an
-environment-specific adapter selection. Enabling SSR was rejected because WebGL, Web Audio and browser decode are
-client-only and the layout already opts out with `ssr = false`. Runtime base-path detection and hardcoded `/kymo/`
-links were rejected because they break local dev/e2e or root deployments. Repository Pages settings must select
-GitHub Actions (`build_type=workflow`); the workflow does not enable Pages.
+**Alternatives and consequences.** GitHub Actions Pages deployment was rejected: it adds CI-only configuration and
+depends on Actions availability and Pages build-type settings for output that can be produced locally. Keeping
+`adapter-auto` would not produce a deployable static build without an environment-specific selection. Enabling SSR
+was rejected because WebGL, Web Audio and browser decode are client-only and the layout opts out with `ssr = false`.
+Runtime base-path detection and hardcoded `/kymo/` links were rejected because they break local dev/e2e or root
+deployments; force-updating `main` or committing `build-pages/` to it was rejected (only `refs/heads/gh-pages`).
