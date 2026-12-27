@@ -199,7 +199,8 @@ function checkMarkdownLinks(text: string, file: string): void {
  * turns a page a reader can use into one they skip. The number is generous on purpose: the point is to
  * catch a runaway, not to trim a careful document.
  */
-// Active specifications may run longer than ordinary documentation.
+// Active specifications share this 800-line ceiling with long documents; there is no lower spec-specific
+// limit (the ceiling is at least 500 and nothing lower).
 const MAX_LINES = 800;
 
 function checkSize(text: string, file: string): void {

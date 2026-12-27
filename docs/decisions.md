@@ -297,43 +297,43 @@ reactively (not destructure once), and demo routes stay client-only. An element-
 retired because it duplicated media lifecycle ownership once the demo shell owned the audio element (see the demo shell
 decision below).
 
-## Demo shell with layout-owned player bar and context audio getter
+## Demo sidebar player, context audio getter and waveform seeker
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-27
 - **Status:** accepted
 
-**Context.** Each demo route previously owned its own `<audio>` element and per-route navigation link. SvelteKit
-client-side navigation remounted the element (resetting playback and the player UI), repeated controls on every page,
-and the fullscreen demo used a fixed viewport overlay that covered any shared navigation. The element-owning analyzer
-wrapper component coupled media-element ownership to analyzer lifecycle, which the pages did not need once the layout
-owned the element.
+**Context.** Per-route `<audio>` elements remounted on client navigation (resetting playback and player UI) and the
+fullscreen demo used a fixed overlay; a bottom native-controls bar still lacked track selection, seeking and volume.
 
-**Decision.** The root demo layout (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar
-`<nav aria-label="Demos">` (Overview plus `Spectrum`, `Fullscreen`, `Waveform`, `Psyscope`, `Spatial`, using
-`resolve(...)` and `aria-current="page"` from `$app/state` `page.url.pathname`), a bounded scrollable `<main>` content
-area, and a persistent bottom player bar owning the single native `<audio controls preload="auto">` for
-`DEMO_AUDIO_URL`. The layout passes the element to pages as a live getter through Svelte's
-`createContext<() => HTMLAudioElement | null>()` in `src/routes/demo-audio-context.ts`; pages read the getter
-synchronously before any top-level await and call `useMediaAnalyzer` themselves with their per-page options, showing a
-visible alert if `binding.error` is set. Because browsers allow only one `MediaElementAudioSourceNode` per media
-element, the demo shell also shares one `AudioContext` from `src/routes/demo-audio-source.ts` that caches the source
-node and keeps the element connected to the speakers between page analyzers. The fullscreen demo root fills the layout
-content area between the sidebar and player bar with no fixed viewport overlay. Retire the element-owning analyzer
-wrapper component from `kymo/svelte` in favor of `useMediaAnalyzer` and remove the per-route back control and all back
-links.
+**Decision.** The root layout (`src/routes/+layout.svelte`) is a responsive shell with sidebar `<nav aria-label="Demos">`
+links (`resolve(...)`, active `aria-current="page"`) and a sticky `Audio player` region at the bottom of the sidebar,
+plus a bounded scrollable `<main>`. `DemoPlayer.svelte` drives one hidden layout-owned `<audio preload="auto">` (no
+native controls): a selector for all four static tracks with base-aware `asset()` URLs and credited titles/artists,
+`WaveformSeeker` fed by the low-resolution pre-analysis peak tier, wrapping previous/play-pause/next controls, and a
+volume icon button toggling mute plus a slider expanded on hover/focus and visible on coarse pointers; mute preserves
+the last volume. Demo icons are direct per-icon `@lucide/svelte` imports as a dev-only dependency
+(`docs/conventions/lucide-svelte.md`). The layout exposes the audio element via
+`src/routes/demo-audio-context.ts` and reactive current track/pre-analysis/status/error via
+`src/routes/demo-player-context.ts`; pages read both getters synchronously before top-level await, call
+`useMediaAnalyzer` with their own `fftSize`, shared demo `AudioContext` and `preAnalysis: () => player.preAnalysis`,
+alert on `binding.error` and mount `<Scene>` only when ready. `loadDemoPreAnalysis(url)` caches per track URL; track
+switching reuses the same element and source node, resets metadata/position/buffered, preserves play intent and
+refreshes or clears pre-analysis for graceful fallback. `Open local file…` feeds a selected `audio/*` file through
+the same player as a blob object URL (title = filename, artist `Local file`), revoked with its cached pre-analysis on replacement/unmount; local files above 64 MiB skip pre-analysis and show the fallback bar/status. `WaveformSeeker.svelte` is a standalone controlled
+`kymo/svelte` component (`peaks`, `duration`, `position`, `buffered`, `disabled`, `label`, `onseek`, `class`, `style`)
+with pure helpers in `src/lib/svelte/waveform.ts`: SVG peaks or bar fallback, accessible `role="slider"`, pointer click/drag with throttled seeks and final release, keyboard seeking, hover time, readouts and
+`--kymo-waveform-*` theme variables; no audio, analyzer or icon dependency. The fullscreen demo fills the content area
+beside the sidebar with no fixed viewport overlay.
 
-**Why.** One layout-owned audio element keeps playback, controls and layout stable across client-side navigation and
-guarantees a single analyzer source. A live context getter keeps Svelte reactivity without copying the element value.
-Letting pages call `useMediaAnalyzer` keeps per-page analysis options explicit and removes a second lifecycle wrapper;
-a shared demo `AudioContext` with a cached media element source is required because each page creates and disposes its
-own analyzer while browsers allow only one source node per element. Constraining fullscreen to the content area keeps
-navigation and playback controls reachable on every demo.
+**Why.** One layout-owned element and shared demo `AudioContext`/source cache keep one analyzer source and playback
+state alive across navigation; the sidebar player and controlled seeker stay responsive without coupling the public
+component to media elements. Reactive context getters and per-URL pre-analysis let track changes update visuals.
 
-**Alternatives and consequences.** Per-page audio elements, a module-level singleton audio element, keeping the
-element-owning analyzer wrapper or back controls, and keeping a fixed fullscreen overlay were rejected for remounting
-playback, hidden global state, duplicated lifecycle, or covering the shell. Pages must read the context getter before their top-level await
-because context lookup is only valid during synchronous component initialisation, and top-level demo links live only in
-the sidebar so accessible link names stay unique.
+**Alternatives and consequences.** Per-page audio elements, module-level audio state, keeping a native-controls bottom
+bar, element-owning analyzer wrappers, renderer-owned waveforms, and fixed fullscreen overlays were rejected for
+remounting playback, hidden state, duplicated lifecycle, coupling or scope. Pages must read context before top-level
+await because context lookup only works during synchronous initialisation. `WaveformSeeker` takes precomputed peaks
+and buckets long lists; the demo shows a bar fallback until pre-analysis is available, and volume/mute reset on reload.
 
 ## Radial spectrum cover image
 

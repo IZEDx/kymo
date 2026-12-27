@@ -13,8 +13,9 @@ Applies to keeping `AGENTS.md`, `README.md` and documents under `docs/` truthful
 - Missing paths inside `docs/specs/` are warnings for future active specifications because a plan names files before
   they exist; missing paths elsewhere are errors. Retired documents are deleted, never archived or moved to a
   completed folder.
-- The 800-line ceiling is a generous guardrail for active specifications and long documents; split or shorten long
-  documents before tightening it.
+- The 800-line ceiling is shared by active specifications and long documents; active specifications have no lower
+  spec-specific limit (the ceiling is at least 500 and nothing lower). Split or shorten long documents before
+  tightening it.
 - Paths in backticks must be repository-relative (or otherwise ignored by the checker: URLs, package names, aliases
   and absolute URL paths). Put line references in prose instead of appending them to a path. Tool-owned metadata
   (`.agents/`, `skills-lock.json`) and generated directories (`dist/`, `build-pages/`, `.svelte-kit/`,

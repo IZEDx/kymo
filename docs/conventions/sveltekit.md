@@ -19,21 +19,33 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
   on WebGL, Web Audio and browser decode. Do not use `onMount`, manual `.then`/`.catch`/`alive` flags or duplicated
   loading state for demo pre-analysis; await the cached promise at component top level and render status from the
   resolved value. Keep the async flag/SSR opt-out documented as removable if a future Svelte version changes it.
-- The demo root layout is the shared shell: a sidebar with accessible `<nav aria-label="Demos">` links to `/`
-  (Overview) and every demo (`Spectrum`, `Fullscreen`, `Waveform`, `Psyscope`, `Spatial`) using SvelteKit
-  `resolve(...)`, visible focus styles, and active state from `$app/state` `page.url.pathname` via
-  `aria-current="page"`; a bounded scrollable `<main>` content area; and a persistent bottom player bar owning the
-  single native `<audio controls preload="auto">` element (`DEMO_AUDIO_URL`). Do not add per-page audio elements or
-  back links; the index overview does not duplicate the sidebar demo links.
-- Pass the layout audio element to pages through a typed Svelte `createContext<() => HTMLAudioElement | null>()`
-  getter (`src/routes/demo-audio-context.ts`), set from reactive state bound with `bind:this`. Each page reads the
-  getter synchronously during initialisation before any top-level `await`, calls `useMediaAnalyzer(audio, options)`
-  itself with its `fftSize`/`preAnalysis` options and the shared demo `AudioContext` from
-  `src/routes/demo-audio-source.ts`, reads `binding.analyzer`/`binding.error` reactively (for example with
-  `$derived`), shows a visible alert when `binding.error` is set, and conditionally mounts `<Scene>` once the analyzer
-  is ready. The shared demo context caches the one `MediaElementAudioSourceNode` allowed per media element and keeps
-  the element connected to the speakers between page analyzers. The fullscreen demo fills the layout content area
-  between the sidebar and player bar without a fixed viewport overlay.
+- The demo root layout is the shared shell: a sidebar with the brand, accessible `<nav aria-label="Demos">` links to
+  `/` (Overview) and every demo (`Spectrum`, `Fullscreen`, `Waveform`, `Psyscope`, `Spatial`) using SvelteKit
+  `resolve(...)`, visible focus styles and active state from `$app/state` `page.url.pathname` via
+  `aria-current="page"`; a sticky `Audio player` region at the bottom of the sidebar (`DemoPlayer.svelte`) with the
+  track selector, `WaveformSeeker`, previous/play-pause/next controls and volume/mute controls; and a bounded
+  scrollable `<main>` content area. Do not add a bottom player bar, per-page audio elements or back links; the index
+  overview does not duplicate the sidebar demo links. The player lists all four tracks in `static/tracks/` using
+  base-aware `asset()` URLs and credited names/artists from `CREDITS.md`, plus an `Open local file…` option backed by a
+  hidden `audio/*` file input; icons are direct per-icon `@lucide/svelte` imports per
+  `docs/conventions/lucide-svelte.md` (demo-only dev dependency).
+- The layout owns the single hidden `<audio preload="auto">` element (no native controls) and passes it to pages
+  through a typed Svelte `createContext<() => HTMLAudioElement | null>()` getter
+  (`src/routes/demo-audio-context.ts`), set from reactive state bound with `bind:this`. It also exposes reactive
+  current-track/pre-analysis/status/error getters through `src/routes/demo-player-context.ts`; pages read both getters
+  synchronously during initialisation before any top-level `await`. Each page calls `useMediaAnalyzer(audio, options)`
+  itself with its `fftSize`, reactive `preAnalysis: () => player.preAnalysis` and the shared demo `AudioContext` from
+  `src/routes/demo-audio-source.ts`, reads `binding.analyzer`/`binding.error` reactively (for example with `$derived`),
+  shows a visible alert when `binding.error` is set, and conditionally mounts `<Scene>` once the analyzer is ready.
+  The shared demo context caches the one `MediaElementAudioSourceNode` allowed per media element and keeps the element
+  connected to the speakers between page analyzers. Switching tracks reuses that element and source node, updates
+  metadata/duration/position/buffered, preserves play intent, clears stale pre-analysis and loads the per-track cache
+  (`loadDemoPreAnalysisForTrack` in `demo-audio.ts`); pages show loading/unavailable status and fall back without
+  pre-analysis. A selected local file uses the filename as title and `Local file` as artist; its blob object URL and
+  cached pre-analysis entry are revoked on replacement or layout unmount, and local files above 64 MiB skip
+  pre-analysis with the fallback bar/status. The volume slider expands on hover/focus and stays visible on coarse
+  pointers; mute preserves the previous volume. The fullscreen demo fills the layout content area beside the sidebar
+  without a fixed viewport overlay.
 - The demo is also built as a static GitHub Pages project site at base `/kymo/` (`vite build --mode pages` with
   `@sveltejs/adapter-static` into `build-pages/`). Keep `paths.base` empty for normal dev, build and e2e/library
   builds, and set `/kymo` only in pages mode. Reference files from `static/` with `asset(...)` from `$app/paths` and

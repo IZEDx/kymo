@@ -61,15 +61,15 @@ generator including zero-duration input.
 
 ## Boundaries and where code goes
 
-| Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Lives under                                                                |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                     | `src/lib/analysis`                                                         |
-| Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, transform anchors, color/gradient/palette model and presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                                                                                                                                                                                                                                                    | `src/lib/core`                                                             |
-| Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (backdrop, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).                                                                                                                                                                                                                                     | `src/lib/render`                                                           |
-| Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, built-in layer wrappers in `src/lib/svelte/layers` (`Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`, `Backdrop`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                                                                                                                                                                                                                                                  | `src/lib/svelte`                                                           |
-| Entries          | `kymo` re-exports core + render; `kymo/analysis` re-exports analysis; `kymo/svelte` exports components/context/types.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/lib/index.ts`, `src/lib/analysis/index.ts`, `src/lib/svelte/index.ts` |
-| Demo             | Plain SvelteKit routes consuming the library under a shared app shell: sidebar navigation, scrollable content area and a persistent bottom player bar owning one `<audio>`; `demo-audio-context.ts` passes a reactive audio getter to pages, which call `useMediaAnalyzer`; `demo-audio.ts` decodes/runs pre-analysis once per session; browser-only root layout (`ssr = false`) with prerendered route shells and `404.html` fallback for the static Pages build (`paths.base = '/kymo'` in pages mode, published from the orphan `gh-pages` branch; see [operations/deploy.md](operations/deploy.md)). | `src/routes`                                                               |
-| Tooling          | Documentation checker, benchmarks, templates, Playwright specs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `scripts`, `docs/templates`, `e2e`                                         |
+| Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Lives under                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/lib/analysis`                                                         |
+| Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, transform anchors, color/gradient/palette model and presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                                                                                                                                                                                                                                                                                                                                                              | `src/lib/core`                                                             |
+| Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (backdrop, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).                                                                                                                                                                                                                                                                                                                                               | `src/lib/render`                                                           |
+| Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, controlled `WaveformSeeker` seeker with pure waveform helpers, built-in layer wrappers in `src/lib/svelte/layers` (`Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`, `Backdrop`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                                                                                                                                                                                                                                                                                             | `src/lib/svelte`                                                           |
+| Entries          | `kymo` re-exports core + render; `kymo/analysis` re-exports analysis; `kymo/svelte` exports components/context/types.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/lib/index.ts`, `src/lib/analysis/index.ts`, `src/lib/svelte/index.ts` |
+| Demo             | Plain SvelteKit routes consuming the library under a shared app shell: sidebar navigation and a sticky bottom-of-sidebar player (`DemoPlayer.svelte`) owning controls for one hidden `<audio>`; four-track selector and waveform seeker; `demo-audio-context.ts` and `demo-player-context.ts` expose the audio getter and reactive track/pre-analysis to pages, which call `useMediaAnalyzer`; `demo-audio.ts` caches pre-analysis per track URL; browser-only root layout (`ssr = false`) with prerendered route shells and `404.html` fallback for the static Pages build (`paths.base = '/kymo'` in pages mode, published from the orphan `gh-pages` branch; see [operations/deploy.md](operations/deploy.md)). | `src/routes`                                                               |
+| Tooling          | Documentation checker, benchmarks, templates, Playwright specs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `scripts`, `docs/templates`, `e2e`                                         |
 
 ESLint flat-config overrides enforce the boundaries: analysis/core cannot import three.js, Svelte, detection libraries
 or browser globals; render may use three.js/DOM but not Svelte; Svelte may use Svelte; `@threlte/*` is forbidden
@@ -274,6 +274,12 @@ folder and imports cleanly in Node.
   `index.ts` barrel. Thin wrappers type their `params`/`paint`/`view` props from each layer definition and pass them
   through to `<Layer type="...">`; layers without view options omit the `view` prop. `Backdrop`'s `src` prop overrides
   `params.src` only when explicitly provided (including explicit `''` to clear; omitted leaves `params.src` intact).
+- `WaveformSeeker.svelte` is a standalone controlled seeker exported from `kymo/svelte`: props `peaks`
+  (normalized amplitudes), `duration`, `position`, `buffered`, `disabled`, `label`, required `onseek`, `class` and
+  `style`. Pure helpers in `src/lib/svelte/waveform.ts` normalize/bucket peaks, build the mirrored SVG path, convert
+  pointer/time fractions, resolve keyboard targets, throttle drag seeks and format clocks. It renders a `role="slider"`
+  with pointer click/drag and keyboard seeking, time readouts, hover time and a fallback bar when peaks are absent, and
+  themes through `--kymo-waveform-*` CSS custom properties. It has no audio-element, analyzer or icon dependency.
 - `useMediaAnalyzer(media, options)` is a `.svelte.ts` rune module implementing the local `MaybeGetter<T>` getter
   convention without `runed`: it accepts static values or getters, read inside effects so reactive inputs stay
   tracked. Creation-time inputs (`media`, `context`, `clock`) rebuild/dispose the analyzer; `fftSize`,
@@ -281,27 +287,41 @@ folder and imports cleanly in Node.
   library ships no element-owning analyzer wrapper; applications own their media element and pass it (or a getter) to
   `useMediaAnalyzer`.
 - Demo routes: `/` overview, `/spectrum`, `/fullscreen`, `/waveform`, `/psyscope`, `/spatial`. The root layout
-  (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar `<nav aria-label="Demos">` containing the
-  Overview link and every demo link (active state from `$app/state` `page.url.pathname` with `aria-current="page"`), a
-  bounded scrollable `<main>` content area, and a persistent bottom player bar owning the single native
-  `<audio controls preload="auto">` for `DEMO_AUDIO_URL` (the bundled `/tracks/lsd.mp3` track under
-  `static/tracks/`; see [CREDITS.md](../CREDITS.md) for demo track attribution). The layout exposes the element to pages
-  as a live getter through `createContext<() => HTMLAudioElement | null>()` in
-  `src/routes/demo-audio-context.ts`; pages read the getter synchronously before any top-level await, call
-  `useMediaAnalyzer` with their own `fftSize`/`preAnalysis` options and the shared demo `AudioContext` from
-  `src/routes/demo-audio-source.ts`, read `analyzer`/`error` reactively, show a visible alert on analyzer errors, and
-  mount `<Scene>` only when the analyzer is ready. The shared demo context caches the single
+  (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar containing the brand, the
+  `<nav aria-label="Demos">` links (active state from `$app/state` `page.url.pathname` with `aria-current="page"`) and
+  a sticky player at the bottom of the sidebar, plus a bounded scrollable `<main>` content area. The player
+  (`src/routes/DemoPlayer.svelte`) owns controls for the single hidden `<audio preload="auto">` element (no native
+  controls): a selector for all four tracks in `static/tracks/` (metadata via `DEMO_TRACKS` with base-aware `asset()`
+  URLs; see [CREDITS.md](../CREDITS.md)) plus an `Open local file…` option backed by a hidden `audio/*` input,
+  `WaveformSeeker` fed by the low-resolution pre-analysis peak tier, previous/play-pause/next transport wrapping at
+  the ends, and a volume icon button that toggles mute plus a slider expanded on hover/focus and visible on coarse
+  pointers; mute preserves the previous volume. Demo chrome imports
+  icons per-icon from `@lucide/svelte` as a dev dependency (see
+  [conventions/lucide-svelte.md](conventions/lucide-svelte.md)); the library bundle has no icon dependency. The layout
+  exposes the audio element as a live getter through `createContext<() => HTMLAudioElement | null>()` in
+  `src/routes/demo-audio-context.ts` and current track/pre-analysis/status/error through
+  `src/routes/demo-player-context.ts`; pages read both getters synchronously before any top-level await, call
+  `useMediaAnalyzer` with their own `fftSize`, reactive `preAnalysis: () => player.preAnalysis` and the shared demo
+  `AudioContext` from `src/routes/demo-audio-source.ts`, read `analyzer`/`error` reactively, show a visible alert on
+  analyzer errors, and mount `<Scene>` only when the analyzer is ready. The shared demo context caches the single
   `MediaElementAudioSourceNode` per media element (browsers reject a second source node for the same element) and keeps
-  the element connected to the speakers while no page owns an analyzer. This keeps one audio element and playback state
-  alive across SvelteKit client-side navigation.
-- The fullscreen demo root fills the layout content area between the sidebar and player bar (the layout grid gives
-  the stage a definite height; there is no fixed viewport overlay). Its `Backdrop` uses `static/backdrop.mp4` and the
-  radial spectrum cover uses `static/pentransgram.png`. Its reactions use `signals` arrays for the energy-driven
+  the element connected to the speakers while no page owns an analyzer. Switching tracks updates the same element's
+  source, resets metadata/position/buffered, preserves play intent, clears stale pre-analysis and refreshes it for the
+  new track; pages show loading/unavailable status and fall back without pre-analysis. A selected local file uses a
+  blob object URL as the same track flow, with the filename as title and `Local file` as artist; its object URL and
+  cached pre-analysis entry are released on replacement or layout unmount, and files above 64 MiB skip pre-analysis
+  with the fallback bar/status. This keeps one audio element and playback state alive across SvelteKit client-side
+  navigation.
+- The fullscreen demo root fills the layout content area beside the sidebar (the layout grid gives the stage a
+  definite height; there is no fixed viewport overlay). Its `Backdrop` uses `static/backdrop.mp4` and the radial
+  spectrum cover uses `static/pentransgram.png`. Its reactions use `signals` arrays for the energy-driven
   backdrop/spectrum mappings and a child `<Signal>` for the speed onset pulse; the psyscope demo drives its mix hue
   through a single-entry `signals` array.
-- `src/routes/demo-audio.ts` caches one browser decode/analyze promise per session; pages needing pre-analysis await
-  it at component top level (`vite.config.ts` enables Svelte's experimental async compiler flag). The demo root layout
-  (`src/routes/+layout.ts`) sets `export const ssr = false` for browser-only WebGL/Web Audio/pre-analysis.
+- `src/routes/demo-audio.ts` caches one browser decode/analyze promise per track URL and derives demo waveform peaks
+  from the pre-analysis tier; pages needing pre-analysis await the initial track URL at component top level
+  (`vite.config.ts` enables Svelte's experimental async compiler flag) while the layout loads and publishes reactive
+  pre-analysis state. The demo root layout (`src/routes/+layout.ts`) sets `export const ssr = false` for browser-only
+  WebGL/Web Audio/pre-analysis.
 
 ## Accepted limitations
 
@@ -319,5 +339,18 @@ folder and imports cleanly in Node.
   qualifies it uses a finite centred raw fallback.
 - `three` and `svelte` are optional-metadata peers because npm metadata is package-wide; README states which entry
   requires them.
-- The docs checker keeps a generous 800-line guardrail for active specifications and long documents; split or
-  shorten long documents before tightening it.
+- `WaveformSeeker` takes precomputed normalized peaks (it does not decode or analyze audio) and buckets long peak lists
+  to a bounded sample count; the demo derives peaks from the low-resolution pre-analysis tier and shows a fallback bar
+  until pre-analysis is available.
+- The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
+  spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.
+
+## Backlog
+
+Planned and deferred features; none are implemented yet:
+
+- **Native rotation reaction mode.** Add a built-in rotation/hue-rotation reaction mode so applications driving
+  rotation or hue targets do not reimplement wrap-aware angle composition.
+- **`level` base layer.** Add a primitive built-in `level` layer type following the existing layer contract
+  (layer-owned `params`/`paint`/`view` schemas, registry definition and engine transform/effects/reactions) for simple
+  level displays.

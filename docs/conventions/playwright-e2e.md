@@ -20,12 +20,21 @@ Do not install a second conflicting Playwright skill.
   before closing changes that touch rendering, the canvas, audio or browser-visible surfaces. The static Pages
   build has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
   `/kymo/` for every route, fallback, navigation and build file.
-- Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, one persistent
-  layout-owned `<audio controls>` in the bottom player bar, and a rendered WebGL canvas (async top-level pre-analysis
-  means status text may appear after a longer timeout). Smoke tests should verify sidebar links and active state,
-  navigation between demos and the index, that the same audio element persists across client-side navigation, canvas
-  visibility and scene detachment/disposal after navigation, that `/fullscreen` canvas stays contained inside the
-  content area between the sidebar and player bar, the absence of back links, and no console/page errors.
+- Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, a sticky
+  `Audio player` region at the bottom of the sidebar containing the single hidden layout-owned `<audio>` (no native
+  controls), track selector, accessible waveform seeker slider, previous/play-pause/next buttons and mute/volume
+  controls, plus a rendered WebGL canvas (async top-level pre-analysis means status text may appear after a longer
+  timeout). Smoke tests should verify sidebar links and active state, navigation between demos and the index, that the
+  same audio element persists across client-side navigation and track switching, track labels/artists/sources update,
+  waveform pointer/keyboard seeking updates playback position, local-file selection via the `Open local file…`
+  picker uses a generated in-memory WAV fixture and revokes its object URL on replacement, transport and volume/mute
+  behavior (stubbing media playback for determinism), canvas visibility and scene detachment/disposal after
+  navigation, that `/fullscreen`
+  canvas stays contained inside the content area beside the sidebar, the absence of a bottom player bar and back
+  links, narrow/mobile controls staying visible without horizontal overflow, and no console/page errors.
+- `e2e/waveform.e2e.ts` mounts `WaveformSeeker` in a Vite fixture to cover its props, accessible slider attributes,
+  SVG/fallback rendering, pointer drag and hover time, keyboard seeking, disabled/empty states and SSR output. Demo
+  routes only need to cover integration with the shared player.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

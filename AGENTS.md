@@ -17,6 +17,7 @@ stylistic visualizers, and must stay extensible for future layers and 3D visuali
     - [docs/conventions/sveltekit.md](docs/conventions/sveltekit.md)
     - [docs/conventions/svelte-library.md](docs/conventions/svelte-library.md)
     - [docs/conventions/three-webgl.md](docs/conventions/three-webgl.md)
+    - [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md)
     - [docs/conventions/playwright-e2e.md](docs/conventions/playwright-e2e.md)
     - [docs/conventions/docs-check.md](docs/conventions/docs-check.md)
 - [docs/extending.md](docs/extending.md) is the guide for adding layers, reactions and signals, with templates in
@@ -35,8 +36,9 @@ All v1 and follow-up work is implemented: in-house pre-analysis, the shared anal
 path-based reactions and multi-signal reactions with reaction-level `mode`/`compose` and merged `energy` optional
 bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`, `radial-spectrum`,
 `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), composable Svelte components
-(`Reaction` with `signals` arrays and child `<Signal>`, `useMediaAnalyzer` included), a shared demo shell with
-sidebar navigation and a persistent bottom player bar whose audio element is passed through Svelte context, async
+(`Reaction` with `signals` arrays and child `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker`
+included), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
+seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, async
 top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted; no specification is active. The demo is also built as a static
@@ -64,14 +66,25 @@ per-channel peaks remain backlog extensions via the documented seams.
   `experimental: { async: true }` compiler option for top-level `await` in route components, and
   `src/routes/+layout.ts` sets `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are
   client-only. Keep them together with the demo's `loadDemoPreAnalysis()` path.
-- The demo shell layout owns the sidebar and the single persistent `<audio>` in the bottom player bar, passed to
-  pages via the live context getter in `src/routes/demo-audio-context.ts`. Pages must read that getter synchronously
-  before any top-level `await`, call `useMediaAnalyzer` themselves with the shared demo `AudioContext` from
-  `src/routes/demo-audio-source.ts` (one cached `MediaElementAudioSourceNode` per element), show a visible alert on
-  `binding.error`, and mount `<Scene>` only once the analyzer is ready. The fullscreen demo stays inside the layout
-  content area (no fixed viewport overlay). Do not reintroduce per-page audio elements, a back button, or an
-  element-owning analyzer wrapper component; the library exposes `useMediaAnalyzer` only.
+- The demo shell layout owns the sidebar and the single persistent hidden `<audio preload="auto">` in the sticky player
+  at the bottom of the sidebar, passed to pages via the live context getter in `src/routes/demo-audio-context.ts`.
+  `src/routes/DemoPlayer.svelte` owns the selectable four-track list plus `Open local file…` picker,
+  `WaveformSeeker`, transport buttons and volume/mute controls; `src/routes/demo-player-context.ts` exposes the
+  current track and reactive pre-analysis status/data. Local files play through the same shared audio element and
+  use an object URL revoked on replacement/unmount; pre-analysis is skipped above 64 MiB with fallback UI. Pages must read both context getters synchronously before any top-level `await`, call
+  `useMediaAnalyzer` themselves with the shared demo `AudioContext` from `src/routes/demo-audio-source.ts` (one
+  cached `MediaElementAudioSourceNode` per element) and `preAnalysis: () => player.preAnalysis`, show a visible alert
+  on `binding.error`, and mount `<Scene>` only once the analyzer is ready. Switching tracks reuses the same element
+  and source node, refreshes metadata/duration/waveform/pre-analysis, and preserves play intent. The fullscreen demo
+  stays inside the layout content area beside the sidebar (no fixed viewport overlay). Do not reintroduce per-page
+  audio elements, a bottom player bar, a back button, or an element-owning analyzer wrapper component; the library
+  exposes `useMediaAnalyzer` only.
 - `#lib` is the only library alias (declared in `package.json` `imports`); do not use `$lib` or add another alias.
+- `WaveformSeeker` is a public controlled component (`peaks`/`duration`/`position`/`buffered`/`onseek`) with pure
+  helpers in `src/lib/svelte/waveform.ts`; keep it independent of audio elements, analyzers and icons, and test both
+  the helpers and its component harness/SSR. Demo controls use direct per-icon `@lucide/svelte` imports as a dev
+  dependency per `docs/conventions/lucide-svelte.md`; never import Lucide or another icon package from `src/lib/**`
+  or bundle it into `dist`.
 - Demo static asset URLs (audio, video, images) must use `asset(...)` from `$app/paths` and route links must use
   `resolve(...)` from `$app/paths`; never hardcode root-relative `/...` asset paths. `paths.base` stays empty for
   normal dev/e2e/library builds and becomes `/kymo` only in Vite `pages` mode (`bun run build:pages`). Pages builds
@@ -81,6 +94,9 @@ per-channel peaks remain backlog extensions via the documented seams.
   credentials into `.git/config`.
 - `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
   the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
+- Demo chrome uses direct per-icon imports from `@lucide/svelte` as a dev dependency per
+  [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md); keep Lucide out of `src/lib/**` and the
+  published `dist/` bundle and do not add shadcn or another icon package.
 - `svelte-package` transpiles per file, not bundling; every exported path must exist under `dist` and `types` must be
   the first condition in each export entry.
 - Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter
@@ -99,8 +115,9 @@ per-channel peaks remain backlog extensions via the documented seams.
   optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
 - Built-in layer types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
   `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial` layer or `SpatialAnalyzer` wrapper.
-- The docs checker ceiling is a deliberately generous guardrail (800 lines) for active specifications and long
-  documents; split or shorten long documents before tightening it rather than treating it as a target.
+- The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
+  documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
+  rather than treating it as a target.
 
 ## Prohibitions
 

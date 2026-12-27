@@ -28,10 +28,16 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
 - Boundary layout: `src/lib/analysis` and `src/lib/core` are Node-safe/framework-agnostic (no three.js, no Svelte, no
   browser globals); `src/lib/render` may import three.js but not Svelte; `src/lib/svelte` may import Svelte, core and
   render. Built-in layer wrapper components live in `src/lib/svelte/layers/`; core Svelte primitives and helpers
-  (`Scene.svelte`, `Layer.svelte`, `Reaction.svelte`, `Signal.svelte`, `reaction-signals.ts`, `context.ts`,
-  `types.ts`, `getter.ts`, `media-analyzer.svelte.ts`, `index.ts`) stay at the root of `src/lib/svelte/`. ESLint
-  flat-config overrides in `eslint.config.js` enforce this with `no-restricted-imports` and
+  (`Scene.svelte`, `Layer.svelte`, `Reaction.svelte`, `Signal.svelte`, `WaveformSeeker.svelte`, `reaction-signals.ts`,
+  `context.ts`, `types.ts`, `getter.ts`, `media-analyzer.svelte.ts`, `waveform.ts`, `index.ts`) stay at the root of
+  `src/lib/svelte/`. ESLint flat-config overrides in `eslint.config.js` enforce this with `no-restricted-imports` and
   `no-restricted-globals`; detection libraries are forbidden outside `src/lib/analysis`.
+- `WaveformSeeker` is a standalone controlled seeker exported from `kymo/svelte` with props `peaks`, `duration`,
+  `position`, `buffered`, `disabled`, `label`, required `onseek`, `class` and `style`. Keep its pure peak
+  normalization/bucketing, SVG path, fraction/time, keyboard target, drag throttle and clock helpers in
+  `src/lib/svelte/waveform.ts`, test them with `bun test`, and test rendered accessibility/pointer/keyboard/disabled/
+  SSR behavior through Playwright fixtures. It has no audio-element, analyzer or icon dependency, uses
+  `--kymo-waveform-*` CSS custom properties for theming and doubles as a fallback seek bar when `peaks` is empty.
 - Pure logic is tested with `bun test --isolate` inside `src/`; browser and WebGL behaviour is tested with Playwright
   on the demo routes. Tests must not require a DOM shim for pure analysis/core logic. Benchmarks use `mitata` in a
   command kept out of the fast verify gate once benchmarks exist.
