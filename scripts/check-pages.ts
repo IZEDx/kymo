@@ -151,7 +151,7 @@ try {
 	if (!existsSync(PAGES_DIR)) fail(`Missing ${PAGES_DIR}; run \`bun run build:pages\` first.`);
 	const files = listFiles(PAGES_DIR);
 	for (const required of requiredFiles) {
-		if (!files.includes(required)) fail(`Missing required Pages artifact file: ${required}`);
+		if (!files.includes(required)) fail(`Missing required Pages build file: ${required}`);
 	}
 
 	const context = await browser.newContext();
@@ -257,7 +257,7 @@ try {
 	}
 	await context.close();
 
-	// Every file in the artifact must fetch 200 under the base path.
+	// Every file in the build output must fetch 200 under the base path.
 	const api = await request.newContext();
 	for (const file of files) {
 		const url = `${origin}${BASE}/${file}`;

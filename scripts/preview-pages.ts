@@ -37,7 +37,7 @@ function isFile(filePath: string): boolean {
 }
 
 /**
- * Serve a built static Pages artifact under its base path with GitHub Pages-style extensionless HTML resolution and
+ * Serve a built static Pages output under its base path with GitHub Pages-style extensionless HTML resolution and
  * `404.html` fallback.
  */
 export function startPagesPreview(options: PagesPreviewOptions = {}) {
