@@ -34,6 +34,13 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
   is ready. The shared demo context caches the one `MediaElementAudioSourceNode` allowed per media element and keeps
   the element connected to the speakers between page analyzers. The fullscreen demo fills the layout content area
   between the sidebar and player bar without a fixed viewport overlay.
+- The demo is also built as a static GitHub Pages project site at base `/kymo/` (`vite build --mode pages` with
+  `@sveltejs/adapter-static` into `build-pages/`). Keep `paths.base` empty for normal dev, build and e2e/library
+  builds, and set `/kymo` only in pages mode. Reference files from `static/` with `asset(...)` from `$app/paths` and
+  route links with `resolve(...)`; never hardcode root-relative `/...` asset URLs. Prerender a shell for every route
+  with `prerender = true` alongside `ssr = false`, publish `static/.nojekyll` and the `404.html` fallback, and keep
+  `build:pages` separate from `prepack` so `dist/` stays a library artifact. `bun run preview:pages` serves
+  `build-pages/` under `/kymo/`; `bun run check:pages` builds and verifies routes, fallback and assets under that base.
 - Absolute imports use `#lib/...`, declared in the `imports` map in `package.json`. Do not use `$lib` or add a second
   alias.
 - Keep `src/routes` a thin showcase/demo surface. The first version has no server data API; if server routes are added,

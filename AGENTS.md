@@ -21,6 +21,8 @@ stylistic visualizers, and must stay extensible for future layers and 3D visuali
     - [docs/conventions/docs-check.md](docs/conventions/docs-check.md)
 - [docs/extending.md](docs/extending.md) is the guide for adding layers, reactions and signals, with templates in
   `docs/templates/`.
+- [docs/operations/deploy.md](docs/operations/deploy.md) owns the static demo build, local `/kymo/` preview and
+  GitHub Pages deployment.
 - `docs/specs/` holds active specifications only; none are active now (`.gitkeep` keeps the folder present while no
   specification exists). A finished specification is promoted and deleted; there is no archive or completed folder
   and no status list to maintain.
@@ -37,8 +39,10 @@ bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectru
 sidebar navigation and a persistent bottom player bar whose audio element is passed through Svelte context, async
 top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
-decisions, conventions and guides and deleted; no specification is active. Loudness and per-channel peaks remain
-backlog extensions via the documented seams.
+decisions, conventions and guides and deleted; no specification is active. The demo is also built as a static
+GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`; see
+[docs/operations/deploy.md](docs/operations/deploy.md). Loudness and per-channel peaks remain backlog extensions via
+the documented seams.
 
 ## How to work
 
@@ -68,6 +72,11 @@ backlog extensions via the documented seams.
   content area (no fixed viewport overlay). Do not reintroduce per-page audio elements, a back button, or an
   element-owning analyzer wrapper component; the library exposes `useMediaAnalyzer` only.
 - `#lib` is the only library alias (declared in `package.json` `imports`); do not use `$lib` or add another alias.
+- Demo static asset URLs (audio, video, images) must use `asset(...)` from `$app/paths` and route links must use
+  `resolve(...)` from `$app/paths`; never hardcode root-relative `/...` asset paths. `paths.base` stays empty for
+  normal dev/e2e/library builds and becomes `/kymo` only in Vite `pages` mode (`bun run build:pages`). Pages builds
+  write `build-pages/` and skip `prepack`, keeping library `dist/` output separate; `bun run check:pages` verifies the
+  static artifact under `/kymo/`.
 - `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
   the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
 - `svelte-package` transpiles per file, not bundling; every exported path must exist under `dist` and `types` must be

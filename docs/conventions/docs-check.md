@@ -17,7 +17,7 @@ Applies to keeping `AGENTS.md`, `README.md` and documents under `docs/` truthful
   documents before tightening it.
 - Paths in backticks must be repository-relative (or otherwise ignored by the checker: URLs, package names, aliases
   and absolute URL paths). Put line references in prose instead of appending them to a path. Tool-owned metadata
-  (`.agents/`, `skills-lock.json`) and generated directories (`dist/`, `.svelte-kit/`, `node_modules/`) are excluded
-  from path checks and are not documentation.
+  (`.agents/`, `skills-lock.json`) and generated directories (`dist/`, `build-pages/`, `.svelte-kit/`,
+  `node_modules/`) are excluded from path checks and are not documentation.
 - The check is static: it proves paths and commands exist, not that a statement is true. Verification and review own
   the rest.

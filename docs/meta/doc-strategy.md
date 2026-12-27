@@ -23,6 +23,7 @@ over global agent guidance or templates. Among local documents, the ownership ta
 | `docs/decisions.md`         | Durable decisions and their rationale, including rejected alternatives worth remembering.                                                  |
 | `docs/specs/`               | Active specifications only; `.gitkeep` keeps the folder present when none exist. Unfinished multi-commit changes go here.                  |
 | `docs/extending.md`         | Guide for adding layers, reactions and signals, with minimal templates in `docs/templates/`.                                               |
+| `docs/operations/deploy.md` | Static demo hosting: `/kymo/` base, Pages build and local preview commands, GitHub Pages workflow and repository settings.                 |
 
 ## Update triggers
 
@@ -32,6 +33,7 @@ over global agent guidance or templates. Among local documents, the ownership ta
 | A durable choice with non-obvious alternatives                  | `docs/decisions.md`                                                 |
 | A recurring way of writing or organising code                   | The owning file in `docs/conventions/`                              |
 | A command, dependency or package peer                           | `README.md` and the convention that owns it                         |
+| A deployment, hosting or production operations setting          | `docs/operations/deploy.md` and `README.md`                         |
 | A specification finishes                                        | Promote its durable outcome, then delete the specification          |
 
 ## Specifications
