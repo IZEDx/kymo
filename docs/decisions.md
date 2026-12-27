@@ -775,25 +775,24 @@ over-suppress genuinely harmonic timbres.
 - **Date:** 2026-12-27
 - **Status:** accepted
 
-**Context.** The public demo needs a static build hosted at `https://izedx.github.io/kymo/` under the project base
-path `/kymo/`, while the package build, dev server and e2e keep the root base and library output in `dist/`.
+**Context.** The public demo needs a static `/kymo/` Pages build while tracked library output stays in `dist/` and local dev/e2e keep the root base.
 
-**Decision.** Use `@sveltejs/adapter-static` with `fallback: '404.html'`, prerender all routes from the root layout
-alongside `ssr = false`, and make the base path mode-driven: Vite `pages` mode sets `paths.base = '/kymo'` and writes
-to `build-pages/`; normal builds keep the empty base and write to `build/`. `bun run build:pages` runs only
-`vite build --mode pages` (no `prepack`). `bun run deploy:pages` (`scripts/deploy-pages.ts`) builds and verifies
-`build-pages/`, stages it with a temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and
-force-updates only `refs/heads/gh-pages`; `main` stays clean. Route links use `resolve(...)`, static media uses
-`asset(...)` from `$app/paths`, and `static/.nojekyll` ships in the build. `scripts/preview-pages.ts` and
-`scripts/check-pages.ts` serve and verify `/kymo/` routes, fallback and build files; Pages serves `gh-pages` `/ (root)`.
+**Decision.** Use `@sveltejs/adapter-static` only for Vite `pages` mode: `paths.base = '/kymo'`, `fallback: '404.html'`,
+`ssr = false`, `prerender = true` and `trailingSlash = 'always'` in the root layout emit `<route>/index.html` route
+directories into `build-pages/`, so static hosts serve canonical trailing-slash URLs and redirect bare paths with 301. Normal builds (`build:demo`, empty base) use a no-op adapter and are served from `.svelte-kit/output` by `vite
+preview` and e2e; no `build/` directory is written. `bun run build:pages` runs only `vite build --mode pages` (no
+`prepack`). `scripts/pages-artifact.ts` owns shared route/file verification used by `scripts/check-pages.ts` and
+`scripts/deploy-pages.ts`; `scripts/preview-pages.ts` mirrors GitHub Pages directory-index/redirect/404 semantics
+without extensionless `.html` mapping. `bun run deploy:pages` builds and verifies `build-pages/`, stages it with a
+temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and force-updates only `refs/heads/gh-pages`;
+`main` stays clean. Route links use `resolve(...)`, static media uses `asset(...)` from `$app/paths`, and
+`static/.nojekyll` ships in the build; Pages serves `gh-pages` `/ (root)`.
 
-**Why.** A static adapter with prerendered shells and a 404 fallback makes deep links and reloads work without a
-server while keeping library output and base-less dev/e2e isolated. The base path is a build mode, not a runtime
-guess; an orphan branch avoids CI and leaves `main` clean.
+**Why.** Directory-index routes plus a 404 fallback make direct deep links and reloads work without a server while
+keeping library output and base-less dev/e2e isolated; the base path is a build mode and an orphan branch keeps `main` clean.
 
-**Alternatives and consequences.** GitHub Actions Pages deployment was rejected: it adds CI-only configuration and
-depends on Actions availability and Pages build-type settings for output that can be produced locally. Keeping
-`adapter-auto` would not produce a deployable static build without an environment-specific selection. Enabling SSR
-was rejected because WebGL, Web Audio and browser decode are client-only and the layout opts out with `ssr = false`.
-Runtime base-path detection and hardcoded `/kymo/` links were rejected because they break local dev/e2e or root
-deployments; force-updating `main` or committing `build-pages/` to it was rejected (only `refs/heads/gh-pages`).
+**Alternatives and consequences.** GitHub Actions Pages deployment was rejected for CI-only configuration and
+build-type settings; `adapter-auto` would not produce a deployable static build without environment selection. SSR
+was rejected because WebGL, Web Audio and browser decode are client-only (`ssr = false`). Runtime base-path detection
+and hardcoded `/kymo/` links break local dev/e2e or root deployments; force-updating `main` or committing
+`build-pages/` there was rejected (only `refs/heads/gh-pages`).

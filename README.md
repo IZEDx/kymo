@@ -36,7 +36,8 @@ The built package output in `dist/` is committed on `main` for now so Git instal
 installing Kymo's dev dependencies (`prepare` does not fail the install when `svelte-kit` is unavailable; Bun blocks
 the lifecycle script by default and the committed `dist/` is already present). After changing library source, run
 `bun run build` and commit the rebuilt `dist/` with the source change; the library build output is deterministic.
-Demo output (`build/`, `build-pages/`) and tool caches stay ignored. For npm publishing, `prepack` still builds
+Static Pages output (`build-pages/`) and tool caches stay ignored; local demo builds are served from
+`.svelte-kit/output` by `vite preview` without a static output directory. For npm publishing, `prepack` still builds
 `dist/` and runs `publint`, and the `files` whitelist keeps test modules out of the published tarball.
 
 ### Local development with `bun link`
@@ -73,28 +74,33 @@ path after switching back.
 
 Use Bun for everything (`bun`, `bunx`, `bun run`).
 
-| Command                                   | Purpose                                                                          |
-| ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `bun run dev`                             | Start the SvelteKit demo server.                                                 |
-| `bun run build`                           | Build the demo at `/` and package the library (`svelte-package` + `publint`).    |
-| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.          |
-| `bun run preview`                         | Preview the production demo build.                                               |
-| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                   |
-| `bun run check:pages`                     | Build and verify the static Pages routes, fallback and assets under `/kymo/`.    |
-| `bun run deploy:pages`                    | Build, verify and force-update the orphan `gh-pages` branch with `build-pages/`. |
-| `bun run check`                           | Run `svelte-check`.                                                              |
-| `bun run lint`                            | Run ESLint, including the package boundary rules.                                |
-| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                       |
-| `bun run docs:check`                      | Run the documentation checker.                                                   |
-| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                             |
-| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).                 |
-| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                             |
-| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                |
+| Command                                   | Purpose                                                                                   |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `bun run dev`                             | Start the SvelteKit demo server.                                                          |
+| `bun run build`                           | Build the local demo and package the library (`svelte-package` + `publint` into `dist/`). |
+| `bun run build:demo`                      | Build the local demo at `/` for `preview`/e2e in `.svelte-kit/output` (no static copy).   |
+| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.                   |
+| `bun run preview`                         | Preview the locally built demo from `.svelte-kit/output`.                                 |
+| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                            |
+| `bun run check:pages`                     | Build and verify direct Pages deep links, redirects, fallback and assets under `/kymo/`.  |
+| `bun run deploy:pages`                    | Build, verify and force-update the orphan `gh-pages` branch with `build-pages/`.          |
+| `bun run check`                           | Run `svelte-check`.                                                                       |
+| `bun run lint`                            | Run ESLint, including the package boundary rules.                                         |
+| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                                |
+| `bun run docs:check`                      | Run the documentation checker.                                                            |
+| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                                      |
+| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).                          |
+| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                                      |
+| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                         |
 
 `bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium. Run it
 before closing changes that touch rendering, WebGL, audio wiring or demo routes. Run `bun run check:pages` when
 changing the static Pages build, base path or demo static assets. `bun run deploy:pages` builds, verifies and
 force-updates only the orphan `gh-pages` branch with `build-pages/`; see [docs/operations/deploy.md](docs/operations/deploy.md).
+Library output (`dist/`, tracked on `main` for now) and the static Pages demo (`build-pages/`, ignored and deployed
+only to `gh-pages`) are separate artifacts; the local demo is served from `.svelte-kit/output` by `vite preview`. The
+Pages site uses trailing-slash route directories (`route/index.html`); direct links such as
+`https://izedx.github.io/kymo/fullscreen` redirect to `/kymo/fullscreen/`.
 
 ## Quick usage
 
@@ -378,7 +384,8 @@ client-only.
 | `src/routes`       | Demo routes, shared shell layout (sidebar with sticky player, content area), `DemoPlayer.svelte`, `demo-audio.ts`, `demo-player-context.ts`, `demo-audio-context.ts`, `demo-audio-source.ts` and browser-only `+layout.ts`.                                       |
 | `docs`             | Architecture, decisions, conventions, operations, extending guide and templates (`.gitkeep` keeps `docs/specs/` present when no specification is active).                                                                                                         |
 | `dist`             | Generated library package output for `kymo`, `kymo/analysis` and `kymo/svelte`; tracked on `main` for direct GitHub installs (rebuilt by `bun run build`).                                                                                                        |
-| `scripts`          | Documentation checker and benchmarks.                                                                                                                                                                                                                             |
+| `build-pages`      | Generated static GitHub Pages demo (`bun run build:pages`); ignored and deployed only to the `gh-pages` branch.                                                                                                                                                   |
+| `scripts`          | Documentation checker, Pages artifact/preview/check/deploy helpers and benchmarks.                                                                                                                                                                                |
 | `e2e`              | Playwright demo smoke tests.                                                                                                                                                                                                                                      |
 
 ## Peer dependencies
@@ -418,9 +425,9 @@ Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attri
   skips pre-analysis above 64 MiB so large files still play with fallback UI.
 - Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a
   demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.
-- `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build/`,
-  `build-pages/`, `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit
-  it alongside library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
+- `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build-pages/`,
+  `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit it alongside
+  library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
 - Built-ins are `goniometer` and `spatial-meters` (separate layers/wrappers); there is no combined `spatial` layer or
   `SpatialAnalyzer` export.
 - Loudness analysis/metering is deferred to the backlog; the analyzer signal registry is the extension seam.

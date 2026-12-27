@@ -26,11 +26,12 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   it deterministically (`vite build && prepack`); after changing `src/lib/**`, exports or package metadata, rebuild
   and commit `dist/` with the change rather than hand-editing it. The committed tree mirrors the full `svelte-package`
   output (including emitted test modules and the copied asset), while the package `files` whitelist still excludes
-  `dist/**/*.test.*` and `dist/**/*.spec.*` from npm tarballs. Demo output (`build/`, `build-pages/`) and tool caches
-  stay ignored. Keep `dist` ignored by Prettier, ESLint, `docs:check` and unit-test discovery even though Git tracks
-  it. Keep `prepare` safe when installed from Git without devDependencies (`svelte-kit sync || echo ''`), and keep
-  `prepack` as the npm publishing path; see `README.md` for install, local `bun link`, and switching back commands
-  without committing linked dependency paths.
+  `dist/**/*.test.*` and `dist/**/*.spec.*` from npm tarballs. Local demo builds are served from `.svelte-kit/output`
+  by `vite preview`; only the static Pages demo (`build-pages/`) and tool caches are written as ignored output. Keep
+  `dist` ignored by Prettier, ESLint, `docs:check` and unit-test discovery even though Git tracks it. Keep `prepare`
+  safe when installed from Git without devDependencies (`svelte-kit sync || echo ''`), and keep `prepack` as the npm
+  publishing path; see `README.md` for install, local `bun link`, and switching back commands without committing
+  linked dependency paths.
 - `three` and `svelte` are peer dependencies, not bundled dependencies. Both are marked optional in
   `peerDependenciesMeta` so `kymo/analysis` can be installed and imported in Node without them; the README and the API
   docs state that `kymo` and `kymo/svelte` require `three`, and `kymo/svelte` requires `svelte`. Matching dev
@@ -122,6 +123,6 @@ build`). Layer-owned schema types keep their JSDoc at their source declaration a
   Node-safe entries such as `kymo/analysis`) so the built `dist` imports directly in Node ESM.
 - Peer metadata is package-wide, not per export. Optional peers still have to be documented as required for the
   entries that import them.
-- `dist/` is tracked generated output: never hand-edit it, and do not add other generated directories (`build/`,
-  `build-pages/`, `.svelte-kit/`, `test-results/`, `node_modules/`, logs) to Git. A local `bun link` dependency and
-  any absolute or `link:` path are local-only and must not be committed.
+- `dist/` is tracked generated output: never hand-edit it, and do not add other generated directories (`build-pages/`,
+  `.svelte-kit/`, `test-results/`, `node_modules/`, logs) to Git. A local `bun link` dependency and any absolute or
+  `link:` path are local-only and must not be committed.

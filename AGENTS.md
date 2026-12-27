@@ -22,8 +22,9 @@ stylistic visualizers, and must stay extensible for future layers and 3D visuali
     - [docs/conventions/docs-check.md](docs/conventions/docs-check.md)
 - [docs/extending.md](docs/extending.md) is the guide for adding layers, reactions and signals, with templates in
   `docs/templates/`.
-- [docs/operations/deploy.md](docs/operations/deploy.md) owns the static demo build, local `/kymo/` preview/check
-  and zero-CI GitHub Pages deployment from the orphan `gh-pages` branch.
+- [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
+  `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
+  GitHub Pages deployment from the orphan `gh-pages` branch.
 - `docs/specs/` holds active specifications only; none are active now (`.gitkeep` keeps the folder present while no
   specification exists). A finished specification is promoted and deleted; there is no archive or completed folder
   and no status list to maintain.
@@ -45,8 +46,10 @@ decisions, conventions and guides and deleted; no specification is active. The d
 GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
-`bun run build` and commit deterministic `dist/` alongside library source changes. Loudness and per-channel peaks
-remain backlog extensions via the documented seams.
+`bun run build` and commit deterministic `dist/` alongside library source changes. Local demo builds are served from
+`.svelte-kit/output` by `vite preview`; only the static Pages demo (`build-pages/`, route directories with
+`trailingSlash = 'always'` and `404.html` fallback) is written as a static demo artifact. Loudness and per-channel
+peaks remain backlog extensions via the documented seams.
 
 ## How to work
 
@@ -90,12 +93,18 @@ remain backlog extensions via the documented seams.
   or bundle it into `dist`.
 - Demo static asset URLs (audio, video, images) must use `asset(...)` from `$app/paths` and route links must use
   `resolve(...)` from `$app/paths`; never hardcode root-relative `/...` asset paths. `paths.base` stays empty for
-  normal dev/e2e/library builds and becomes `/kymo` only in Vite `pages` mode (`bun run build:pages`). Pages builds
-  write `build-pages/` and skip `prepack`, keeping library `dist/` output separate; `bun run check:pages` verifies the
-  static build under `/kymo/`. `bun run deploy:pages` builds, verifies and force-updates only `refs/heads/gh-pages`
-  with the contents of `build-pages/`; keep deployment zero-CI and never commit demo build output (`build/`,
-  `build-pages/`) to `main` or write credentials into `.git/config`. The library package output `dist/` is the
-  intentional exception tracked on `main` for GitHub installs.
+  normal `dev`/`build:demo`/`preview`/`e2e`/library builds and becomes `/kymo` only in Vite `pages` mode
+  (`bun run build:pages`). Local demo builds (`bun run build:demo`, also run by `bun run build`) have no static
+  output directory and are served from
+  `.svelte-kit/output` by `vite preview`; Pages builds write `build-pages/` and skip `prepack`, keeping library
+  `dist/` output separate. `src/routes/+layout.ts` sets `trailingSlash = 'always'`; Pages routes are
+  `<route>/index.html` directories so static hosts serve `/kymo/<route>/` directly and redirect `/kymo/<route>` with
+  301, while unknown paths use `404.html`. `bun run check:pages` uses the same static semantics through
+  `scripts/preview-pages.ts` and verifies direct deep links, redirects, fallback, navigation and files under `/kymo/`;
+  `scripts/pages-artifact.ts` owns shared route/artifact checks. `bun run deploy:pages` builds, verifies and
+  force-updates only `refs/heads/gh-pages` with the contents of `build-pages/`; keep deployment zero-CI and never
+  commit demo output (`build-pages/`, `.svelte-kit/`) to `main` or write credentials into `.git/config`. The library
+  package output `dist/` is the intentional exception tracked on `main` for GitHub installs.
 - `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
   the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
 - Demo chrome uses direct per-icon imports from `@lucide/svelte` as a dev dependency per
@@ -103,11 +112,11 @@ remain backlog extensions via the documented seams.
   published `dist/` bundle and do not add shadcn or another icon package.
 - `dist/` is tracked on `main` temporarily for installs directly from GitHub (`github:IZEDx/kymo` or a Git URL) and
   for local `bun link` development. `bun run build` regenerates it deterministically via `svelte-package` and
-  `publint`; never hand-edit `dist/` or commit `build/`, `build-pages/`, `.svelte-kit/`, `test-results/`,
-  `node_modules/` or logs. Keep `dist` ignored by Prettier, ESLint, `docs:check` and unit-test discovery even though
-  Git tracks it. Keep `prepare` safe for Git installs without devDependencies (`svelte-kit sync || echo ''`), and
-  keep `prepack` as the npm publish build/publint path; the `files` whitelist excludes `dist` test modules from npm
-  tarballs. Consumers should use `bun link` locally and must not commit linked dependency paths.
+  `publint`; never hand-edit `dist/` or commit `build-pages/`, `.svelte-kit/`, `test-results/`, `node_modules/` or
+  logs. Keep `dist` ignored by Prettier, ESLint, `docs:check` and unit-test discovery even though Git tracks it. Keep
+  `prepare` safe for Git installs without devDependencies (`svelte-kit sync || echo ''`), and keep `prepack` as the
+  npm publish build/publint path; the `files` whitelist excludes `dist` test modules from npm tarballs. Consumers
+  should use `bun link` locally and must not commit linked dependency paths.
 - `svelte-package` transpiles per file, not bundling; every exported path must exist under `dist` and `types` must be
   the first condition in each export entry.
 - Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter

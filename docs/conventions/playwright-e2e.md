@@ -10,8 +10,8 @@ Do not install a second conflicting Playwright skill.
 
 ## House rules
 
-- `playwright.config.ts` owns the web server lifecycle (`bun run build && bun run preview` on port 4173) and matches
-  `**/*.e2e.{ts,js}`. Tests must not depend on a developer's already-running server.
+- `playwright.config.ts` owns the web server lifecycle (`bun run build:demo && bun run preview` on port 4173 from
+  `.svelte-kit/output`) and matches `**/*.e2e.{ts,js}`. Tests must not depend on a developer's already-running server.
 - Test user-visible outcomes through accessible roles, labels and text. Use a test id only where no accessible
   identity exists. Do not damage markup just to make selection easier.
 - Kymo has no database or server-side fixture data. Audio fixtures live in `static/` when supplied by the project or
@@ -19,7 +19,8 @@ Do not install a second conflicting Playwright skill.
 - The browser suite is separate from the fast `bun run verify` gate. Name `bun run test:e2e` in `README.md`; run it
   before closing changes that touch rendering, the canvas, audio or browser-visible surfaces. The static Pages
   build has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
-  `/kymo/` for every route, fallback, navigation and build file.
+  `/kymo/` for direct route deep links (including 301 trailing-slash redirects), fallback, navigation and every build
+  file. Demo routes use canonical trailing-slash URLs (`/spectrum/`, `/fullscreen/`, etc.).
 - Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, a sticky
   `Audio player` region at the bottom of the sidebar containing the single hidden layout-owned `<audio>` (no native
   controls), track selector, accessible waveform seeker slider, previous/play-pause/next buttons and mute/volume
@@ -29,7 +30,7 @@ Do not install a second conflicting Playwright skill.
   waveform pointer/keyboard seeking updates playback position, local-file selection via the `Open local file…`
   picker uses a generated in-memory WAV fixture and revokes its object URL on replacement, transport and volume/mute
   behavior (stubbing media playback for determinism), canvas visibility and scene detachment/disposal after
-  navigation, that `/fullscreen`
+  navigation, that `/fullscreen/`
   canvas stays contained inside the content area beside the sidebar, the absence of a bottom player bar and back
   links, narrow/mobile controls staying visible without horizontal overflow, and no console/page errors.
 - `e2e/waveform.e2e.ts` mounts `WaveformSeeker` in a Vite fixture to cover its props, accessible slider attributes,
