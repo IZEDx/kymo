@@ -1,15 +1,15 @@
 node_modules
 
 # Output
-# Library package output in /dist is tracked on main for installs directly from GitHub (see README.md);
-# demo and tool build/cache outputs stay ignored.
+# Library package output in /dist is tracked on main for installs directly from GitHub (see README.md).
+# Local demo builds are served from .svelte-kit/output by `vite preview`; only the static Pages site in
+# /build-pages is written as a static demo artifact and ignored, along with tool caches.
 .output
 .vercel
 .netlify
 .wrangler
 .cloudflare
 /.svelte-kit
-/build
 /build-pages
 
 # OS

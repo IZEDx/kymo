@@ -1,50 +1,21 @@
-import { existsSync, readdirSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { chromium, request, type Page } from '@playwright/test';
+import {
+	DEMO_ROUTES,
+	PAGES_BASE,
+	PAGES_OUT_DIR,
+	canonicalRoutePath,
+	verifyPagesArtifact
+} from './pages-artifact.js';
 import { startPagesPreview } from './preview-pages.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PAGES_DIR = resolve(ROOT, 'build-pages');
-const BASE = '/kymo';
-
-const routes = [
-	{ path: '/', heading: 'Kymo', canvas: false },
-	{ path: '/spectrum', canvas: true },
-	{ path: '/fullscreen', canvas: true },
-	{ path: '/waveform', canvas: true },
-	{ path: '/psyscope', canvas: true },
-	{ path: '/spatial', canvas: true }
-] as const;
-
-const requiredFiles = [
-	'.nojekyll',
-	'404.html',
-	'index.html',
-	'backdrop.mp4',
-	'backdrop2.mp4',
-	'pentransgram.png',
-	'tracks/dont_wake_us_up.mp3',
-	'tracks/lsd.mp3',
-	'tracks/sem_voce.mp3',
-	'tracks/worth_it.m4a'
-];
+const PAGES_ROOT = resolve(ROOT, PAGES_OUT_DIR);
+const BASE = PAGES_BASE;
 
 function fail(message: string): never {
 	throw new Error(message);
-}
-
-function listFiles(dir: string, root = dir): string[] {
-	const files: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const full = join(dir, entry.name);
-		if (entry.isDirectory()) {
-			files.push(...listFiles(full, root));
-		} else if (entry.isFile()) {
-			files.push(relative(root, full).split(sep).join('/'));
-		}
-	}
-	return files;
 }
 
 function collectErrors(page: Page): string[] {
@@ -61,7 +32,7 @@ function assertAllowedRequests(
 	responses: { url: string; status: number }[],
 	failed: string[],
 	origin: string,
-	allowDocument404 = false
+	options: { allowDocument404?: boolean; allowedRedirects?: readonly string[] } = {}
 ) {
 	for (const requestUrl of requests) {
 		if (requestUrl.startsWith('data:') || requestUrl.startsWith('blob:')) continue;
@@ -72,8 +43,13 @@ function assertAllowedRequests(
 	}
 	for (const response of responses) {
 		if (response.status === 200 || response.status === 206 || response.status === 304) continue;
-		if (allowDocument404 && response.status === 404 && response.url === responses[0]?.url)
+		if (
+			options.allowDocument404 &&
+			response.status === 404 &&
+			response.url === responses[0]?.url
+		)
 			continue;
+		if (response.status === 301 && options.allowedRedirects?.includes(response.url)) continue;
 		fail(`Unexpected ${response.status} response: ${response.url}`);
 	}
 	const realFailures = failed.filter(
@@ -99,7 +75,7 @@ async function assertBaseAttributes(page: Page) {
 	if (bad.length > 0) fail(`Root-relative attributes escaped ${BASE}: ${bad.join(', ')}`);
 }
 
-async function waitForApp(page: Page, route: (typeof routes)[number]) {
+async function waitForApp(page: Page, route: (typeof DEMO_ROUTES)[number]) {
 	await page
 		.getByRole('navigation', { name: 'Demos' })
 		.waitFor({ state: 'visible', timeout: 30_000 });
@@ -141,40 +117,76 @@ async function waitForApp(page: Page, route: (typeof routes)[number]) {
 	await assertBaseAttributes(page);
 }
 
+function trackPage(page: Page) {
+	const requests: string[] = [];
+	const responses: { url: string; status: number }[] = [];
+	const failed: string[] = [];
+	page.on('request', (request) => requests.push(request.url()));
+	page.on('response', (response) =>
+		responses.push({ url: response.url(), status: response.status() })
+	);
+	page.on('requestfailed', (request) =>
+		failed.push(
+			`${request.method()} ${request.resourceType()} ${request.url()} ${request.failure()?.errorText ?? ''}`
+		)
+	);
+	return { requests, responses, failed };
+}
+
 const preview = startPagesPreview({ port: 0 });
 const origin = `http://127.0.0.1:${preview.port}`;
 const browser = await chromium.launch();
+const api = await request.newContext();
 let checkedRoutes = 0;
 let checkedFiles = 0;
 
 try {
-	if (!existsSync(PAGES_DIR)) fail(`Missing ${PAGES_DIR}; run \`bun run build:pages\` first.`);
-	const files = listFiles(PAGES_DIR);
-	for (const required of requiredFiles) {
-		if (!files.includes(required)) fail(`Missing required Pages build file: ${required}`);
-	}
+	const files = verifyPagesArtifact(PAGES_ROOT);
 
-	const context = await browser.newContext();
-	for (const route of routes) {
-		const page = await context.newPage();
+	for (const route of DEMO_ROUTES) {
+		const canonicalPath = `${BASE}${canonicalRoutePath(route.path)}`;
+		const canonicalUrl = `${origin}${canonicalPath}`;
+		const directPath = route.path === '/' ? BASE : `${BASE}${route.path}`;
+		const directUrl = `${origin}${directPath}`;
+
+		const directResponse = await api.get(directUrl, { maxRedirects: 0 });
+		if (directResponse.status() !== 301) {
+			fail(
+				`${directUrl}: expected 301 trailing-slash redirect to ${canonicalPath}, got ${directResponse.status()}`
+			);
+		}
+		const location = directResponse.headers()['location'];
+		if (!location) fail(`${directUrl}: redirect is missing a Location header`);
+		const redirectUrl = new URL(location, origin);
+		if (redirectUrl.origin !== origin || redirectUrl.pathname !== canonicalPath) {
+			fail(`${directUrl}: expected redirect to ${canonicalPath}, got ${location}`);
+		}
+		await directResponse.dispose();
+
+		const canonicalResponse = await api.get(canonicalUrl);
+		if (canonicalResponse.status() !== 200) {
+			fail(`${canonicalUrl}: expected HTTP 200, got ${canonicalResponse.status()}`);
+		}
+		const contentType = canonicalResponse.headers()['content-type'] ?? '';
+		if (!contentType.includes('text/html')) {
+			fail(`${canonicalUrl}: expected HTML content-type, got ${contentType || 'none'}`);
+		}
+		await canonicalResponse.dispose();
+
+		const page = await browser.newPage();
 		const errors = collectErrors(page);
-		const requests: string[] = [];
-		const responses: { url: string; status: number }[] = [];
-		const failed: string[] = [];
-		page.on('request', (request) => requests.push(request.url()));
-		page.on('response', (response) =>
-			responses.push({ url: response.url(), status: response.status() })
-		);
-		page.on('requestfailed', (request) =>
-			failed.push(
-				`${request.method()} ${request.resourceType()} ${request.url()} ${request.failure()?.errorText ?? ''}`
-			)
-		);
+		const { requests, responses, failed } = trackPage(page);
 
-		const url = `${origin}${BASE}${route.path === '/' ? '/' : route.path}`;
-		const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
+		// Start from the non-trailing-slash URL users share directly; the static host redirects to the
+		// canonical directory route and the app must hydrate and mount cleanly on that fresh load.
+		const response = await page.goto(directUrl, { waitUntil: 'domcontentloaded' });
 		if (!response || response.status() !== 200) {
-			fail(`${url}: expected HTTP 200, got ${response?.status() ?? 'no response'}`);
+			fail(
+				`${directUrl}: expected HTTP 200 after redirect, got ${response?.status() ?? 'no response'}`
+			);
+		}
+		if (new URL(page.url()).pathname !== canonicalPath) {
+			fail(`${directUrl}: expected final path ${canonicalPath}, got ${page.url()}`);
 		}
 		await waitForApp(page, route);
 
@@ -184,28 +196,19 @@ try {
 		}
 
 		if (errors.length > 0) fail(`${route.path}: page errors:\n${errors.join('\n')}`);
-		assertAllowedRequests(requests, responses, failed, origin);
+		assertAllowedRequests(requests, responses, failed, origin, {
+			allowedRedirects: [directUrl]
+		});
 		await page.close();
 		checkedRoutes += 1;
-		console.log(`  ok ${url}`);
+		console.log(`  ok ${directUrl} -> ${canonicalPath}`);
 	}
 
 	// Unknown deep links resolve through the generated 404.html fallback.
 	{
-		const page = await context.newPage();
+		const page = await browser.newPage();
 		const errors = collectErrors(page);
-		const requests: string[] = [];
-		const responses: { url: string; status: number }[] = [];
-		const failed: string[] = [];
-		page.on('request', (request) => requests.push(request.url()));
-		page.on('response', (response) =>
-			responses.push({ url: response.url(), status: response.status() })
-		);
-		page.on('requestfailed', (request) =>
-			failed.push(
-				`${request.method()} ${request.resourceType()} ${request.url()} ${request.failure()?.errorText ?? ''}`
-			)
-		);
+		const { requests, responses, failed } = trackPage(page);
 		const fallbackUrl = `${origin}${BASE}/does-not-exist/deep-link`;
 		const response = await page.goto(fallbackUrl, { waitUntil: 'domcontentloaded' });
 		if (response?.status() !== 404) {
@@ -222,43 +225,30 @@ try {
 		if (unexpectedErrors.length > 0) {
 			fail(`fallback: page errors:\n${unexpectedErrors.join('\n')}`);
 		}
-		assertAllowedRequests(requests, responses, failed, origin, true);
+		assertAllowedRequests(requests, responses, failed, origin, { allowDocument404: true });
 		await page.close();
 		console.log(`  ok ${fallbackUrl} (404.html fallback)`);
 	}
 
-	// Clicking navigation from the index must stay under the base path.
+	// Clicking navigation from the index must stay under the base path and use the canonical slashes.
 	{
-		const page = await context.newPage();
+		const page = await browser.newPage();
 		const errors = collectErrors(page);
-		const requests: string[] = [];
-		const responses: { url: string; status: number }[] = [];
-		const failed: string[] = [];
-		page.on('request', (request) => requests.push(request.url()));
-		page.on('response', (response) =>
-			responses.push({ url: response.url(), status: response.status() })
-		);
-		page.on('requestfailed', (request) =>
-			failed.push(
-				`${request.method()} ${request.resourceType()} ${request.url()} ${request.failure()?.errorText ?? ''}`
-			)
-		);
+		const { requests, responses, failed } = trackPage(page);
 		await page.goto(`${origin}${BASE}/`, { waitUntil: 'domcontentloaded' });
 		await page.getByRole('navigation', { name: 'Demos' }).waitFor({ state: 'visible' });
 		await page
 			.getByRole('navigation', { name: 'Demos' })
 			.getByRole('link', { name: 'Spectrum', exact: true })
 			.click();
-		await page.waitForURL(`**${BASE}/spectrum`, { timeout: 30_000 });
+		await page.waitForURL(`**${BASE}/spectrum/`, { timeout: 30_000 });
 		await page.locator('canvas.kymo-canvas').waitFor({ state: 'visible', timeout: 60_000 });
 		if (errors.length > 0) fail(`navigation: page errors:\n${errors.join('\n')}`);
 		assertAllowedRequests(requests, responses, failed, origin);
 		await page.close();
 	}
-	await context.close();
 
 	// Every file in the build output must fetch 200 under the base path.
-	const api = await request.newContext();
 	for (const file of files) {
 		const url = `${origin}${BASE}/${file}`;
 		const response = await api.get(url);
@@ -268,15 +258,15 @@ try {
 		await response.dispose();
 		checkedFiles += 1;
 	}
-	await api.dispose();
 
 	console.log(
-		`pages check: OK (${checkedRoutes} routes, ${checkedFiles} files under ${BASE}/, fallback + navigation verified)`
+		`pages check: OK (${checkedRoutes} direct deep links, ${checkedFiles} files under ${BASE}/, trailing-slash redirects, fallback + navigation verified)`
 	);
 } catch (error) {
 	process.exitCode = 1;
 	console.error(error instanceof Error ? error.message : error);
 } finally {
+	await api.dispose();
 	await browser.close();
 	await preview.close();
 }

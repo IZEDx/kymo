@@ -8,6 +8,10 @@ const demoRoutes = [
 	{ route: '/spatial', label: 'Spatial' }
 ] as const;
 
+function canonicalRoute(route: string): string {
+	return route === '/' ? '/' : `${route}/`;
+}
+
 function collectErrors(page: Page): string[] {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
@@ -84,7 +88,7 @@ test('index shows the shared sidebar and overview without a back link', async ({
 	for (const { route, label } of demoRoutes) {
 		const link = nav.getByRole('link', { name: label, exact: true });
 		await expect(link).toBeVisible();
-		await expect(link).toHaveAttribute('href', route);
+		await expect(link).toHaveAttribute('href', canonicalRoute(route));
 		await expect(page.getByRole('link', { name: label, exact: true })).toHaveCount(1);
 	}
 	await expect(page.getByRole('link', { name: /back to demos/i })).toHaveCount(0);
@@ -297,7 +301,7 @@ test('sidebar navigation keeps one layout audio element and releases scenes', as
 		{ route: '/fullscreen', label: 'Fullscreen' }
 	] as const) {
 		await nav.getByRole('link', { name: label, exact: true }).click();
-		await expect(page).toHaveURL(route);
+		await expect(page).toHaveURL(canonicalRoute(route));
 		if (route === '/spectrum') {
 			await expect(page.getByRole('heading', { name: 'Embedded spectrum' })).toBeVisible({
 				timeout: 45_000
@@ -321,7 +325,7 @@ test('sidebar navigation keeps one layout audio element and releases scenes', as
 		registry.__kymoCanvas = document.querySelector('canvas.kymo-canvas');
 	});
 	await nav.getByRole('link', { name: 'Spatial', exact: true }).click();
-	await expect(page).toHaveURL('/spatial');
+	await expect(page).toHaveURL('/spatial/');
 	await expect(page.getByRole('heading', { name: 'Goniometer and spatial meters' })).toBeVisible({
 		timeout: 45_000
 	});
@@ -360,7 +364,7 @@ test('sidebar navigation between demos releases scenes without console errors', 
 	});
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 45_000 });
 	await nav.getByRole('link', { name: 'Waveform', exact: true }).click();
-	await expect(page).toHaveURL('/waveform');
+	await expect(page).toHaveURL('/waveform/');
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
@@ -398,7 +402,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	});
 
 	await nav.getByRole('link', { name: 'Psyscope', exact: true }).click();
-	await expect(page).toHaveURL('/psyscope');
+	await expect(page).toHaveURL('/psyscope/');
 	await expect(page.locator('p.status')).toHaveText(/BPM \d+ - beat-synced rolling window/, {
 		timeout: 60_000
 	});
@@ -442,7 +446,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	expect(await hasActiveWebGLContext(page)).toBe(true);
 
 	await nav.getByRole('link', { name: 'Fullscreen', exact: true }).click();
-	await expect(page).toHaveURL('/fullscreen');
+	await expect(page).toHaveURL('/fullscreen/');
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
 	await expect(page.locator('body > video')).toHaveCount(1);
 	await expect
@@ -922,7 +926,7 @@ test('local file selection plays through the shared player, seeks and revokes it
 		.getByRole('navigation', { name: 'Demos' })
 		.getByRole('link', { name: 'Waveform', exact: true })
 		.click();
-	await expect(page).toHaveURL('/waveform');
+	await expect(page).toHaveURL('/waveform/');
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,

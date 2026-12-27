@@ -40,7 +40,7 @@ const KNOWN_EXTENSIONS = new Set([
 
 // Generated/tool paths excluded from path checks. dist/ is tracked on main for GitHub installs but remains
 // generated package output rather than documentation.
-const IGNORED_PATH_PREFIXES = ["build/", "build-pages/", "dist/", ".svelte-kit/", "data/", "node_modules/", ".agents/"];
+const IGNORED_PATH_PREFIXES = ["build-pages/", "dist/", ".svelte-kit/", "data/", "node_modules/", ".agents/"];
 
 // Files a project ignores on purpose, so a fresh checkout never has them, yet the documentation names them.
 // `.env` is the one every project has: it holds local secrets and is never committed (AGENTS.md).
@@ -99,7 +99,7 @@ function hasKnownExtension(code: string): boolean {
 }
 
 const PATH_PREFIX_RE =
-	/^(?:\.\/|\.\.\/|src\/|app\/|docs\/|static\/|public\/|scripts\/|drizzle\/|migrations\/|tests\/|test\/|e2e\/|\.github\/|\.agents\/|package\.json|tsconfig\.json|vite\.config\.ts|svelte\.config\.js|playwright\.config\.ts|drizzle\.config\.ts|Dockerfile|compose\.ya?ml|docker-compose\.yml|AGENTS\.md|README\.md|CLAUDE\.md|\.env|\.gitignore|\.prettierignore|bun\.lock|data\/|build\/|build-pages\/|node_modules\/|\.svelte-kit\/)/;
+	/^(?:\.\/|\.\.\/|src\/|app\/|docs\/|static\/|public\/|scripts\/|drizzle\/|migrations\/|tests\/|test\/|e2e\/|\.github\/|\.agents\/|package\.json|tsconfig\.json|vite\.config\.ts|svelte\.config\.js|playwright\.config\.ts|drizzle\.config\.ts|Dockerfile|compose\.ya?ml|docker-compose\.yml|AGENTS\.md|README\.md|CLAUDE\.md|\.env|\.gitignore|\.prettierignore|bun\.lock|data\/|build-pages\/|node_modules\/|\.svelte-kit\/)/;
 
 function isPathCandidate(code: string): boolean {
 	if (code.trim() === "" || /\s/.test(code)) return false;

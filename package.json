@@ -39,7 +39,8 @@
 	"sideEffects": false,
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build && bun run prepack",
+		"build": "bun run build:demo && bun run prepack",
+		"build:demo": "vite build",
 		"build:pages": "vite build --mode pages",
 		"preview": "vite preview",
 		"preview:pages": "bun scripts/preview-pages.ts",

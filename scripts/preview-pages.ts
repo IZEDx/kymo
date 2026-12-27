@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
+import { PAGES_BASE, PAGES_OUT_DIR } from './pages-artifact.js';
 
 export interface PagesPreviewOptions {
 	root?: string;
@@ -37,12 +38,14 @@ function isFile(filePath: string): boolean {
 }
 
 /**
- * Serve a built static Pages output under its base path with GitHub Pages-style extensionless HTML resolution and
- * `404.html` fallback.
+ * Serve a built static Pages artifact under its base path with static-host semantics matching GitHub Pages:
+ * exact files, directory index files (`route/` -> `route/index.html`) with a 301 redirect from `route` to the
+ * trailing slash, and `404.html` for unknown paths. It intentionally does not map extensionless URLs to
+ * sibling `.html` files, so missing directory-index routes fail locally instead of being masked.
  */
 export function startPagesPreview(options: PagesPreviewOptions = {}) {
-	const root = resolve(options.root ?? 'build-pages');
-	const base = normalizeBase(options.base ?? '/kymo');
+	const root = resolve(options.root ?? PAGES_OUT_DIR);
+	const base = normalizeBase(options.base ?? PAGES_BASE);
 	const hostname = options.hostname ?? '127.0.0.1';
 	const requestedPort = options.port ?? 4174;
 	const indexFile = resolve(root, 'index.html');
@@ -54,22 +57,8 @@ export function startPagesPreview(options: PagesPreviewOptions = {}) {
 		);
 	}
 
-	function resolveFile(relativePath: string): string | null {
-		const candidates =
-			relativePath === ''
-				? ['index.html']
-				: [relativePath, `${relativePath}.html`, `${relativePath}/index.html`];
-		for (const candidate of candidates) {
-			const filePath = resolve(root, candidate);
-			if (filePath !== root && !filePath.startsWith(`${root}${sep}`)) continue;
-			if (isFile(filePath)) return filePath;
-		}
-		return null;
-	}
-
-	function hasPrettyHtml(relativePath: string): boolean {
-		const filePath = resolve(root, `${relativePath}.html`);
-		return filePath.startsWith(`${root}${sep}`) && isFile(filePath);
+	function isWithinRoot(filePath: string): boolean {
+		return filePath.startsWith(`${root}${sep}`);
 	}
 
 	const server = Bun.serve({
@@ -90,25 +79,37 @@ export function startPagesPreview(options: PagesPreviewOptions = {}) {
 			}
 
 			if (pathname === '/') {
-				return Response.redirect(`${origin}${base}/`, 302);
+				return Response.redirect(`${origin}${base}/${url.search}`, 301);
 			}
 			if (base && pathname === base) {
-				return Response.redirect(`${origin}${base}/${url.search}`, 308);
+				return Response.redirect(`${origin}${base}/${url.search}`, 301);
 			}
 			if (!pathname.startsWith(`${base}/`)) {
 				return new Response('Not Found', { status: 404 });
 			}
 
 			const relativePath = pathname.slice(base.length + 1);
-			if (relativePath.endsWith('/') && relativePath.length > 1) {
-				const prettyTarget = relativePath.slice(0, -1);
-				if (hasPrettyHtml(prettyTarget)) {
-					return Response.redirect(`${origin}${base}/${prettyTarget}${url.search}`, 308);
+			const exactPath = relativePath ? resolve(root, relativePath) : null;
+			let filePath: string;
+			let status: number;
+
+			if (exactPath && isWithinRoot(exactPath) && isFile(exactPath)) {
+				filePath = exactPath;
+				status = 200;
+			} else {
+				const indexCandidate = resolve(root, relativePath, 'index.html');
+				if (isWithinRoot(indexCandidate) && isFile(indexCandidate)) {
+					if (!pathname.endsWith('/')) {
+						return Response.redirect(`${origin}${url.pathname}/${url.search}`, 301);
+					}
+					filePath = indexCandidate;
+					status = 200;
+				} else {
+					filePath = fallbackFile;
+					status = 404;
 				}
 			}
 
-			const filePath = resolveFile(relativePath) ?? fallbackFile;
-			const status = resolveFile(relativePath) ? 200 : 404;
 			const file = Bun.file(filePath);
 			const size = statSync(filePath).size;
 			const type = contentType(filePath, file.type || 'application/octet-stream');

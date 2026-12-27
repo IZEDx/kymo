@@ -56,14 +56,19 @@
 
 	const links = [
 		{ href: '/', label: 'Overview' },
-		{ href: '/spectrum', label: 'Spectrum' },
-		{ href: '/fullscreen', label: 'Fullscreen' },
-		{ href: '/waveform', label: 'Waveform' },
-		{ href: '/psyscope', label: 'Psyscope' },
-		{ href: '/spatial', label: 'Spatial' }
+		{ href: 'spectrum/', label: 'Spectrum' },
+		{ href: 'fullscreen/', label: 'Fullscreen' },
+		{ href: 'waveform/', label: 'Waveform' },
+		{ href: 'psyscope/', label: 'Psyscope' },
+		{ href: 'spatial/', label: 'Spatial' }
 	] as const;
 
 	const pathname = $derived(page.url.pathname);
+
+	function isActiveRoute(href: (typeof links)[number]['href']): boolean {
+		return pathname === resolve(href);
+	}
+
 	const waveformPeaks = $derived(demoWaveformPeaks(preAnalysis));
 	const effectiveDuration = $derived(duration > 0 ? duration : (preAnalysis?.duration ?? 0));
 
@@ -261,7 +266,7 @@
 				{#each links as link (link.href)}
 					<a
 						href={resolve(link.href)}
-						aria-current={pathname === link.href ? 'page' : undefined}
+						aria-current={isActiveRoute(link.href) ? 'page' : undefined}
 					>
 						{link.label}
 					</a>

@@ -1,27 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
+import { PAGES_OUT_DIR, REQUIRED_PAGES_FILES, verifyPagesArtifact } from './pages-artifact.js';
 
-const BUILD_DIR_NAME = 'build-pages';
+const BUILD_DIR_NAME = PAGES_OUT_DIR;
 const TARGET_REF = 'refs/heads/gh-pages';
-
-const REQUIRED_FILES = [
-	'.nojekyll',
-	'404.html',
-	'index.html',
-	'spectrum.html',
-	'fullscreen.html',
-	'waveform.html',
-	'psyscope.html',
-	'spatial.html',
-	'backdrop.mp4',
-	'backdrop2.mp4',
-	'pentransgram.png',
-	'tracks/dont_wake_us_up.mp3',
-	'tracks/lsd.mp3',
-	'tracks/sem_voce.mp3',
-	'tracks/worth_it.m4a'
-];
 
 interface SpawnResult {
 	exitCode: number;
@@ -129,49 +112,6 @@ function parseArgs(args: string[]): DeployOptions {
 	return { dryRun, remote };
 }
 
-function listFiles(dir: string, root = dir): string[] {
-	const files: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const full = join(dir, entry.name);
-		if (entry.isDirectory()) {
-			files.push(...listFiles(full, root));
-		} else if (entry.isFile()) {
-			files.push(relative(root, full).split(sep).join('/'));
-		}
-	}
-	return files;
-}
-
-function verifyBuildOutput(buildDir: string): string[] {
-	if (!existsSync(buildDir) || !statSync(buildDir).isDirectory()) {
-		throw new Error(`Missing ${buildDir}; run \`bun run build:pages\` first.`);
-	}
-	for (const relativePath of REQUIRED_FILES) {
-		const fullPath = resolve(buildDir, relativePath);
-		if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
-			throw new Error(`Missing required Pages file in ${BUILD_DIR_NAME}/: ${relativePath}`);
-		}
-		if (relativePath !== '.nojekyll' && statSync(fullPath).size === 0) {
-			throw new Error(`Required Pages file is empty: ${relativePath}`);
-		}
-	}
-	const immutableDir = resolve(buildDir, '_app', 'immutable');
-	if (!existsSync(immutableDir) || !statSync(immutableDir).isDirectory()) {
-		throw new Error(`Missing required Pages directory in ${BUILD_DIR_NAME}/: _app/immutable/`);
-	}
-	const files = listFiles(buildDir);
-	const immutableFiles = files.filter((file) => file.startsWith('_app/immutable/'));
-	if (immutableFiles.length === 0) {
-		throw new Error(`No client build assets found under ${BUILD_DIR_NAME}/_app/immutable/`);
-	}
-	for (const forbidden of ['node_modules', 'dist']) {
-		if (existsSync(resolve(buildDir, forbidden))) {
-			throw new Error(`Unexpected ${forbidden}/ directory inside ${BUILD_DIR_NAME}/`);
-		}
-	}
-	return files;
-}
-
 function redact(text: string, secrets: string[]): string {
 	let output = text;
 	for (const secret of secrets) {
@@ -261,7 +201,7 @@ function main(): void {
 		throw new Error(`\`bun run build:pages\` failed with exit code ${build.exitCode}`);
 	}
 
-	const buildFiles = verifyBuildOutput(buildDir);
+	const buildFiles = verifyPagesArtifact(buildDir);
 	console.log(`Verified ${buildFiles.length} files in ${BUILD_DIR_NAME}/.`);
 
 	const tempDir = mkdtempSync(join(tmpdir(), 'kymo-pages-'));
@@ -293,7 +233,7 @@ function main(): void {
 		if (!treeFiles.includes('.nojekyll')) {
 			throw new Error('Prepared tree is missing .nojekyll');
 		}
-		for (const required of REQUIRED_FILES) {
+		for (const required of REQUIRED_PAGES_FILES) {
 			if (!treeFiles.includes(required)) {
 				throw new Error(`Prepared tree is missing required file: ${required}`);
 			}
