@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snippet } from 'svelte';
 import { customSignal, parseReactionTarget } from '../core/reactions.js';
-import type { ReactionProps, SignalProps } from './types.js';
+import type { ReactionProps, SignalProps, WaveformSeekerProps } from './types.js';
 
 const snippet = (() => {}) as unknown as Snippet;
 
@@ -211,5 +211,38 @@ describe('SignalProps type rejections', () => {
 			bandSignal,
 			paramlessParams
 		]).toHaveLength(11);
+	});
+});
+
+describe('WaveformSeekerProps', () => {
+	test('accepts controlled timing, peaks, buffered, label, style and seek callback', () => {
+		const full: WaveformSeekerProps = {
+			peaks: [0, 0.5, 1],
+			duration: 120,
+			position: 30,
+			buffered: 60,
+			disabled: false,
+			label: 'Playback position',
+			onseek: (seconds) => void seconds,
+			class: 'custom',
+			style: '--kymo-waveform-played: #fff'
+		};
+		const minimal: WaveformSeekerProps = {
+			onseek: (seconds) => void seconds
+		};
+		expect(full.peaks).toHaveLength(3);
+		expect(minimal.duration).toBeUndefined();
+	});
+
+	test('rejects missing callback and invalid prop shapes', () => {
+		// @ts-expect-error -- onseek is required.
+		const missingSeek: WaveformSeekerProps = { duration: 120 };
+		// @ts-expect-error -- peaks must be an array of numbers or null.
+		const badPeaks: WaveformSeekerProps = { peaks: 'wave', onseek: () => undefined };
+		// @ts-expect-error -- duration must be a number.
+		const badDuration: WaveformSeekerProps = { duration: '120', onseek: () => undefined };
+		// @ts-expect-error -- unknown props are rejected.
+		const unknown: WaveformSeekerProps = { onseek: () => undefined, gain: 2 };
+		expect([missingSeek, badPeaks, badDuration, unknown]).toHaveLength(4);
 	});
 });

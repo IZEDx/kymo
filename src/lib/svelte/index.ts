@@ -3,6 +3,7 @@ export { default as Scene } from './Scene.svelte';
 export { default as Layer } from './Layer.svelte';
 export { default as Reaction } from './Reaction.svelte';
 export { default as Signal } from './Signal.svelte';
+export { default as WaveformSeeker } from './WaveformSeeker.svelte';
 export {
 	Backdrop,
 	Goniometer,
