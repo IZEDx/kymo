@@ -9,9 +9,9 @@
 		library.
 	</p>
 	<p class="hint">
-		The shared player bar below keeps one audio element playing across every demo. Target
-		visuals respond to spectrum, waveform and stereo data from the same analyzer, driven by
-		in-house pre-analysis.
+		The player at the bottom of the sidebar keeps one audio element playing across every demo.
+		Target visuals respond to spectrum, waveform and stereo data from the same analyzer, driven
+		by in-house pre-analysis.
 	</p>
 </section>
 

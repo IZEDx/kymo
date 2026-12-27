@@ -11,13 +11,19 @@
 		useMediaAnalyzer
 	} from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
-	import { loadDemoPreAnalysis } from '../demo-audio.js';
+	import { loadDemoPreAnalysisForTrack } from '../demo-audio.js';
+	import { getDemoPlayer } from '../demo-player-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
 	const audio = getDemoAudio();
+	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
-	const preAnalysis = await loadDemoPreAnalysis();
-	const binding = useMediaAnalyzer(audio, { fftSize: 16384, preAnalysis, context: audioContext });
+	await loadDemoPreAnalysisForTrack(player.track).catch(() => null);
+	const binding = useMediaAnalyzer(audio, {
+		fftSize: 16384,
+		preAnalysis: () => player.preAnalysis,
+		context: audioContext
+	});
 	const analyzer = $derived(binding.analyzer);
 	const error = $derived(binding.error);
 </script>

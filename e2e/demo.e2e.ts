@@ -88,8 +88,17 @@ test('index shows the shared sidebar and overview without a back link', async ({
 		await expect(page.getByRole('link', { name: label, exact: true })).toHaveCount(1);
 	}
 	await expect(page.getByRole('link', { name: /back to demos/i })).toHaveCount(0);
-	await expect(page.getByRole('region', { name: 'Audio player' })).toBeVisible();
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(player).toBeVisible();
 	await expect(page.locator('audio')).toHaveCount(1);
+	await expect(page.locator('audio')).not.toHaveAttribute('controls', '');
+	await expect(player.getByRole('combobox', { name: 'Track' })).toBeVisible();
+	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
+	for (const name of ['Previous track', 'Play', 'Next track', 'Mute']) {
+		await expect(player.getByRole('button', { name, exact: true })).toBeVisible();
+	}
+	await expect(page.getByText('Now playing')).toHaveCount(0);
+	await expect(page.locator('div.player')).toHaveCount(0);
 });
 
 for (const { route, label } of demoRoutes) {
@@ -105,10 +114,17 @@ for (const { route, label } of demoRoutes) {
 		);
 		const audio = page.locator('audio');
 		await expect(audio).toHaveCount(1, { timeout: 60_000 });
-		await expect(audio).toHaveJSProperty('controls', true);
+		await expect(audio).toHaveJSProperty('controls', false);
+		await expect(audio).toBeHidden();
 		const player = page.getByRole('region', { name: 'Audio player' });
 		await expect(player).toBeVisible();
 		await expect(player.locator('audio')).toHaveCount(1);
+		await expect(player.getByRole('combobox', { name: 'Track' })).toBeVisible();
+		await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
+		await expect(player.getByRole('button', { name: 'Previous track' })).toBeVisible();
+		await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+		await expect(player.getByRole('button', { name: 'Next track' })).toBeVisible();
+		await expect(player.getByRole('button', { name: 'Mute' })).toBeVisible();
 
 		const canvas = page.locator('canvas.kymo-canvas');
 		const canvasTimeout = route === '/waveform' || route === '/psyscope' ? 60_000 : 45_000;
@@ -207,9 +223,7 @@ test('fullscreen backdrop video load failure reports once and keeps the scene re
 	expect(unexpected).toEqual([]);
 });
 
-test('fullscreen canvas fills the content area between sidebar and player bar', async ({
-	page
-}) => {
+test('fullscreen canvas fills the content area beside the sidebar player', async ({ page }) => {
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
 	const canvas = page.locator('canvas.kymo-canvas');
 	await expect(canvas).toBeVisible({ timeout: 60_000 });
@@ -217,7 +231,7 @@ test('fullscreen canvas fills the content area between sidebar and player bar', 
 	await expect(page.getByRole('navigation', { name: 'Demos' })).toBeVisible();
 	const player = page.getByRole('region', { name: 'Audio player' });
 	await expect(player).toBeVisible();
-	await expect(player.locator('audio')).toHaveJSProperty('controls', true);
+	await expect(player.locator('audio')).toHaveJSProperty('controls', false);
 
 	const boxes = await page.evaluate(() => {
 		const rect = (selector: string) => {
@@ -251,7 +265,11 @@ test('fullscreen canvas fills the content area between sidebar and player bar', 
 	if (!sidebar || !content || !playerBox || !canvasBox) return;
 
 	expect(stagePosition).not.toBe('fixed');
-	// The canvas fills the content column and sits between the full-height sidebar and player bar.
+	// The player sits at the bottom of the sidebar; the canvas fills the full content column beside it.
+	expect(playerBox.x).toBeGreaterThanOrEqual(sidebar.x - 1);
+	expect(playerBox.right).toBeLessThanOrEqual(sidebar.right + 1);
+	expect(playerBox.bottom).toBeLessThanOrEqual(sidebar.bottom + 1);
+	expect(playerBox.right).toBeLessThanOrEqual(content.x + 1);
 	expect(canvasBox.x).toBeGreaterThanOrEqual(content.x - 1);
 	expect(canvasBox.y).toBeGreaterThanOrEqual(content.y - 1);
 	expect(canvasBox.right).toBeLessThanOrEqual(content.right + 1);
@@ -259,7 +277,6 @@ test('fullscreen canvas fills the content area between sidebar and player bar', 
 	expect(Math.abs(canvasBox.width - content.width)).toBeLessThanOrEqual(2);
 	expect(Math.abs(canvasBox.height - content.height)).toBeLessThanOrEqual(2);
 	expect(canvasBox.x).toBeGreaterThanOrEqual(sidebar.right - 1);
-	expect(canvasBox.bottom).toBeLessThanOrEqual(playerBox.y + 1);
 	expect(canvasBox.width).toBeGreaterThan(200);
 	expect(canvasBox.height).toBeGreaterThan(200);
 });
@@ -454,5 +471,472 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	await page.waitForTimeout(800);
 	expect(await hasActiveWebGLContext(page)).toBe(true);
 	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
+test('sidebar player switches all tracks and keeps one shared audio element', async ({ page }) => {
+	const errors = collectErrors(page);
+
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(player).toBeVisible();
+	const select = player.getByRole('combobox', { name: 'Track' });
+	await expect(select).toBeVisible();
+
+	const options = await select.locator('option').evaluateAll((elements) =>
+		elements.map((element) => ({
+			value: (element as HTMLOptionElement).value,
+			label: element.textContent?.trim()
+		}))
+	);
+	expect(options).toEqual([
+		{ value: 'dont-wake-us-up', label: "Don't Wake Us Up — ized" },
+		{ value: 'lsd', label: 'LSD — ized' },
+		{ value: 'sem-voce', label: 'Sem Voce — ized' },
+		{ value: 'worth-it', label: 'Worth It — NAVEISDEAD' },
+		{ value: '__local__', label: 'Open local file…' }
+	]);
+
+	await expect(select).toHaveValue('lsd');
+	await expect(player.locator('.track-title')).toHaveText('LSD');
+	await expect(player.locator('.track-artist')).toHaveText('ized');
+	const audio = page.locator('audio');
+	await expect(audio).toHaveCount(1);
+	await expect(audio).toHaveAttribute('src', '/tracks/lsd.mp3');
+	await tagAudio(page);
+
+	await select.selectOption('worth-it');
+	await expect(select).toHaveValue('worth-it');
+	await expect(player.locator('.track-title')).toHaveText('Worth It');
+	await expect(player.locator('.track-artist')).toHaveText('NAVEISDEAD');
+	await expect(audio).toHaveAttribute('src', '/tracks/worth_it.m4a');
+	expect(await audioPersists(page)).toBe(true);
+
+	await player.getByRole('button', { name: 'Next track' }).click();
+	await expect(select).toHaveValue('dont-wake-us-up');
+	await expect(player.locator('.track-title')).toHaveText("Don't Wake Us Up");
+	await expect(player.locator('.track-artist')).toHaveText('ized');
+	await expect(audio).toHaveAttribute('src', '/tracks/dont_wake_us_up.mp3');
+
+	await player.getByRole('button', { name: 'Previous track' }).click();
+	await expect(select).toHaveValue('worth-it');
+	await expect(audio).toHaveAttribute('src', '/tracks/worth_it.m4a');
+	expect(await audioPersists(page)).toBe(true);
+	await expect(page.locator('audio')).toHaveCount(1);
+	expect(errors).toEqual([]);
+});
+
+test('waveform seeker seeks by pointer and keyboard and reflects playback position', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+
+	await page.goto('/spectrum', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const audio = page.locator('audio');
+	await expect(audio).toHaveCount(1, { timeout: 60_000 });
+	await page.waitForFunction(
+		() => {
+			const element = document.querySelector('audio');
+			return (
+				element instanceof HTMLAudioElement &&
+				element.readyState >= 1 &&
+				Number.isFinite(element.duration) &&
+				element.duration > 10
+			);
+		},
+		undefined,
+		{ timeout: 60_000 }
+	);
+	const duration = await audio.evaluate((element) => (element as HTMLAudioElement).duration);
+	const slider = player.getByRole('slider', { name: 'Playback position' });
+	await expect(slider).toBeVisible();
+	await expect(slider).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
+	const box = await slider.boundingBox();
+	expect(box).not.toBeNull();
+	if (!box) return;
+
+	await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+					duration * 0.5
+			)
+		)
+		.toBeLessThan(Math.max(2, duration * 0.03));
+	await expect
+		.poll(async () => {
+			const now = Number(await slider.getAttribute('aria-valuenow'));
+			return Math.abs(now - duration * 0.5);
+		})
+		.toBeLessThan(Math.max(2, duration * 0.03));
+	await expect
+		.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).seeking))
+		.toBe(true);
+
+	await slider.focus();
+	await page.keyboard.press('Home');
+	await expect
+		.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime))
+		.toBeLessThan(0.5);
+	await page.keyboard.press('ArrowRight');
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+					Math.min(5, duration)
+			)
+		)
+		.toBeLessThan(0.75);
+	await page.keyboard.press('PageUp');
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+					Math.min(35, duration)
+			)
+		)
+		.toBeLessThan(0.75);
+	await page.keyboard.press('End');
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+					duration
+			)
+		)
+		.toBeLessThan(0.75);
+	expect(errors).toEqual([]);
+});
+
+test('play/pause and transport controls update playback state and continue across tracks', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+
+	await page.goto('/spectrum', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(player).toBeVisible();
+	// Keep the test independent of real audio output while exercising the actual control wiring and media events.
+	await page.evaluate(() => {
+		const audio = document.querySelector('audio');
+		if (!(audio instanceof HTMLAudioElement)) throw new Error('Missing shared audio element.');
+		let paused = true;
+		Object.defineProperty(audio, 'paused', { configurable: true, get: () => paused });
+		audio.play = () => {
+			paused = false;
+			audio.dispatchEvent(new Event('play'));
+			return Promise.resolve();
+		};
+		audio.pause = () => {
+			paused = true;
+			audio.dispatchEvent(new Event('pause'));
+		};
+	});
+
+	const playButton = player.getByRole('button', { name: 'Play' });
+	await expect(playButton).toBeVisible();
+	await playButton.click();
+	await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+	expect(
+		await page.locator('audio').evaluate((element) => (element as HTMLAudioElement).paused)
+	).toBe(false);
+
+	await player.getByRole('button', { name: 'Next track' }).click();
+	await expect(player.locator('.track-title')).toHaveText('Sem Voce');
+	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/sem_voce.mp3');
+	await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+	expect(
+		await page.locator('audio').evaluate((element) => (element as HTMLAudioElement).paused)
+	).toBe(false);
+
+	await player.getByRole('button', { name: 'Pause' }).click();
+	await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
+	expect(
+		await page.locator('audio').evaluate((element) => (element as HTMLAudioElement).paused)
+	).toBe(true);
+	expect(errors).toEqual([]);
+});
+
+test('volume slider expands on hover and keyboard focus, syncs audio volume and mute preserves it', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const audio = page.locator('audio');
+	const muteButton = player.getByRole('button', { name: 'Mute' });
+	const slider = player.getByRole('slider', { name: 'Volume' });
+	await expect(muteButton).toBeVisible();
+	await expect(slider).toHaveCount(1);
+
+	expect(await slider.evaluate((element) => element.getBoundingClientRect().width)).toBe(0);
+	await muteButton.hover();
+	await expect
+		.poll(() => slider.evaluate((element) => element.getBoundingClientRect().width))
+		.toBeGreaterThan(30);
+
+	await page.mouse.move(0, 0);
+	await expect
+		.poll(() => slider.evaluate((element) => element.getBoundingClientRect().width))
+		.toBe(0);
+
+	await player.getByRole('button', { name: 'Next track' }).focus();
+	await page.keyboard.press('Tab');
+	await expect(slider).toBeFocused();
+	await expect
+		.poll(() => slider.evaluate((element) => element.getBoundingClientRect().width))
+		.toBeGreaterThan(30);
+
+	await slider.evaluate((element) => {
+		if (!(element instanceof HTMLInputElement)) throw new Error('Volume slider missing.');
+		element.value = '0.35';
+		element.dispatchEvent(new Event('input', { bubbles: true }));
+	});
+	await expect
+		.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).volume))
+		.toBeCloseTo(0.35, 2);
+	await expect(slider).toHaveAttribute('aria-valuetext', '35%');
+
+	await muteButton.click();
+	await expect(player.getByRole('button', { name: 'Unmute' })).toBeVisible();
+	expect(await audio.evaluate((element) => (element as HTMLAudioElement).muted)).toBe(true);
+	expect(await audio.evaluate((element) => (element as HTMLAudioElement).volume)).toBeCloseTo(
+		0.35,
+		2
+	);
+
+	await player.getByRole('button', { name: 'Unmute' }).click();
+	await expect(player.getByRole('button', { name: 'Mute' })).toBeVisible();
+	expect(await audio.evaluate((element) => (element as HTMLAudioElement).muted)).toBe(false);
+	expect(await audio.evaluate((element) => (element as HTMLAudioElement).volume)).toBeCloseTo(
+		0.35,
+		2
+	);
+	expect(errors).toEqual([]);
+});
+
+test('switching tracks refreshes pre-analysis and waveform on a visualization page', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+
+	await page.goto('/waveform', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(page.locator('p.status')).toHaveText(
+		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
+		{ timeout: 60_000 }
+	);
+	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 60_000 });
+	const initialPath = await player.locator('.kymo-waveform-muted path').getAttribute('d');
+	expect(initialPath?.length).toBeGreaterThan(0);
+
+	await player.getByRole('combobox', { name: 'Track' }).selectOption('worth-it');
+	await expect(player.locator('.track-title')).toHaveText('Worth It');
+	await expect(player.locator('.track-artist')).toHaveText('NAVEISDEAD');
+	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/worth_it.m4a');
+	await expect(page.locator('p.status')).toHaveText(
+		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
+		{ timeout: 60_000 }
+	);
+	await expect
+		.poll(
+			async () => {
+				const path = await player.locator('.kymo-waveform-muted path').getAttribute('d');
+				return path !== null && path.length > 0 && path !== initialPath;
+			},
+			{ timeout: 60_000 }
+		)
+		.toBe(true);
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
+test('narrow mobile layout keeps the sidebar player controls usable without horizontal overflow', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(player).toBeVisible();
+	const select = player.getByRole('combobox', { name: 'Track' });
+	await expect(select).toBeVisible();
+	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
+	for (const name of ['Previous track', 'Play', 'Next track', 'Mute']) {
+		await expect(player.getByRole('button', { name, exact: true })).toBeVisible();
+	}
+	await expect(page.getByRole('heading', { name: 'Kymo' })).toBeVisible();
+	const overflow = await page.evaluate(() => ({
+		scrollWidth: document.documentElement.scrollWidth,
+		innerWidth: window.innerWidth
+	}));
+	expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
+	const boxes = await page.evaluate(() => {
+		const rect = (selector: string) => {
+			const element = document.querySelector(selector);
+			if (!element) return null;
+			const box = element.getBoundingClientRect();
+			return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+		};
+		return {
+			player: rect('[aria-label="Audio player"]'),
+			select: rect('select[aria-label="Track"]'),
+			content: rect('main.content')
+		};
+	});
+	expect(boxes.player).not.toBeNull();
+	expect(boxes.select).not.toBeNull();
+	expect(boxes.content).not.toBeNull();
+	if (!boxes.player || !boxes.select || !boxes.content) return;
+	expect(boxes.player.left).toBeGreaterThanOrEqual(-1);
+	expect(boxes.player.right).toBeLessThanOrEqual(391);
+	expect(boxes.select.left).toBeGreaterThanOrEqual(-1);
+	expect(boxes.select.right).toBeLessThanOrEqual(391);
+
+	await select.selectOption('sem-voce');
+	await expect(select).toHaveValue('sem-voce');
+	await expect(player.locator('.track-title')).toHaveText('Sem Voce');
+	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/sem_voce.mp3');
+	expect(errors).toEqual([]);
+});
+
+function makeWavBuffer(seconds = 1, sampleRate = 8000): Buffer {
+	const samples = Math.floor(seconds * sampleRate);
+	const dataSize = samples * 2;
+	const buffer = Buffer.alloc(44 + dataSize);
+	buffer.write('RIFF', 0);
+	buffer.writeUInt32LE(36 + dataSize, 4);
+	buffer.write('WAVE', 8);
+	buffer.write('fmt ', 12);
+	buffer.writeUInt32LE(16, 16);
+	buffer.writeUInt16LE(1, 20);
+	buffer.writeUInt16LE(1, 22);
+	buffer.writeUInt32LE(sampleRate, 24);
+	buffer.writeUInt32LE(sampleRate * 2, 28);
+	buffer.writeUInt16LE(2, 32);
+	buffer.writeUInt16LE(16, 34);
+	buffer.write('data', 36);
+	buffer.writeUInt32LE(dataSize, 40);
+	for (let index = 0; index < samples; index += 1) {
+		const sample = Math.round(
+			Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.25 * 32767
+		);
+		buffer.writeInt16LE(sample, 44 + index * 2);
+	}
+	return buffer;
+}
+
+test('local file selection plays through the shared player, seeks and revokes its object URL', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+	await page.addInitScript(() => {
+		const created: string[] = [];
+		const revoked: string[] = [];
+		const create = URL.createObjectURL.bind(URL);
+		const revoke = URL.revokeObjectURL.bind(URL);
+		URL.createObjectURL = (value: Blob | MediaSource) => {
+			const url = create(value);
+			created.push(url);
+			return url;
+		};
+		URL.revokeObjectURL = (url: string) => {
+			revoked.push(url);
+			revoke(url);
+		};
+		const registry = globalThis as {
+			__kymoObjectUrls?: { created: string[]; revoked: string[] };
+		};
+		registry.__kymoObjectUrls = { created, revoked };
+	});
+
+	await page.goto('/spectrum', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const select = player.getByRole('combobox', { name: 'Track' });
+	await expect(select).toBeVisible();
+	const audio = page.locator('audio');
+	await expect(audio).toHaveAttribute('src', '/tracks/lsd.mp3');
+	await tagAudio(page);
+
+	const chooserPromise = page.waitForEvent('filechooser');
+	await select.selectOption('__local__');
+	const chooser = await chooserPromise;
+	await chooser.setFiles({
+		name: 'local-tone.wav',
+		mimeType: 'audio/wav',
+		buffer: makeWavBuffer()
+	});
+
+	await expect(player.locator('.track-title')).toHaveText('local-tone.wav');
+	await expect(player.locator('.track-artist')).toHaveText('Local file');
+	await expect(select).toHaveValue('local-file');
+	const blobUrl = await audio.getAttribute('src');
+	expect(blobUrl?.startsWith('blob:')).toBe(true);
+	expect(await audioPersists(page)).toBe(true);
+	await expect(page.locator('audio')).toHaveCount(1);
+	await page.waitForFunction(
+		() => {
+			const element = document.querySelector('audio');
+			return (
+				element instanceof HTMLAudioElement &&
+				element.readyState >= 2 &&
+				element.seekable.length > 0 &&
+				Number.isFinite(element.duration) &&
+				element.duration > 0.5
+			);
+		},
+		undefined,
+		{ timeout: 30_000 }
+	);
+
+	const slider = player.getByRole('slider', { name: 'Playback position' });
+	await expect(slider).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
+	const box = await slider.boundingBox();
+	expect(box).not.toBeNull();
+	if (!box) return;
+	await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) - 0.5
+			)
+		)
+		.toBeLessThan(0.25);
+
+	const objectUrls = () =>
+		page.evaluate(() => {
+			const registry = globalThis as {
+				__kymoObjectUrls?: { created: string[]; revoked: string[] };
+			};
+			return registry.__kymoObjectUrls ?? { created: [], revoked: [] };
+		});
+	expect((await objectUrls()).created).toContain(blobUrl);
+	expect((await objectUrls()).revoked).not.toContain(blobUrl);
+
+	// Local playback state, pre-analysis and the selected filename persist across client-side navigation.
+	await page
+		.getByRole('navigation', { name: 'Demos' })
+		.getByRole('link', { name: 'Waveform', exact: true })
+		.click();
+	await expect(page).toHaveURL('/waveform');
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('p.status')).toHaveText(
+		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
+		{ timeout: 60_000 }
+	);
+	await expect(player.locator('.track-title')).toHaveText('local-tone.wav');
+	expect(await audio.getAttribute('src')).toBe(blobUrl);
+	expect(await audioPersists(page)).toBe(true);
+	await expect(page.locator('audio')).toHaveCount(1);
+
+	// Replacing the local track with a bundled track revokes its object URL cleanly.
+	await select.selectOption('lsd');
+	await expect(player.locator('.track-title')).toHaveText('LSD');
+	await expect(audio).toHaveAttribute('src', '/tracks/lsd.mp3');
+	await expect.poll(async () => (await objectUrls()).revoked.includes(blobUrl ?? '')).toBe(true);
 	expect(errors).toEqual([]);
 });
