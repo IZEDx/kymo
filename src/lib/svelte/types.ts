@@ -83,9 +83,11 @@ export type LayerProps = {
 	 */
 	paint?: Record<string, unknown>;
 	/**
-	 * Engine-owned placement resolved per frame before the layer updates: anchor preset, offsets in canvas
-	 * fractions (positive y is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and
-	 * blend mode. Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
+	 * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
+	 * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
+	 * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
+	 * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and blend mode.
+	 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
 	 * updates; a provided object replaces the current transform in place, with missing fields using defaults
 	 * (`anchor: 'fill'`, scale 1, opacity 1, z 0, blend `'normal'`), and `{}` resets to those defaults. Reactions
 	 * can target `transform:<property>`.
@@ -159,9 +161,11 @@ export type WrapperLayerProps = {
 	 */
 	paint?: Record<string, unknown>;
 	/**
-	 * Engine-owned placement resolved per frame before the layer updates: anchor preset, offsets in canvas
-	 * fractions (positive y is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and
-	 * blend mode. Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
+	 * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
+	 * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
+	 * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
+	 * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and blend mode.
+	 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
 	 * updates; a provided object replaces the transform in place with missing fields using defaults
 	 * (`anchor: 'fill'`, scale 1, opacity 1, z 0, blend `'normal'`), and `{}` resets to those defaults. Reactions
 	 * can target `transform:<property>`.

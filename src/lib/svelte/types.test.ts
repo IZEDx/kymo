@@ -1,9 +1,27 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snippet } from 'svelte';
 import { customSignal, parseReactionTarget } from '../core/reactions.js';
-import type { ReactionProps, SignalProps, WaveformSeekerProps } from './types.js';
+import { ANCHORS, type Transform } from '../core/transform.js';
+import type { LayerProps, ReactionProps, SignalProps, WaveformSeekerProps } from './types.js';
 
 const snippet = (() => {}) as unknown as Snippet;
+
+describe('Transform layer prop anchors', () => {
+	test('accepts every exported Anchor preset including the edge-centre anchors', () => {
+		const transforms = ANCHORS.map((anchor): Transform => ({ anchor }));
+		const layerProps: LayerProps = {
+			transform: { anchor: 'topCenter', offset: { x: 0.1 } }
+		};
+		expect(transforms).toHaveLength(ANCHORS.length);
+		expect(layerProps.transform?.anchor).toBe('topCenter');
+	});
+
+	test('rejects unknown anchors on the Transform prop type', () => {
+		// @ts-expect-error -- unknown anchor names are rejected by the public Transform type.
+		const invalid: Transform = { anchor: 'topMiddle' };
+		expect(invalid.anchor as string).toBe('topMiddle');
+	});
+});
 
 describe('ReactionProps', () => {
 	test('accepts string and object targets with signals arrays', () => {

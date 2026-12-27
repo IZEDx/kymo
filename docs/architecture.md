@@ -174,9 +174,15 @@ folder and imports cleanly in Node.
   independent. Multiple reactions on one layer compose sequentially in insertion order over the layer's base values.
   `Scene` snapshots the reaction and its signal entries, parses the target once at add time, reuses a per-reaction
   raw-values buffer, and stores one `ReactionSignalState` per signal entry; `setReactable` does not exist.
-- `Transform`: anchors (`fill`, edges, corners, `center`), offsets in canvas fractions (positive y up), scale number
-  or per axis, rotation in degrees, boolean/per-axis mirror, opacity, z and blend mode (`normal`, `add`, `multiply`,
-  `screen`; unknown runtime values fall back to `normal`; unsupported `overlay` was removed). `resolveTransform` is
+- `Transform`: anchors resolve to fractional canvas boxes in `src/lib/core/transform.ts`, independent of layer
+  content and overlapping rather than partitioning the canvas. `fill` uses the whole canvas; `top`/`bottom` span the
+  full width in the top/bottom half row and `left`/`right` span the full height in the left/right half column;
+  `topLeft`/`topRight`/`bottomLeft`/`bottomRight` use the corresponding quarter; `center` uses the middle half in both
+  axes; `topCenter`/`bottomCenter` use the center column (middle half width) of the top/bottom row and
+  `leftCenter`/`rightCenter` use the center row (middle half height) of the left/right column. Offsets are in canvas
+  fractions (positive y up), scale is a number or per axis, rotation is in degrees, mirror is boolean or per axis, and
+  opacity, z and blend mode (`normal`, `add`, `multiply`, `screen`; unknown runtime values fall back to `normal`;
+  unsupported `overlay` was removed) are generic layer properties. `ANCHORS`, `presetBox` and `resolveTransform` are
   pure and shared by every layer.
 
 ## Rendering and layers

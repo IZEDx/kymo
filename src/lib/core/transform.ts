@@ -2,20 +2,30 @@
 // and z are generic layer properties. No layer implements placement itself.
 
 /**
- * Placement presets for `Transform.anchor`. Each preset defines a fractional box of the canvas: `fill` uses the
- * whole canvas; edge presets (`top`, `left`, ...) use a half-depth strip; corner presets use a quarter; `center`
- * uses the middle half in both axes.
+ * Placement presets for `Transform.anchor`. Each preset is a fractional canvas box independent of layer content,
+ * with overlapping boxes rather than a partition:
+ * - `fill`: the whole canvas (`0..1` on both axes).
+ * - `top`/`bottom`: the full-width top/bottom row (whole width, top/bottom half height).
+ * - `left`/`right`: the full-height left/right column (left/right half width, whole height).
+ * - `topLeft`/`topRight`/`bottomLeft`/`bottomRight`: the corresponding canvas quarter.
+ * - `center`: the middle half in both axes (`0.25..0.75`).
+ * - `topCenter`/`bottomCenter`: the center column (middle half width, `0.25..0.75`) of the top/bottom row.
+ * - `leftCenter`/`rightCenter`: the center row (middle half height, `0.25..0.75`) of the left/right column.
  */
 export const ANCHORS = [
 	'fill',
 	'topLeft',
 	'top',
+	'topCenter',
 	'topRight',
 	'left',
+	'leftCenter',
 	'center',
+	'rightCenter',
 	'right',
 	'bottomLeft',
 	'bottom',
+	'bottomCenter',
 	'bottomRight'
 ] as const;
 
@@ -35,7 +45,7 @@ export type BlendMode = (typeof BLEND_MODES)[number];
  * tolerant of invalid values; the engine resolves them into pixel geometry plus rig state each frame.
  */
 export type Transform = {
-	/** Base placement box preset. Default `'fill'`; unknown values fall back to `'fill'`. */
+	/** Base placement box preset from `ANCHORS` (fractional canvas box independent of layer content; see `ANCHORS` for each preset's box). Default `'fill'`; unknown values fall back to `'fill'`. */
 	anchor?: Anchor;
 	/** Offset of the box centre in canvas fractions; positive `x` is right and positive `y` is up (canvas y counts down). Each component clamps to `-1..1`, non-finite values default to `0`, and the resulting centre is clamped inside the canvas. */
 	offset?: {
@@ -124,12 +134,16 @@ const PRESETS: Record<Anchor, PresetBox> = {
 	fill: { x: 0, y: 0, width: 1, height: 1 },
 	topLeft: { x: 0, y: 0, width: 0.5, height: 0.5 },
 	top: { x: 0, y: 0, width: 1, height: 0.5 },
+	topCenter: { x: 0.25, y: 0, width: 0.5, height: 0.5 },
 	topRight: { x: 0.5, y: 0, width: 0.5, height: 0.5 },
 	left: { x: 0, y: 0, width: 0.5, height: 1 },
+	leftCenter: { x: 0, y: 0.25, width: 0.5, height: 0.5 },
 	center: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+	rightCenter: { x: 0.5, y: 0.25, width: 0.5, height: 0.5 },
 	right: { x: 0.5, y: 0, width: 0.5, height: 1 },
 	bottomLeft: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
 	bottom: { x: 0, y: 0.5, width: 1, height: 0.5 },
+	bottomCenter: { x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
 	bottomRight: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }
 };
 

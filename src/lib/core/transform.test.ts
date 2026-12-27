@@ -1,22 +1,150 @@
 import { describe, expect, test } from 'bun:test';
-import { BLEND_MODES, resolveTransform, type BlendMode } from './transform.js';
+import {
+	ANCHORS,
+	BLEND_MODES,
+	presetBox,
+	resolveTransform,
+	type Anchor,
+	type BlendMode
+} from './transform.js';
 
 const canvas = { width: 1000, height: 500 };
 
+type Box = {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	centerX: number;
+	centerY: number;
+};
+
+const expectedBoxes: Record<Anchor, Box> = {
+	fill: { x: 0, y: 0, width: 1000, height: 500, centerX: 500, centerY: 250 },
+	topLeft: { x: 0, y: 0, width: 500, height: 250, centerX: 250, centerY: 125 },
+	top: { x: 0, y: 0, width: 1000, height: 250, centerX: 500, centerY: 125 },
+	topCenter: { x: 250, y: 0, width: 500, height: 250, centerX: 500, centerY: 125 },
+	topRight: { x: 500, y: 0, width: 500, height: 250, centerX: 750, centerY: 125 },
+	left: { x: 0, y: 0, width: 500, height: 500, centerX: 250, centerY: 250 },
+	leftCenter: { x: 0, y: 125, width: 500, height: 250, centerX: 250, centerY: 250 },
+	center: { x: 250, y: 125, width: 500, height: 250, centerX: 500, centerY: 250 },
+	rightCenter: { x: 500, y: 125, width: 500, height: 250, centerX: 750, centerY: 250 },
+	right: { x: 500, y: 0, width: 500, height: 500, centerX: 750, centerY: 250 },
+	bottomLeft: { x: 0, y: 250, width: 500, height: 250, centerX: 250, centerY: 375 },
+	bottom: { x: 0, y: 250, width: 1000, height: 250, centerX: 500, centerY: 375 },
+	bottomCenter: { x: 250, y: 250, width: 500, height: 250, centerX: 500, centerY: 375 },
+	bottomRight: { x: 500, y: 250, width: 500, height: 250, centerX: 750, centerY: 375 }
+};
+
 describe('transform', () => {
-	test('anchor presets resolve to boxes', () => {
-		const fill = resolveTransform(undefined, canvas);
-		expect(fill.x).toBe(0);
-		expect(fill.y).toBe(0);
-		expect(fill.width).toBe(1000);
-		expect(fill.height).toBe(500);
-		const center = resolveTransform({ anchor: 'center' }, canvas);
-		expect(center.width).toBe(500);
-		expect(center.height).toBe(250);
-		expect(center.centerX).toBe(500);
-		expect(center.centerY).toBe(250);
-		const bottom = resolveTransform({ anchor: 'bottom' }, canvas);
-		expect(bottom.centerY).toBe(375);
+	test('exports every anchor preset name', () => {
+		expect(ANCHORS).toEqual([
+			'fill',
+			'topLeft',
+			'top',
+			'topCenter',
+			'topRight',
+			'left',
+			'leftCenter',
+			'center',
+			'rightCenter',
+			'right',
+			'bottomLeft',
+			'bottom',
+			'bottomCenter',
+			'bottomRight'
+		]);
+		expect(Object.keys(expectedBoxes).sort()).toEqual([...ANCHORS].sort());
+	});
+
+	test('anchor presets resolve to exact canvas boxes', () => {
+		for (const anchor of ANCHORS) {
+			const resolved = resolveTransform({ anchor }, canvas);
+			expect(resolved.anchor).toBe(anchor);
+			expect({
+				x: resolved.x,
+				y: resolved.y,
+				width: resolved.width,
+				height: resolved.height,
+				centerX: resolved.centerX,
+				centerY: resolved.centerY
+			}).toEqual(expectedBoxes[anchor]);
+		}
+	});
+
+	test('top and bottom span the full row while left and right span the full column', () => {
+		for (const anchor of ['top', 'bottom'] as const) {
+			const resolved = resolveTransform({ anchor }, canvas);
+			expect(resolved.width).toBe(canvas.width);
+			expect(resolved.height).toBe(canvas.height / 2);
+		}
+		for (const anchor of ['left', 'right'] as const) {
+			const resolved = resolveTransform({ anchor }, canvas);
+			expect(resolved.width).toBe(canvas.width / 2);
+			expect(resolved.height).toBe(canvas.height);
+		}
+	});
+
+	test('edge-centre anchors center the middle column/row inside their edge strip', () => {
+		const topCenter = resolveTransform({ anchor: 'topCenter' }, canvas);
+		expect(topCenter.x + topCenter.width / 2).toBe(500);
+		expect(topCenter.y).toBe(0);
+		expect(topCenter.width).toBe(500);
+		expect(topCenter.height).toBe(250);
+
+		const bottomCenter = resolveTransform({ anchor: 'bottomCenter' }, canvas);
+		expect(bottomCenter.centerX).toBe(500);
+		expect(bottomCenter.y + bottomCenter.height).toBe(canvas.height);
+
+		const leftCenter = resolveTransform({ anchor: 'leftCenter' }, canvas);
+		expect(leftCenter.centerY).toBe(250);
+		expect(leftCenter.x).toBe(0);
+		expect(leftCenter.width).toBe(500);
+		expect(leftCenter.height).toBe(250);
+
+		const rightCenter = resolveTransform({ anchor: 'rightCenter' }, canvas);
+		expect(rightCenter.centerY).toBe(250);
+		expect(rightCenter.x + rightCenter.width).toBe(canvas.width);
+	});
+
+	test('presetBox exposes the same boxes and falls back to fill for missing or unknown anchors', () => {
+		for (const anchor of ANCHORS) {
+			const box = presetBox(anchor);
+			expect({
+				x: box.x * canvas.width,
+				y: box.y * canvas.height,
+				width: box.width * canvas.width,
+				height: box.height * canvas.height
+			}).toEqual({
+				x: expectedBoxes[anchor].x,
+				y: expectedBoxes[anchor].y,
+				width: expectedBoxes[anchor].width,
+				height: expectedBoxes[anchor].height
+			});
+		}
+		expect(presetBox(undefined)).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+		expect(presetBox('unknown' as never)).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+	});
+
+	test('accepts the edge-centre anchors in the Anchor type and rejects unknown names', () => {
+		const anchors: Anchor[] = ['topCenter', 'bottomCenter', 'leftCenter', 'rightCenter'];
+		// @ts-expect-error -- unknown anchor names are rejected by the public type.
+		const invalid: Anchor = 'topMiddle';
+		expect(anchors).toHaveLength(4);
+		expect(invalid as string).toBe('topMiddle');
+	});
+
+	test('offsets and scale apply to the new anchor boxes', () => {
+		const scaled = resolveTransform(
+			{ anchor: 'topCenter', scale: { x: 0.5, y: 0.5 }, offset: { x: 0.1, y: 0.1 } },
+			canvas
+		);
+		expect(scaled.centerX).toBeCloseTo(600, 5);
+		expect(scaled.centerY).toBeCloseTo(75, 5);
+		expect(scaled.width).toBe(250);
+		expect(scaled.height).toBe(125);
+		expect(scaled.x).toBeCloseTo(475, 5);
+		expect(scaled.y).toBeCloseTo(12.5, 5);
 	});
 
 	test('offset moves up for positive y and right for positive x', () => {

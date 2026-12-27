@@ -207,6 +207,11 @@ Or imperatively: `const scene = new Scene({ canvas, analyzer, registry }); scene
 `SceneOptions.registry` is required by the type and enforced at runtime (the constructor throws if omitted); the
 Svelte `<Scene>` component defaults its optional `registry` prop to `createDefaultRegistry()`.
 
+The optional `anchors` definition field is host/template metadata listing suggested `Anchor` presets (`fill`,
+`center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and edge-centre `topCenter`, `bottomCenter`,
+`leftCenter` and `rightCenter`); the engine accepts any `Anchor` on any layer. See `docs/architecture.md` for the
+exact canvas-fraction box of each preset.
+
 ### Layer schemas and frame
 
 - `defaults` + optional `validate(input)` own `params`. `paint` owns `{ defaults, validate?, resolve? }`; `resolve`

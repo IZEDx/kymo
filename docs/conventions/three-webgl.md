@@ -28,8 +28,11 @@ Follow the installed three.js release and `@types/three` for API details.
 - The engine owns the one frame loop, clock, size and transform rig. A layer owns its `Object3D`, geometry/materials,
   optional layer-owned `params`/`paint`/`view` schemas and update hook. Position relative to anchors, offset, scale,
   rotation, mirroring, opacity, blend and z order are applied generically by the engine, never reimplemented per
-  layer. Definitions (schema, defaults/validators/resolvers, anchors, cost, paint/view options, optional
-  `data.spectrum` request) stay separate from browser implementations.
+  layer. Anchors are engine-wide fractional canvas boxes (whole canvas, full-width half-height edge rows, full-height
+  half-width edge columns, quarter corners, center middle-half box and edge-centre middle-column/row boxes);
+  layers never reinterpret anchor names or derive anchor boxes from their content. Definitions (schema,
+  defaults/validators/resolvers, anchors, cost, paint/view options, optional `data.spectrum` request) stay separate
+  from browser implementations.
 - Drive visuals from data textures and shader uniforms: upload band/history data as small `DataTexture`s once per view
   per frame and sample/deform in shaders or instanced meshes. Do not rebuild geometry per bar or per frame. Color
   values (`ColorInput = string | Color | Gradient`) resolve through the pure core color model to a ramp/LUT; render
