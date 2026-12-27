@@ -1,0 +1,24 @@
+# Package managers
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Byte-identical copy of the docs checker, never reformatted
+scripts/check-docs.ts
+
+# Imported agent skills and tool-owned metadata, never reformatted
+/.agents
+/skills-lock.json
+
+# Generated, local state and scratch space
+.svelte-kit
+build
+dist
+coverage
+/static/
+
+# Benchmarks and test artifacts
+/test-results
+/playwright-report

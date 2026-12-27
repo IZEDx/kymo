@@ -1,0 +1,771 @@
+# Decisions
+
+Durable choices and why they were made. A decision records the reasoning, not the current implementation; when the
+implementation changes, update the architecture; change a decision only when the decision itself changes.
+
+## In-house pure TypeScript pre-analysis
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** `kymo/analysis` must provide key, BPM/beat grid, onsets and peaks, run in Node and the browser, and stay
+tree-shakeable and publishable.
+
+**Decision.** Implement onset detection, tempo/beat tracking, key detection and peak extraction in-house as pure
+TypeScript with no runtime detection dependency. Detection libraries, if ever added, are restricted to
+`src/lib/analysis`.
+
+**Why.** Essentia.js is AGPL-3.0 and heavy, aubiojs has a GPL-3.0 ambiguity, `web-audio-beat-detector` and
+`realtime-bpm-analyzer` are browser/realtime BPM-only tools, and the new `@audio/*` packages are too young with an
+ambiguous additional licence text. In-house code shares one STFT, keeps licence control and matches the JSON result
+shape directly.
+
+**Alternatives and consequences.** We own detection quality and must prove it with fixture tracks and synthetic
+signals. Optional external adapters can be added behind the analysis API later.
+
+## Shared analyzer transform and views
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** Multiple scenes and layers need spectrum, waveform, stereo and pre-analysis data without repeating FFTs.
+
+**Decision.** One analyzer per audio source owns the transform configuration (default window 16384, configurable) and
+one shared analysis pass. One or dual/per-channel FFTs are acceptable; the choice is driven by measured performance.
+Layers declare their own `view` schema and opt into folded spectral readings via `data.spectrum`; the engine reuses
+one ref-counted `AnalyzerView` per distinct normalized spectral view and allocates none for non-spectral layers. Mix
+spectrum comes from the mix tap, not an average of channel spectra; side is `|L - R| / 2`.
+
+**Why.** Native `AnalyserNode` taps, per-bin weighting before peak-in-band folding, one real-time smoothing stage
+and NaN-safe clamping are proven low-cost patterns. The strict "single FFT call" reading was rejected because the
+rule is that work which does not need repeating is computed once per source.
+
+**Alternatives and consequences.** An AudioWorklet/custom FFT backend is deferred because it adds packaging and
+audio-thread deadline risk without measured need. The transform source sits behind an interface so a single-FFT or
+worklet backend can replace native taps later. Low-frequency resolution remains bounded by the chosen FFT size.
+
+## Native analyser taps, AudioWorklet deferred
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** The analyzer needs spectrum, waveform, loudness and spatial data from one source.
+
+**Decision.** Use native `AnalyserNode` taps (mix plus split left/right) for v1 and pull them on the frame loop. Do not
+put the base analyzer in an AudioWorklet yet. Leave the transform source and time-domain capture behind interfaces so a
+future worklet can be added.
+
+**Why.** Native FFT runs in the browser audio engine, needs no worklet bundling/CSP/SAB, and fits a rAF pull model.
+A JavaScript FFT in the worklet competes for the render quantum deadline.
+
+**Alternatives and consequences.** A future metering-only worklet or a single-complex-FFT worklet backend remains
+possible. The beat-synced scope needs a rolling time-domain buffer longer than one analysis window; the analyzer owns
+that buffer.
+
+## Loudness deferred to the backlog
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** Loudness analysis and a loudness meter were considered for v1.
+
+**Decision.** Defer loudness detection and the loudness layer to the backlog. Leave an extensible signal registry and
+analyzer extension seam so a later loudness meter can request loudness signals computed once by the analyzer.
+
+**Why.** The initial scope deliberately stays smaller. The researched standard is ITU-R BS.1770-5 with
+EBU R 128 v5.0 (momentary/short-term ungated, integrated gated, 4x oversampled true peak, LRA) and should not be
+reopened when implemented.
+
+**Alternatives and consequences.** No loudness demo or milestone in v1. When added, use one shared streaming DSP core
+for offline and live measurements.
+
+## Flexible multi-resolution peaks
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** A seeker or small waveform needs few peaks, while a running lookahead or beat-synced waveform display
+needs much higher resolution.
+
+**Decision.** Pre-analysis peaks are multi-resolution. The generator accepts requested resolutions/tiers and returns
+multiple peak tracks; consumers pick the tier they need. Low-resolution and high-resolution tracks can be generated
+in one ingestion pass.
+
+**Why.** Peak resolution should follow the display use case rather than forcing one global resolution or
+duplicating decoding.
+
+**Alternatives and consequences.** Increases JSON size only for tiers requested; result schema must describe each
+tier's rate/shape.
+
+## three.js scene and per-layer effects
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** Kymo needs one-canvas detailed displays and fullscreen stylistic visualizers, extensible to future 3D
+layers, with reactions that can affect one layer.
+
+**Decision.** One three.js scene/renderer per scene instance; layers are `Object3D` subtrees wrapped in a shared
+transform rig (anchors/offset/scale/rotation/mirror/opacity/z). Data is uploaded as small `DataTexture`s and drawn by
+shaders/geometry; scales and labels use cached high-DPI `CanvasTexture`s. Per-layer pixel effects use lazy
+`WebGLRenderTarget`s and a composite shader; global post-processing is reserved for scene-wide looks. Shared render
+helpers are opt-in (ramp/data/wave textures, generic shader materials and GLSL snippets); each layer owns its paint
+schema and color roles rather than a global paint vocabulary.
+
+**Why.** Global post-processing cannot target one layer; per-layer targets every frame are too expensive; DOM/SVG
+overlays break the single-canvas contract. Lazy targets keep the simple path cheap while remaining generic.
+
+**Alternatives and consequences.** A future 3D layer can use the same scene/transform contract. Backdrop uses a
+`VideoTexture` and shader plane rather than a DOM video with CSS filters.
+
+## Multiple scenes share CPU data, not GPU resources
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** One or more scenes may use the same analyzer on one page.
+
+**Decision.** Share the analyzer and its analysis frames across scenes. Each scene owns its own WebGL renderer,
+textures and GPU resources. Dispose everything and call `forceContextLoss()` on unmount; handle context loss and keep
+scene count within browser context limits.
+
+**Why.** WebGL resources cannot be shared across contexts and browsers cap live contexts around 8 to 16. Sharing CPU
+analysis avoids duplicate FFT work; sharing video elements avoids duplicate decoding while each context still uploads
+its own texture.
+
+**Alternatives and consequences.** A single-renderer multi-viewport mode is a later option if many views are needed.
+
+## Svelte components follow Threlte's composable pattern without depending on Threlte
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** `kymo/svelte` should feel like Threlte: composable scene and layer components, context and props, no god
+component.
+
+**Decision.** Use Svelte 5 runes, `createContext`/context hooks, provider `<Scene>` and child layer/reaction components.
+Threlte is not a dependency and `@threlte/*` is forbidden by lint. Engine state lives on scene instances. Reusable
+Svelte-aware helpers use `.svelte.ts` modules with getter inputs (`MaybeGetter<T> = T | (() => T)`) read inside
+effects, caller-owned media elements passed to `useMediaAnalyzer`, and reactive getter bindings instead of manual
+`onMount` lifecycle plumbing.
+
+**Why.** Kymo deliberately does not depend on Threlte; its composable style fits Svelte 5 and keeps the core
+framework-agnostic.
+
+**Alternatives and consequences.** Svelte components stay thin wrappers over core/render. Component tests use
+Playwright against demo routes rather than a DOM shim for pure logic.
+
+## Package entries, peer metadata and boundaries
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** Kymo ships three entry points from one `svelte-package` build and must keep analysis Node-safe.
+
+**Decision.** Use explicit `exports` for the root, analysis and svelte subpaths with `types` first, `"sideEffects": false`,
+`three` and `svelte` as optional-metadata peers, and `publint` in `prepack`. Split `analysis`, `core`, `render` and
+`svelte` folders and enforce boundaries with ESLint `no-restricted-imports`/`no-restricted-globals`.
+
+**Why.** The official scaffold plus multi-entry check produced all JS/type files cleanly and `publint` passed. Optional
+peer metadata lets analysis-only Node installs omit three/Svelte while docs state they are required for the other
+entries. Folder-level lint rules stop accidental imports before bundling.
+
+**Alternatives and consequences.** Peer metadata is package-wide, so README/API docs must name entry requirements.
+Alternative `attw` is optional because `.svelte` internal imports confuse its resolver.
+
+## Tooling: Bun tests, Playwright smoke tests, mitata benchmarks
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** The library needs fast deterministic DSP tests, real browser/WebGL checks and performance measurement.
+
+**Decision.** Use `bun test --isolate` for pure DSP/core/render math, Playwright on demo routes for browser/WebGL
+smoke tests, `mitata` for benchmarks outside the fast verify gate, and `bun fmt` / ESLint / `svelte-check` /
+`svelte-package` + `publint` in the gate.
+
+**Why.** Matches the project's Bun-first toolchain and avoids a DOM shim for logic that can be pure; real WebGL only
+works in a browser. Vitest/jsdom were rejected for v1 as an extra runner and false rendering environment.
+
+**Alternatives and consequences.** Revisit Vitest/Testing Library if component unit tests become painful. Benchmarks
+are added with implementation work.
+
+## Two analysis STFT resolutions
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** Pre-analysis needed accurate transient onset timing on noisy material while still resolving close
+harmonic intervals for key detection.
+
+**Decision.** `kymo/analysis` uses two STFT resolutions fed from the same resampled mono signal: a short window for
+onset/tempo/beat detection and a longer window for chroma/key/tuning estimation.
+
+**Why.** A single window traded off transient timing against frequency resolution in tests: short windows hurt key
+on close triads, long windows smeared noisy transients. Both are off the realtime path and share the same resampler
+and FFT implementation.
+
+**Alternatives and consequences.** Slightly more pre-analysis CPU than one pass; offline only. Realtime analyzer
+still uses one shared FFT configuration.
+
+## Analyzer taps live in render; core stays pure
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** `createAnalyzer`/`createMediaAnalyzer` need browser Web Audio types and global constructors, while the
+core analyzer/views/reactions are meant to be Node-safe and lint-restricted from browser globals.
+
+**Decision.** `src/lib/core/analyzer.ts` owns the `Analyzer` and accepts an `AnalyzerTap` interface; the native
+`AnalyserNode`/splitter tap and media-element helper live in `src/lib/render/audio.ts` and are exported from `kymo`.
+`Scene` also lives in render and requires an explicit `LayerRegistry` (`createDefaultRegistry()` for built-ins).
+
+**Why.** Keeps `core` testable and import-safe without a DOM while still exposing one convenient `kymo` entry. The
+explicit registry prevents import-time side effects and lets custom layers be registered without editing the engine.
+
+**Alternatives and consequences.** The browser helper is in the render/svelte-facing half of the package; no runtime
+dependency on Svelte or three.js is added to core.
+
+## Beat-synced scope layer (Psyscope style)
+
+- **Date:** 2026-12-19
+- **Status:** accepted
+
+**Context.** The goal was a Psyscope-style display: a beat-synced oscilloscope whose time window is one beat of
+audio kept in a rolling buffer, using the beat grid.
+
+**Decision.** Include a `psyscope` layer in v1 scope. The analyzer keeps a rolling time-domain buffer of at least one
+beat (prefer two beats for headroom), and the layer reads the beat-aligned cycle from pre-analysis BPM/offset as a
+beat-locked fixed-coordinate sweep that overwrites in place with optional 16th/triplet subdivision grid. It supports
+left/right/mix channel overlays, freezes when stopped and falls back to a free-running milliseconds window when no
+beat grid exists or the cycle exceeds history.
+
+**Why.** Psyscope (fx23) is a known beat-synced oscilloscope: its buffer cycle follows tempo/transport so the waveform
+stays locked instead of drifting, and it overlays/sums channel traces. One beat at 60 BPM and 48 kHz exceeds a single
+AnalyserNode snapshot, so the analyzer must own a rolling history buffer.
+
+**Alternatives and consequences.** Needs a larger analyzer waveform ring buffer and beat-phase read API, plus a demo
+configuration to validate alignment and freezing. A later worklet capture can feed the same buffer if snapshot gaps
+appear.
+
+## Layer-owned paint, color model, view and path reactions
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** The earlier v1 global paint token (`mode`, `palette` names, `direction`, `opacity`, etc.) and one
+universal spectral view did not fit layers with unrelated appearance and data needs; `accent` had no cover-art
+source in Kymo.
+
+**Decision.** Each layer owns `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view`
+(`defaults`, `validate`) schemas plus an optional `data.spectrum(view)` request. The engine owns composition, lifecycle
+and reactions; it resolves layer-owned config and passes resolved values per frame. Colors are data values
+(`string | Color | Gradient`), palettes are semantic role bundles, and pre-configured presets are plain objects
+exported from `src/lib/core/presets.ts` with no runtime name lookup or `accent` preset. Reactions target numeric leaves
+via `param:<dot.path>` and `paint:<dot.path>`; resolved color LUTs refresh after paint overrides. Non-spectral layers
+allocate no `AnalyzerView` and use waveform snapshot/raw/window helpers.
+
+**Why.** Layer vocabularies collide when forced into one token (modes, directions, duplicate widths, hardcoded chart
+colors). Layer-owned schemas give typed defaults, isolated validation and literal color/gradient values; path
+reactions uniformly cover nested fields without engine special cases.
+
+**Alternatives and consequences.** Expanding or folding paint into params, keeping universal `ViewSpec`, and keeping
+string palette names/`accent` were rejected because they preserve collisions and global coupling. Layers must resolve
+color inputs in their paint resolver and dispose their own resources; shared render/color helpers stay opt-in.
+
+## Svelte media-analyzer wrapper and async demo pre-analysis
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** Every demo repeated `createMediaAnalyzer` lifecycle state, `onMount` cleanup and promise `.then`/`.catch`
+pre-analysis plumbing; browser-only pre-analysis ran only inside mount effects.
+
+**Decision.** Provide `useMediaAnalyzer` in `src/lib/svelte/media-analyzer.svelte.ts` using a local `MaybeGetter<T>`
+getter convention (no `runed` dependency). Demo pages enable Svelte's `experimental: { async: true }` compiler flag,
+await the cached `loadDemoPreAnalysis()` at component top level, and disable SSR for the demo app
+(`src/routes/+layout.ts` `ssr = false`). Media element ownership lives in the demo layout shell; the library exposes
+`useMediaAnalyzer` without an element-owning wrapper component.
+
+**Why.** Getter inputs read inside effects preserve Svelte reactivity while owning creation/disposal once. Top-level
+await matches component-local pre-analysis without duplicating promise state, and SSR opt-out keeps WebGL/Web Audio/
+browser decode off the server.
+
+**Alternatives and consequences.** Adding `runed`, keeping `onMount` per page, using SvelteKit `load`, and keeping SSR
+with server-side guards were rejected as extra dependency or duplicated plumbing. Consumers must read binding getters
+reactively (not destructure once), and demo routes stay client-only. An element-owning analyzer wrapper component was
+retired because it duplicated media lifecycle ownership once the demo shell owned the audio element (see the demo shell
+decision below).
+
+## Demo shell with layout-owned player bar and context audio getter
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** Each demo route previously owned its own `<audio>` element and per-route navigation link. SvelteKit
+client-side navigation remounted the element (resetting playback and the player UI), repeated controls on every page,
+and the fullscreen demo used a fixed viewport overlay that covered any shared navigation. The element-owning analyzer
+wrapper component coupled media-element ownership to analyzer lifecycle, which the pages did not need once the layout
+owned the element.
+
+**Decision.** The root demo layout (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar
+`<nav aria-label="Demos">` (Overview plus `Spectrum`, `Fullscreen`, `Waveform`, `Psyscope`, `Spatial`, using
+`resolve(...)` and `aria-current="page"` from `$app/state` `page.url.pathname`), a bounded scrollable `<main>` content
+area, and a persistent bottom player bar owning the single native `<audio controls preload="auto">` for
+`DEMO_AUDIO_URL`. The layout passes the element to pages as a live getter through Svelte's
+`createContext<() => HTMLAudioElement | null>()` in `src/routes/demo-audio-context.ts`; pages read the getter
+synchronously before any top-level await and call `useMediaAnalyzer` themselves with their per-page options, showing a
+visible alert if `binding.error` is set. Because browsers allow only one `MediaElementAudioSourceNode` per media
+element, the demo shell also shares one `AudioContext` from `src/routes/demo-audio-source.ts` that caches the source
+node and keeps the element connected to the speakers between page analyzers. The fullscreen demo root fills the layout
+content area between the sidebar and player bar with no fixed viewport overlay. Retire the element-owning analyzer
+wrapper component from `kymo/svelte` in favor of `useMediaAnalyzer` and remove the per-route back control and all back
+links.
+
+**Why.** One layout-owned audio element keeps playback, controls and layout stable across client-side navigation and
+guarantees a single analyzer source. A live context getter keeps Svelte reactivity without copying the element value.
+Letting pages call `useMediaAnalyzer` keeps per-page analysis options explicit and removes a second lifecycle wrapper;
+a shared demo `AudioContext` with a cached media element source is required because each page creates and disposes its
+own analyzer while browsers allow only one source node per element. Constraining fullscreen to the content area keeps
+navigation and playback controls reachable on every demo.
+
+**Alternatives and consequences.** Per-page audio elements, a module-level singleton audio element, keeping the
+element-owning analyzer wrapper or back controls, and keeping a fixed fullscreen overlay were rejected for remounting
+playback, hidden global state, duplicated lifecycle, or covering the shell. Pages must read the context getter before their top-level await
+because context lookup is only valid during synchronous component initialisation, and top-level demo links live only in
+the sidebar so accessible link names stay unique.
+
+## Radial spectrum cover image
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** The radial spectrum's inner disc was transparent/empty and there was no way to place centre artwork.
+
+**Decision.** Add optional `params.cover` URL to the radial-spectrum layer. A textured mesh clipped to the same
+clamped `radialBaseRadius` circle renders beneath traces/ring, follows the layer subtree transform/effects, and
+centre-crops the image with aspect-preserving cover fit (`src/lib/render/layers/cover.ts`). Async image loads use
+stale-load/token guards, dispose superseded textures on URL change/dispose, and report failures through the layer
+error path while keeping the spectrum functional.
+
+**Why.** Keeping cover inside the radial layer's mesh keeps alignment with `radius` and single-canvas transform/effect
+contracts; cover fit avoids stretching artwork; explicit texture lifecycle prevents GPU leaks and stale swaps.
+
+**Alternatives and consequences.** DOM image overlays and a separate background layer were rejected for breaking
+canvas/transform alignment; only URL strings and cover fit are supported initially.
+
+## Spectrum analyzer scale-grid redesign
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** The spectrum grid used sparse preset ticks and hardcoded translucent white lines with edge-colliding
+labels, unlike a dense framed desktop analyzer.
+
+**Decision.** Generate major/minor log-frequency ladders (1-2-3-4-6 spacing per decade, compact labels) and evenly
+spaced dB ticks with pure helpers in `src/lib/render/ticks.ts`, lay out an inset framed plot with margins and
+collision-aware label thinning in `src/lib/render/grid.ts`, and redraw the grid into a cached high-DPI `CanvasTexture`
+keyed on size/view/paint. Grid colors, visibility, minor lines, dB step and label sides come from spectrum paint; the
+spectrum data quad renders into the same plot rectangle.
+
+**Why.** Dense hierarchy and label/layout rules need pure deterministic math and a cached Canvas2D texture for crisp
+text; paint ownership keeps every styling choice configurable rather than hardcoded.
+
+**Alternatives and consequences.** Adding a few hardcoded ticks or DOM/SVG overlays were rejected; the grid stays one
+canvas texture and only repaints when its key changes.
+
+## Lookahead waveform stability fixes
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** Lookahead waveform jittered during playback due to nearest-bucket peak resampling, coarse media playhead
+updates, and shader/bar aliasing.
+
+**Decision.** Resample multi-resolution peaks continuously in `fillPeakWindow`
+(`src/lib/render/layers/lookahead-resample.ts`) by linearly interpolating bucket-center envelopes and fading edges to
+zero; smooth media playhead time with `SmoothedPlaybackClock` (`src/lib/render/media-clock.ts`) that extrapolates at
+playback rate, corrects small media-clock jitter and snaps on seeks/pauses/loops/rate changes; tighten shader
+anti-aliasing with pixel-aware derivatives and aggregate envelope samples across bars.
+
+**Why.** All three contributed: source-bucket snapping produced column pops, irregular `currentTime` steps moved the
+whole window, and nearest sampling/subpixel edges shimmered. Fixing each root cause keeps deterministic continuity.
+
+**Alternatives and consequences.** Shader-side direct peak sampling or ignoring the media clock would leave one
+artifact source unaddressed. Pure resampling/clock helpers stay unit-tested; per-frame peak resampling remains bounded
+and allocation-free.
+
+## Psyscope beat-locked sweep and subdivision grid
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** Psyscope scrolled a continuously moving time window, making kick alignment across beats hard to compare.
+
+**Decision.** Align waveform cycles to pre-analysis BPM/offset (`resolveBeatLock`/`planBeatLockUpdate` in
+`src/lib/core/beat-lock.ts`), draw the current cycle left-to-right in fixed phase coordinates while preserving the
+previous cycle's trace in not-yet-overwritten pixels, freeze on pause, reset on seek/discontinuities/config changes,
+and fall back to the seconds window when BPM is absent or a cycle exceeds ring history. Add fixed beat/
+subdivision grid modes `off`, `16ths` (4 per beat), and `triplets` (3 per beat) with paint-owned grid/subdivision/
+center-line styles; use left/right/mix independent paint colors. Extend waveform reads with explicit absolute
+`startTime`/`endTime` segments.
+
+**Why.** Fixed beat coordinates give a stable left-edge kick reference and persistence avoids blanking at cycle
+boundaries; pure alignment/planning helpers separate phase math from GPU/texture state.
+
+**Alternatives and consequences.** Scrolling-window corrections, clearing each beat, or overlaid per-cycle textures
+were rejected as unstable or complex. Multi-beat cycles longer than configured ring history intentionally fall back.
+
+## Oscilloscope zero-crossing trigger lock
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** Oscilloscope captured arbitrary waveform phase each frame, so periodic signals slid horizontally.
+
+**Decision.** Add pure zero-crossing trigger helpers in `src/lib/core/trigger.ts` (hysteresis deadband, noise gate,
+linear sub-sample interpolation, rising/falling/off modes, configurable trigger horizontal position and raw fallback).
+Oscilloscope defaults to rising-zero trigger locking on raw native-rate samples via `waveformRaw` +
+`triggerWindow`, keeps an `off` free-running snapshot path, and exposes trigger options under params alongside
+gain/window length; paint owns trace/zero-line styling.
+
+**Why.** Hardware-style trigger alignment is computed from raw time-domain samples, not resampled spectral readings,
+and a pure helper is deterministic and reusable for future layers.
+
+**Alternatives and consequences.** Cross-correlation, spectral phase alignment and simply freezing the snapshot were
+rejected for cost or lack of true lock. Trigger search is bounded by available raw history and falls back finite
+without stale content when no crossing qualifies.
+
+## Split spatial analyzer into goniometer and spatial-meters layers
+
+- **Date:** 2026-12-20
+- **Status:** accepted
+
+**Context.** The combined `spatial` layer coupled goniometer geometry, meters and hardcoded labels/colors in one box
+and wrapper, preventing independent placement and styling.
+
+**Decision.** Replace it with two independent built-ins, `goniometer` (stereo point cloud/curve with ring/axes/
+diagonals from paint; own waveform view; `stereoGoniometerPoint` pure mapping) and `spatial-meters` (correlation/
+width/balance meters from analyzer signals with cached canvas labels and pure formatting helpers). Replace
+`SpatialAnalyzer` with typed `Goniometer` and `SpatialMeters` Svelte wrappers; update the `/spatial` demo to compose
+both with independent transforms. Remove the old combined layer/wrapper without alias.
+
+**Why.** Separate data, paint and geometry ownership matches the layer-owned config model and allows independent
+composition; both layers remain low-cost and testable through pure helpers.
+
+**Alternatives and consequences.** Keeping section-hiding props or a deprecated alias was rejected to avoid competing
+vocabularies in v0. Consumers of `spatial`/`SpatialAnalyzer` must migrate to the two layers/wrappers.
+
+## Tolerant layer schema validation and fallback-only color
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Layer config arrives from plain JavaScript config and wrappers, and existing behavior included
+validator merge, throwing-validator fallback and invalid-color fallback without an explicit decision.
+
+**Decision.** Keep tolerant schema resolution: a validator's returned object overlays the raw input so unknown raw
+keys survive into resolved params/paint/view, and a throwing validator falls back to merging raw input over schema
+defaults. Keep `resolveColor` fallback-only semantics: invalid or non-color input resolves to the fallback's parsed
+color as an opaque single-stop ramp without inheriting fallback alpha, `hue` or `opacity`.
+
+**Why.** Tolerant merging preserves custom fields and best-effort validators in a v0 JavaScript boundary, while
+color-only fallback avoids surprising visual changes from fallback modifiers.
+
+**Alternatives and consequences.** Dropping unknown keys, hard-failing on validator throw, or carrying fallback
+modifiers are behavior changes that need their own migration decision and updated tests. Callers cannot rely on extra
+fields being validated or stripped until then.
+
+## Analyzer sizing and nominal band-count helpers
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Core analyzer FFT sizes, browser tap limits, `FFT_SIZES`, `bandSpecCount` and exact view band counts were
+described inconsistently; tests use small custom FFT sizes and nominal helpers.
+
+**Decision.** Keep the core `Analyzer` flexible: it rounds/clamps `fftSize` to at least `32` and re-syncs from each
+raw frame; the browser `WebAudioTap` rounds to a nearest power of two in `32..32768` (default `16384`). Keep
+`FFT_SIZES` as documented native convenience metadata (`2048..32768`), keep `bandSpecCount` nominal only (numeric
+clamped count, discrete `0`, octave fixed ratio across `1..22000` Hz independent of view bounds), and use
+`bandEdges(...).length - 1`, `bandCount(...)` or `ViewReadings.bandCount` for exact per-view counts.
+
+**Why.** Narrowing the core type would break test taps and custom backends; making nominal helpers exact would change
+their contract or require extra sample-rate/FFT parameters.
+
+**Alternatives and consequences.** Internal initial-allocation estimates may differ from exact counts until a pull
+reallocates folded arrays; consumers needing exact allocation or display counts must ask the edge helpers.
+
+## Reaction pipeline order and legacy curve names
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Reaction curves use established names (`exp`, `log`, `ease`, `smoothstep`) even though several are not
+literal exponential/logarithmic functions, and the extending guide listed the wrong shaping order.
+
+**Decision.** Keep the existing curve literal names for serialized compatibility and document exact formulas:
+`linear` identity, `exp` `t²`, `log` `1 - (1 - t)²`, `ease` cubic smoothstep `t²(3 - 2t)`, `smoothstep` quintic
+`t³(6t² - 15t + 10)`, and four-number cubic-bezier tuples. Fix the documented order to threshold hysteresis → `range`
+remap/clamp → attack/release follower → smoothing → curve → `to` output mapping, then `mode` combination with the
+layer's base value.
+
+**Why.** Names and order are public serialized behavior; correcting docs preserves compatibility and matches the pure
+helper tests.
+
+**Alternatives and consequences.** Renaming curves or adding aliases is a separate compatibility decision requiring
+deprecation notes and tests for both names. Silent order changes would alter existing visual responses.
+
+## Signals are registration-order with metadata-only kind and dependsOn
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Custom signal definitions carry `kind` and optional `dependsOn`, which look operational but were never
+used for scheduling; cross-signal reads depend on registration order.
+
+**Decision.** Treat `kind` and `dependsOn` as informational metadata in v1 and evaluate custom signals in registration
+order. Document that `context.signal(ref)` sees an earlier custom signal's current-frame value and a later custom
+signal's previous-frame value (`0` before its first evaluation).
+
+**Why.** This matches existing timing and tests and avoids silently changing evaluation order; topological ordering
+needs cycle handling and error semantics that are not designed yet.
+
+**Alternatives and consequences.** Implementing dependency-ordered evaluation later requires cycle diagnostics and
+reviews of signal timing; until then layer authors must order signal registrations deliberately.
+
+## Scene registry required and blend modes match rendering support
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** `Scene` already required a registry at runtime but typed it optional, and `overlay` was declared as a
+blend mode while runtime fell back to normal blending.
+
+**Decision.** Make `SceneOptions.registry` required in types while keeping the runtime guard; `<Scene>` supplies
+`createDefaultRegistry()` when its optional prop is omitted. Support only `normal`, `add`, `multiply` and `screen`
+blend modes by removing `overlay` from the public union; unknown runtime values continue to fall back to `normal`.
+
+**Why.** The type surface should match enforced runtime behavior, and an unimplemented literal misleads callers.
+
+**Alternatives and consequences.** Omitting `registry` is a TypeScript-only break for callers that already threw at
+runtime. Implementing overlay blending needs its own shader/visual decision and tests; keeping a reserved literal was
+rejected.
+
+## Built-in layer style aliases and documented limits
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Several built-in layers accept compatibility style values or enforce visual limits that were only in
+JSDoc: oscilloscope `smooth`/`line`, psyscope `fill`/`smooth`, lookahead `auto` and effective playhead clamp, radial
+`restingRing` in bars/gapped, and oscilloscope nested `trigger` metadata.
+
+**Decision.** Keep and document the existing compatibility surfaces: oscilloscope `smooth` is an alias for `line`,
+psyscope `smooth` is an alias for `fill`, lookahead `auto` aliases `high` (highest tier) with `playheadFraction`
+validated `0..1` but rendered clamped to `0..0.95`, and radial `restingRing` (plus `thickness`) is drawn only in
+curve modes and ignored by bars/gapped. Keep `LayerParamMeta` flat: oscilloscope exposes `gain` and `windowSeconds`
+metadata while nested `trigger` fields stay schema-owned and excluded until nested metadata is designed.
+
+**Why.** These values may appear in serialized configs and visual behavior; documenting them is non-breaking and
+defers visual differentiation decisions.
+
+**Alternatives and consequences.** Differentiating shaders, adding an `auto` heuristic or rendering resting rings in
+bar modes needs product/visual decisions and browser coverage. Nested metadata would expand the public metadata type.
+
+## Backdrop failure reporting, frame-synced uploads and wrapper src precedence
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Backdrop video load failures silently fell back, uploads polled `readyState`, `src` was missing from
+params metadata, and the wrapper's default `src` overwrote `params.src`.
+
+**Decision.** Report each failed video load once through the layer create context's `onError` (falling back to
+`console.error`) while keeping the procedural gradient fallback rendering. Include `src` in backdrop params metadata,
+synchronize texture uploads with `requestVideoFrameCallback` when available with a per-frame `readyState >= 2`
+fallback, and make the `<Backdrop>` wrapper's `src` prop override `params.src` only when explicitly provided
+(including explicit `''` to clear); omitted `src` leaves `params.src` intact.
+
+**Why.** Applications need diagnostics without losing visuals, `src` is a real configurable param, rVFC avoids stale
+uploads, and conditional override makes the wrapper prop predictable.
+
+**Alternatives and consequences.** Silent fallback hides bad URLs; forcing `src: ''` whenever the prop is omitted
+breaks `params.src`. Wrapper `src` precedence is covered by focused tests and the param stays in one source of truth.
+
+## Media analyzer one-source constraint and failure cleanup
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** `createMediaAnalyzer` leaked a newly created `AudioContext` when setup threw (notably when browsers
+reject a second `MediaElementAudioSourceNode` for one media element), and the API does not cache source nodes.
+
+**Decision.** Always close an `AudioContext` created by `createMediaAnalyzer` if setup throws or on disposal, and
+never close a caller-supplied context. Keep the documented browser constraint that callers create one media analyzer
+per element or share an existing source via `createAnalyzer(source)`. `useMediaAnalyzer` continues to rebuild on
+`media`/`context`/`clock` changes and surface browser setup errors through `error`; apps needing stable audio wiring
+cache the analyzer/context like the demo.
+
+**Why.** Fixing the failure leak is safe and non-breaking; internal source caching would introduce a lifecycle and
+ownership API that applications and the demo already handle explicitly.
+
+**Alternatives and consequences.** Adding internal source reuse or clock-rebuild avoidance is a future API decision
+with migration notes. Callers rebuilding wrappers on context/clock changes can see the single-source error until they
+share an analyzer or source node.
+
+## Svelte config props, pre-analysis reactivity and reaction re-registration
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Layer config props mixed `undefined`/`{}` reset behavior across wrappers, `<Scene preAnalysis>` and
+`<Reaction>` prop semantics needed clarification, and `ReactionProps.target` was narrower than core.
+
+**Decision.** Use uniform reactive prop semantics: `undefined`/omitted leaves the current value unchanged on updates
+(and uses defaults or inherits analyzer pre-analysis on creation); `{}` for `view`/`params`/`paint`/`transform`/
+`effects` resets to defaults; `preAnalysis={null}` disables the layer override, and returning it to `undefined` after
+an override does not restore analyzer inheritance (rebuild the layer). `<Scene>`'s `preAnalysis` effect reads both
+`preAnalysis` and reactive `analyzer`, so a defined override re-applies on analyzer swaps, `undefined` leaves the
+analyzer's existing value untouched and `null` clears it. Widen `ReactionProps.target` to `ReactionTarget` (string
+path or `{ kind, property }` object) and keep prop-change re-registration, which resets attack/release/smoothing
+follower state.
+
+**Why.** One rule is easier to document and avoids omitted wrapper props unexpectedly resetting live config;
+re-registering reactions avoids mixing follower state across changed signals/targets before an in-place update API
+exists.
+
+**Alternatives and consequences.** Making `undefined` reset all props would change `view`/`preAnalysis`/`visible`
+behavior and require migration notes; wrappers must omit undefined props rather than defaulting them to `{}`. A
+future in-place reaction update API would change follower-state reset semantics and needs tests.
+
+## Wall-clock draw timing in Scene.frameStats
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** `Scene.frame(now)` used the caller-supplied `now` timestamp for both scene time and `drawMs`, so
+synthetic timestamps skewed diagnostics.
+
+**Decision.** Measure `frameStats.drawMs` and derived fps with an internal wall clock around frame work, independent
+of the passed `now`; keep the supplied `now` driving scene `time`/`dt` and the analyzer playhead.
+
+**Why.** Tests and host loops need deterministic synthetic timestamps for animation logic while diagnostics should
+reflect actual draw cost.
+
+**Alternatives and consequences.** Callers can no longer infer `drawMs` from supplied timestamps, and pure unit
+coverage uses the small timing helper; browser/WebGL checks remain the end-to-end validation.
+
+## Multi-signal reactions with reaction-level compose and mode
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** The single-signal reaction shape (`signal` plus flat `map` with `mode`) could not combine signals on one
+target without stacking reactions, which is order-dependent under `replace` and cannot express a product gate
+cleanly. `Scene` also re-parsed targets every frame and assumed one aggregate state per reaction.
+
+**Decision.** Separate target from signals: a `Reaction` is `{ target, mode?, compose?, signals }`, where `signals` is
+an ordered `ReactionSignal[]` (each `{ signal, range, curve, to?, attack, release, smoothing, threshold }`) with one
+persistent `ReactionSignalState` per entry. Keep `mode` (`replace | add | multiply`, default `replace`) reaction-level
+to combine the composed value with the layer base once, and add reaction-level `compose` (`add | multiply`, default
+`add`) to fold final mapped outputs after per-signal shaping and `to`. Make `to` optional and default it to `[0, 1]`
+(identity). Treat empty `signals` as inert in `Scene` (compose identity from `resolveReaction`); keep duplicate
+entries independent and multiple reactions on one layer sequential in insertion order. Replace `ReactionMap`,
+`ReactionState`, `createReactionState` and `BandEnergySignalParams` with `ReactionSignalMap`, `ReactionSignal`,
+`ReactionSignalState`, `createReactionSignalState`, `resolveReactionSignal` and `composeReactionValues` as a clean
+`0.0.1` break with no legacy shape normalization or aliases. `Scene` snapshots the reaction/signals, parses targets
+once at add time and reuses a raw-values buffer.
+
+**Why.** One reaction expresses a coherent mapping to one target, gates/products read directly from `compose`, and
+per-signal state preserves independent follower/smoothing/hysteresis curves. Reaction-level `mode` avoids
+combination-order ambiguity, and optional `to` removes boilerplate for normalized `0..1` outputs.
+
+**Alternatives and consequences.** Stacked single-signal reactions, per-signal `mode`/`compose`, custom reducer
+functions, `max`/`min` compose ops, `combine` naming, required `to`, post-compose smoothing, runtime normalization of
+legacy shapes and an aggregate reaction state alias were rejected. Custom math belongs in `analyzer.registerSignal`;
+sequential multiple-reaction behavior remains for layer overrides. Callers must migrate to the new shape; TypeScript
+points at every site.
+
+## Hybrid Svelte Reaction array prop and child Signal component
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** The Svelte `<Reaction>` used flat single-signal props, while multi-signal reactions need both
+data-driven arrays and composable markup without adding DOM wrappers or fragile DOM ordering.
+
+**Decision.** Support both forms as first-class: `<Reaction>` accepts optional `signals` (`ReactionSignal[]`),
+`children`, reaction-level `mode`/`compose`, `target`, `id` and `layer`; `<Signal>` accepts one entry's `signal` plus
+`to`/`range`/`curve`/`attack`/`release`/`smoothing`/`threshold` and no `mode`/`compose`/`id`/`children`. Combine prop
+entries first in array order, then mounted child entries in registration order through a nearest-`<Reaction>`
+reaction-signal context and stable per-child token registry (in-place update on prop change). Render no DOM wrapper
+(`<Reaction>` renders its children snippet only); throw `<Signal> must be used inside <Reaction>` outside one; keep
+child registration client-side effect-driven and SSR-safe with leak-free teardown; defer/coalesce initial settling so
+no partial empty reaction writes targets. Any change to reaction props, the `signals` array/entries or a child entry
+tears down and re-adds the reaction, resetting all per-signal state; arrays and entries are immutable snapshots
+(replace, do not mutate); prop arrays are the deterministic reordering path, and keyed mounted-child reordering may
+preserve registration order.
+
+**Why.** Static/data-driven config stays declarative, markup composition supports mixing/gating examples, and
+context-owned registration matches existing scene/layer ownership. Re-registration avoids mixing follower state across
+changed entries until an in-place update API exists.
+
+**Alternatives and consequences.** Array-only or child-only APIs, DOM markers/DOM-order introspection, explicit
+`order`/`priority` props and context-free global registration were rejected. Consumers must replace arrays instead of
+mutating them and expect state reset on any reaction/signal change.
+
+## Merge bandEnergy into energy with optional bounds and canonical cache keys
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** `energy` (full default-view RMS) and `bandEnergy` (`minHz`/`maxHz` RMS over the same view) were two names
+for one calculation with different wiring; `bandEnergy` required params even when they equaled the default view, while
+`energy` rejected bounds. Equivalent refs such as `'energy'`, `{ name: 'energy' }` and
+`{ name: 'energy', params: {} }` also used different cache keys, handles and trigger state.
+
+**Decision.** Remove `bandEnergy` entirely (no alias or deprecated export) and make `energy` accept optional
+`minHz`/`maxHz` bounds (`EnergySignalParams`, default `20`/`20000` when one bound is finite). With no finite bounds it
+keeps `clamp01(readings.energy)`; with bounds it averages the folded default signal-view bands (independent of layer
+`view`), treats reversed bounds as a range between them, clamps out-of-view bounds to the nearest edge band and stays
+bit-identical to unbounded `energy` for the full range. Canonicalize `signalRefKey`: omitted, non-object, empty and
+undefined-only params collapse to the bare name so equivalent refs share cache entries, `SignalHandle`, trigger
+previous-crossing state and keep the first creating ref in `SignalHandle.ref`; non-empty params keep
+`<name>:<JSON.stringify(params)>` without sorting keys. `bandEnergy` is no longer reserved, so a custom signal with that
+name may be registered.
+
+**Why.** One signal name covers unbounded and band energy with cleaner optional params, and sharing keys/state makes
+equivalent refs behave identically. Preserving edge-clamp behavior and key order avoids surprising changes.
+
+**Alternatives and consequences.** Keeping a `bandEnergy` alias/export, returning `0` for bounds entirely outside the
+view, sorting param keys, and runtime normalization of legacy refs were rejected. Callers using `bandEnergy` must
+switch to `energy` with bounds; `BandEnergySignalParams` is removed.
+
+## Selectable key profiles default Shaath and opt-in harmonic attenuation
+
+- **Date:** 2026-12-22
+- **Status:** accepted
+
+**Context.** Hardcoded Krumhansl-Kessler profiles missed same-tonic major/minor separation on harmonic-rich material
+(a real-track fixture scored C# major by a tiny margin under KK), and applications benchmark different profiles.
+Profile choices and chroma-stage changes were compared on synthetic fixtures and real tracks.
+
+**Decision.** Replace hardcoded KK with six frozen `KEY_PROFILES` (`krumhansl-kessler`, `temperley` 1999,
+`temperley-kostka-payne` 2007/MIREX 2005, `shaath`, `edma`, `bgate`), validated custom `KeyProfile` objects, and
+default `'shaath'`. Record the resolved id in `KeyEstimate.profile`; `parsePreAnalysis` preserves it and normalizes
+legacy keys without `profile` to `'krumhansl-kessler'`. Add opt-in `keyHarmonicAttenuation` (`false`/0 default, `true`
+= 0.5, positive finite numbers clamp 0..1) using peak-matched multiplicative attenuation over local maxima (ratios
+2/3/5, 0.35 semitone tolerance, lower peaks from 20 Hz so sub-55 Hz fundamentals suppress harmonics). Keep the
+disabled path numerically unchanged and intentionally omit temporal median/HPSS, range restriction and per-frame L2.
+
+**Why.** Sha'ath matched or beat KK on synthetic controls and improved real-track results (real-track fixture: KK C#
+major 0.0067 vs Sha'ath C# minor 0.309), while peak-matched attenuation raised that confidence to 0.569 and fixed
+moderate saw-bass C# minor cases where KK reported C# major without changing default chroma output. The registry
+makes benchmark profiles explicit and legacy data readable.
+
+**Alternatives and consequences.** Temperley (1999) as default was rejected for weaker control/regression accuracy;
+temporal median/HPSS, a 200-1500 Hz range restriction, un-gated per-frame L2 normalization, and NNLS/multi-profile
+methods were rejected for now for cost or shifted controls/results but remain follow-up candidates. Callers relying on
+the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in because it costs extra CPU and can
+over-suppress genuinely harmonic timbres.

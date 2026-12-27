@@ -1,0 +1,94 @@
+{
+	"name": "kymo",
+	"version": "0.0.1",
+	"description": "Audio analysis and visualization toolkit.",
+	"license": "MIT",
+	"keywords": [
+		"audio",
+		"visualization",
+		"svelte",
+		"three"
+	],
+	"files": [
+		"dist",
+		"!dist/**/*.test.*",
+		"!dist/**/*.spec.*"
+	],
+	"type": "module",
+	"types": "./dist/index.d.ts",
+	"svelte": "./dist/index.js",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./analysis": {
+			"types": "./dist/analysis/index.d.ts",
+			"default": "./dist/analysis/index.js"
+		},
+		"./svelte": {
+			"types": "./dist/svelte/index.d.ts",
+			"svelte": "./dist/svelte/index.js",
+			"default": "./dist/svelte/index.js"
+		}
+	},
+	"sideEffects": false,
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build && bun run prepack",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"prepack": "svelte-kit sync && svelte-package && publint",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"lint": "eslint .",
+		"format": "bun fmt",
+		"format:check": "bun fmt --check",
+		"docs:check": "bun scripts/check-docs.ts",
+		"test:unit": "bun test --isolate --pass-with-no-tests",
+		"test:e2e": "bunx --bun --no-install playwright test",
+		"verify": "bun run check && bun run lint && bun run format:check && bun run docs:check && bun run test:unit && bun run build",
+		"bench": "bun scripts/bench.ts"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"@playwright/test": "^1.65.1",
+		"@sveltejs/adapter-auto": "^8.0.1",
+		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/package": "^3.0.2",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/bun": "^1.5.0",
+		"@types/node": "^26",
+		"@types/three": "^0.187.0",
+		"eslint": "^10.15.0",
+		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-svelte": "^3.24.1",
+		"globals": "^17.14.0",
+		"mitata": "^1.0.34",
+		"prettier": "^3.10.1",
+		"prettier-plugin-svelte": "^4.1.1",
+		"publint": "^0.3.25",
+		"svelte": "^5.62.0",
+		"svelte-check": "^4.7.8",
+		"three": "^0.187.0",
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.72.2",
+		"vite": "^8.3.8"
+	},
+	"peerDependencies": {
+		"svelte": "^5.0.0",
+		"three": "^0.187.0"
+	},
+	"peerDependenciesMeta": {
+		"svelte": {
+			"optional": true
+		},
+		"three": {
+			"optional": true
+		}
+	}
+}

@@ -1,0 +1,108 @@
+# Svelte library package
+
+Applies to this SvelteKit 3 / Svelte 5 library package and its public entry points.
+
+## Upstream guidance
+
+Shares the official `svelte-core-bestpractices` and `svelte-code-writer` skills from `sveltejs/ai-tools` with the
+SvelteKit convention; they are installed once in `.agents/skills/` and pinned in `skills-lock.json`.
+
+## House rules
+
+- The scaffold was created with the official `sv create` library template and the demo routes stay in `src/routes`.
+  Library code stays in `src/lib`. Use `sv add` for official add-ons; do not build a custom demo framework.
+- Public entries are explicit subpaths in `package.json` `exports`, each backed by `src/lib/**/index.ts`:
+    - `kymo` (`src/lib/index.ts`) is the framework-agnostic analyzer, scene and three.js rendering entry.
+    - `kymo/analysis` (`src/lib/analysis/index.ts`) is the Node-safe pre-analysis entry. It exports `types` then
+      `default` and must have no DOM, three.js, Svelte or detection-library imports outside its allowed folder.
+    - `kymo/svelte` (`src/lib/svelte/index.ts`) is the Svelte component entry. It exports `types`, `svelte` and
+      `default`.
+      Keep the root `types` and `svelte` fallback fields, `"sideEffects": false`, and the `dist` `files` whitelist
+      excluding tests.
+- `prepack` runs `svelte-kit sync && svelte-package && publint`; `publint` belongs in the gate. `attw` is optional
+  because it reports ESM-only/CJS and `.svelte` internal-resolution warnings that are expected for this package.
+- `three` and `svelte` are peer dependencies, not bundled dependencies. Both are marked optional in
+  `peerDependenciesMeta` so `kymo/analysis` can be installed and imported in Node without them; the README and the API
+  docs state that `kymo` and `kymo/svelte` require `three`, and `kymo/svelte` requires `svelte`. Matching dev
+  dependencies (`three`, `@types/three`, `svelte`) are installed for local checks.
+- Boundary layout: `src/lib/analysis` and `src/lib/core` are Node-safe/framework-agnostic (no three.js, no Svelte, no
+  browser globals); `src/lib/render` may import three.js but not Svelte; `src/lib/svelte` may import Svelte, core and
+  render. Built-in layer wrapper components live in `src/lib/svelte/layers/`; core Svelte primitives and helpers
+  (`Scene.svelte`, `Layer.svelte`, `Reaction.svelte`, `Signal.svelte`, `reaction-signals.ts`, `context.ts`,
+  `types.ts`, `getter.ts`, `media-analyzer.svelte.ts`, `index.ts`) stay at the root of `src/lib/svelte/`. ESLint
+  flat-config overrides in `eslint.config.js` enforce this with `no-restricted-imports` and
+  `no-restricted-globals`; detection libraries are forbidden outside `src/lib/analysis`.
+- Pure logic is tested with `bun test --isolate` inside `src/`; browser and WebGL behaviour is tested with Playwright
+  on the demo routes. Tests must not require a DOM shim for pure analysis/core logic. Benchmarks use `mitata` in a
+  command kept out of the fast verify gate once benchmarks exist.
+- Reusable Svelte-aware helpers live in `.svelte.ts` rune modules (for example
+  `src/lib/svelte/media-analyzer.svelte.ts`). Accept `MaybeGetter<T> = T | (() => T)` inputs and resolve them inside
+  `$effect`/`$derived` so caller state stays reactive; keep the helper in `src/lib/svelte/getter.ts` rather than
+  adding `runed` or another runtime dependency. Bindings expose reactive getters (`analyzer`, `error`), and docs tell
+  consumers to read them in a reactive context rather than destructuring the binding once into static values. The
+  Svelte entry ships no media-element-owning analyzer wrapper component: consumers own their `<audio>`/`<video>`
+  element and pass it (or a live getter) to `useMediaAnalyzer`; the demo shell demonstrates a layout-owned element
+  passed to pages through a context getter.
+- Layer-owned config types flow into wrappers: component props type `params`, `paint` and `view` from each layer
+  definition using `PartialConfig`, which keeps `Color`, `Gradient` and `Palette` values whole; wrappers for layers
+  without view options omit the `view` prop. Color inputs accept `string | Color | Gradient`; presets are importable
+  objects from `kymo` (`TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`, `RainbowPalette`,
+  `EmberPalette`, `DefaultPalette`), not palette-name strings.
+- Reactive layer config props have uniform semantics: omitted/`undefined` props use defaults (or inherit analyzer
+  pre-analysis for an omitted `preAnalysis`) on creation and leave the current value unchanged on updates; `{}` for
+  `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override;
+  returning `preAnalysis` to `undefined` after an override does not restore analyzer inheritance (rebuild the layer).
+  Wrappers must destructure config props without defaulting them to `{}`; `Backdrop`'s `src` prop overrides
+  `params.src` only when explicitly provided (explicit `''` clears it). `<Scene>`'s `preAnalysis` effect reads both
+  `preAnalysis` and `analyzer`, so a defined override re-applies on analyzer swaps, `undefined` leaves the analyzer's
+  existing value untouched and `null` clears it.
+- `<Reaction>` targets accept `ReactionTarget` string paths or `{ kind, property }` objects. Its props are `id`,
+  `layer`, `target`, reaction-level `mode` and `compose`, optional `signals` array and `children`; there are no flat
+  `signal`/mapping props. Prop `signals` entries come first in array order, followed by mounted child `<Signal>`
+  entries in registration order. Any change to reaction props, the `signals` array/entries or a child entry removes
+  and re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state (an in-place reaction update
+  API is deferred); arrays and entries are immutable registration snapshots (replace them rather than mutating).
+  `<Reaction>` renders no DOM wrapper and only runs its `children` snippet.
+- `<Signal>` (`Signal.svelte`, exported as `Signal` from `kymo/svelte`) registers one `ReactionSignal` entry with
+  the nearest `<Reaction>` through the reaction context and a stable per-child token, updating its entry in place
+  on prop changes. Its props are `signal` plus optional `to`, `range`, `curve`, `attack`, `release`, `smoothing`
+  and `threshold` (no `mode`/`compose`/`id`/`children`); optional `to` defaults to `[0, 1]`. It renders no DOM,
+  throws `<Signal> must be used inside <Reaction>` outside a reaction, and unregisters on teardown without leaks.
+  Child registration is client-side effect-driven and SSR-safe; initial child settling is deferred/coalesced so no
+  partial or empty reaction writes targets. Reordering mounted keyed children may preserve registration order, so
+  use the `signals` prop or keyed remounts when deterministic order matters. Empty/omitted signals with no children
+  are allowed and inert.
+- `useMediaAnalyzer` reads `media`, `context` and `clock` reactively and rebuilds the analyzer when they change,
+  updating `fftSize`/`waveformHistorySeconds`/`preAnalysis` in place and exposing setup errors through `error`. Because
+  browsers allow only one `MediaElementAudioSourceNode` per media element, applications share/reuse the analyzer or
+  pass an existing source to `createAnalyzer(source)`; do not expect internal source caching. `createMediaAnalyzer`
+  closes its own-created `AudioContext` on setup failure/disposal and never closes a supplied context.
+- Reaction signals use the typed `SignalRef` union from core: paramless built-ins and signals whose params are all
+  optional (including `energy` with optional `minHz`/`maxHz` bounds) accept shorthand strings or `{ name }` objects
+  with optional `params`; required-param signals require `{ name, params }`; custom signals use `customSignal(name)`.
+  `bandEnergy` is removed (a custom signal with that name may be registered). `SignalParamsMap` is
+  declaration-mergeable for custom literal names; equivalent refs canonicalize to one cache key, handle and trigger
+  state (first ref kept in `SignalHandle.ref`, key order preserved for non-empty params). `Reaction.svelte` and
+  `Signal.svelte` share `ReactionProps`/`SignalProps` from `src/lib/svelte/types.ts`, and reaction-signal context
+  types/hooks live in `src/lib/svelte/context.ts`.
+- Exported public types, context helpers and Svelte component props carry JSDoc hover documentation grounded in
+  implementation behaviour: what each value controls, its effect, units and ranges, defaults, constraints,
+  interactions, reactivity/rebuild semantics and callback/snippet timing rather than restated names. This includes
+  `<Reaction>`/`<Signal>` props, reaction-signal context helpers and type re-exports (shaping order, optional `to`
+  default `[0, 1]`, `compose`/`mode`, energy bounds, registration/reset/SSR semantics). Shared prop types live in
+  `src/lib/svelte/types.ts`; component-specific props are documented directly on the component's `$props()` type
+  (inline JSDoc survives `svelte-package` into the generated `.svelte.d.ts`, so inspect `dist/` after `bun run
+build`). Layer-owned schema types keep their JSDoc at their source declaration and remain documented through the
+  re-exports in `src/lib/svelte/types.ts`.
+- After changing exports, entry files or package metadata, run `bun run build` and inspect `dist` and `publint` output,
+  not only `svelte-check`.
+
+## Pitfalls
+
+- `types` must be the first condition in each export object, and every exported path must exist in `dist` after
+  `svelte-package` runs. `svelte-package` transpiles per file and does not bundle.
+- The `svelte` condition is for the Svelte component entry; plain JS entries use `types` and `default`.
+- `svelte-package` transpiles per file; write relative imports with their `.js` extension in source (especially
+  Node-safe entries such as `kymo/analysis`) so the built `dist` imports directly in Node ESM.
+- Peer metadata is package-wide, not per export. Optional peers still have to be documented as required for the
+  entries that import them.

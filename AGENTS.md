@@ -1,0 +1,103 @@
+# AGENTS.md
+
+Kymo is a standalone audio analysis and visualization library presented as a single package with three entries:
+Node-safe pre-analysis (`kymo/analysis`), a framework-agnostic analyzer/scene/three.js rendering engine (`kymo`) and
+composable Svelte 5 components (`kymo/svelte`). It serves both detailed embedded analysis displays and fullscreen
+stylistic visualizers, and must stay extensible for future layers and 3D visualizers. See
+[docs/architecture.md](docs/architecture.md) for the current system shape.
+
+## Start here
+
+- [docs/meta/doc-strategy.md](docs/meta/doc-strategy.md) owns the document contract, ownership, update triggers and the
+  specification lifecycle.
+- [docs/architecture.md](docs/architecture.md) is the current shape of the system and where code belongs.
+- [docs/decisions.md](docs/decisions.md) records durable decisions and rejected alternatives.
+- [docs/conventions/](docs/conventions/) holds the adopted technical conventions, which are authoritative here:
+    - [docs/conventions/bun.md](docs/conventions/bun.md)
+    - [docs/conventions/sveltekit.md](docs/conventions/sveltekit.md)
+    - [docs/conventions/svelte-library.md](docs/conventions/svelte-library.md)
+    - [docs/conventions/three-webgl.md](docs/conventions/three-webgl.md)
+    - [docs/conventions/playwright-e2e.md](docs/conventions/playwright-e2e.md)
+    - [docs/conventions/docs-check.md](docs/conventions/docs-check.md)
+- [docs/extending.md](docs/extending.md) is the guide for adding layers, reactions and signals, with templates in
+  `docs/templates/`.
+- `docs/specs/` holds active specifications only; none are active now (`.gitkeep` keeps the folder present while no
+  specification exists). A finished specification is promoted and deleted; there is no archive or completed folder
+  and no status list to maintain.
+- [README.md](README.md) is the human command reference and package overview.
+
+## Current work
+
+All v1 and follow-up work is implemented: in-house pre-analysis, the shared analyzer/views/signals/reactions engine
+(including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model and importable presets,
+path-based reactions and multi-signal reactions with reaction-level `mode`/`compose` and merged `energy` optional
+bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`, `radial-spectrum`,
+`oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), composable Svelte components
+(`Reaction` with `signals` arrays and child `<Signal>`, `useMediaAnalyzer` included), a shared demo shell with
+sidebar navigation and a persistent bottom player bar whose audio element is passed through Svelte context, async
+top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
+decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
+decisions, conventions and guides and deleted; no specification is active. Loudness and per-channel peaks remain
+backlog extensions via the documented seams.
+
+## How to work
+
+- Use `bun`, `bunx` and `bun run` for everything; no npm, npx, pnpm or yarn.
+- Run `bun run verify` before calling a change done. While editing, run only the checks the change touches; run
+  `bun run build` after moving or exporting files because `svelte-check` alone does not catch broken package output.
+  Run `bun run test:e2e` separately for browser/WebGL changes.
+- Read the convention that owns the area before changing it. Update documents with the change that makes them true,
+  following the update rules in the document strategy.
+- Update `package.json` `exports`, peer metadata and the package conventions together when entry points change.
+- Tool-owned metadata (`.agents/`, `skills-lock.json`) and the copied `scripts/check-docs.ts` are excluded from
+  formatters, linters and the document map.
+- Retired documents are deleted; never create archive or completed folders. Git history is the record.
+- Ask when requirements, edge cases or architecture are unclear. A question costs a turn; a wrong guess costs a rewrite.
+
+## Pitfalls
+
+- SvelteKit 3 uses `vite.config.ts`; do not add `svelte.config.js`. The demo enables Svelte's
+  `experimental: { async: true }` compiler option for top-level `await` in route components, and
+  `src/routes/+layout.ts` sets `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are
+  client-only. Keep them together with the demo's `loadDemoPreAnalysis()` path.
+- The demo shell layout owns the sidebar and the single persistent `<audio>` in the bottom player bar, passed to
+  pages via the live context getter in `src/routes/demo-audio-context.ts`. Pages must read that getter synchronously
+  before any top-level `await`, call `useMediaAnalyzer` themselves with the shared demo `AudioContext` from
+  `src/routes/demo-audio-source.ts` (one cached `MediaElementAudioSourceNode` per element), show a visible alert on
+  `binding.error`, and mount `<Scene>` only once the analyzer is ready. The fullscreen demo stays inside the layout
+  content area (no fixed viewport overlay). Do not reintroduce per-page audio elements, a back button, or an
+  element-owning analyzer wrapper component; the library exposes `useMediaAnalyzer` only.
+- `#lib` is the only library alias (declared in `package.json` `imports`); do not use `$lib` or add another alias.
+- `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
+  the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
+- `svelte-package` transpiles per file, not bundling; every exported path must exist under `dist` and `types` must be
+  the first condition in each export entry.
+- Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter
+  convention in `src/lib/svelte/getter.ts`; `useMediaAnalyzer` returns reactive getters that consumers must read
+  reactively (not destructure once into static values).
+- Layers own their `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view` schemas plus optional
+  `data.spectrum`; the engine owns transform/effects/visibility/z, lifecycle and reaction runtime. There is no global
+  paint token, `PaintToken`, `resolvePaint`, universal `ViewSpec`/`defaultView`, `setReactable`, string palette lookup
+  or built-in `accent` preset. Colors are `ColorInput = string | Color | Gradient`, palettes are role bundles, and
+  presets are importable objects from `src/lib/core/presets.ts`. `frame.spectrum` is only populated for layers that
+  declare a spectrum data request; others use waveform helpers.
+- Reactions are multi-signal (`target`, reaction-level `mode`/`compose`, ordered `signals` entries with per-entry
+  shaping/state and optional `to` default `[0,1]`); empty signals are inert and multiple reactions apply sequentially.
+  `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), neither emits DOM, and any
+  reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
+  optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
+- Built-in layer types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
+  `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial` layer or `SpatialAnalyzer` wrapper.
+- The docs checker ceiling is a deliberately generous guardrail (800 lines) for active specifications and long
+  documents; split or shorten long documents before tightening it rather than treating it as a target.
+
+## Prohibitions
+
+- Do not add Threlte or other `@threlte/*` dependencies; follow its composable component style with plain Svelte 5.
+- Do not import detection libraries (key/BPM/onset) outside `src/lib/analysis`; `kymo/analysis` uses in-house pure
+  TypeScript and has no runtime dependencies.
+- Do not make `analysis` or `core` import three.js, Svelte or browser globals; do not make `render` import Svelte.
+- Do not bundle peer dependencies (`three`, `svelte`) into `dist`, and do not claim a peer is required for
+  `kymo/analysis`.
+- Do not implement the loudness feature in v1; keep the analyzer signal-extension seam open for the backlog.
+- Do not put tool-owned metadata or imported skills into the document map, formatters or linters.

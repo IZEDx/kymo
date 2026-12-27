@@ -1,0 +1,37 @@
+{
+  "skills": {
+    "bun-cli": {
+      "commit": "405a6b72d92ad2b34072f4a1b31af942f1c83305",
+      "computedHash": "3afab9b10a346a2ddd1b0b8d68db8ea6e736c3fec930670155dae6beff9dba1c",
+      "installMode": "copy",
+      "skillPath": "skills/bun-cli/SKILL.md",
+      "source": "dmythro/agent-skills",
+      "sourceType": "github"
+    },
+    "playwright-cli": {
+      "commit": "d699ce8a1bab86b75e25caf3c465b821b1ca24a1",
+      "computedHash": "96f6387ae279535deef88f8cb397c60b5bc4a3902c7f987e1b44920f746cd277",
+      "installMode": "copy",
+      "skillPath": "skills/playwright-cli/SKILL.md",
+      "source": "microsoft/playwright-cli",
+      "sourceType": "github"
+    },
+    "svelte-code-writer": {
+      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-code-writer/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    },
+    "svelte-core-bestpractices": {
+      "commit": "32e081d9b0e5f444bbdfda1cdad6a67a57275692",
+      "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338",
+      "installMode": "copy",
+      "skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
+      "source": "sveltejs/ai-tools",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,447 @@
+# Extending Kymo: layers, reactions and signals
+
+Kymo's built-in layers are ordinary registry entries; adding one does not edit the scene engine. The templates in
+`docs/templates/layer.ts` and `docs/templates/reaction.ts` are minimal copyable starting points.
+
+## Add a layer
+
+A layer has two halves:
+
+1. A pure definition: metadata, layer-owned `params`/`paint`/`view` schemas (defaults, optional validation and an
+   optional paint resolver), optional `data.spectrum` request and parameter metadata.
+2. A `create(context)` factory that returns `{ object, update(frame), dispose() }`. The scene wraps `object` (a
+   three.js `Object3D`) in its own transform rig, owns opacity/effects/z ordering and calls `update` every frame
+   with a `LayerFrame` containing resolved layer-owned config, optional spectrum readings, pre-analysis, playhead and
+   helpers.
+
+```ts
+import * as THREE from 'three';
+import {
+	color,
+	createDefaultRegistry,
+	defineLayer,
+	isColorValue,
+	pickColorInput,
+	resolveColor,
+	spectralViewData,
+	spectralViewSchema,
+	type ColorInput,
+	type Palette,
+	type ResolvedColor,
+	type SpectralView,
+	DATA_GLSL,
+	RAMP_GLSL,
+	createFrameUniforms,
+	createRampTexture,
+	createShaderMaterial,
+	createViewTexture,
+	updateFrameUniforms
+} from 'kymo';
+
+type PulseParams = { gain: number };
+type PulsePaint = {
+	style: 'fill' | 'line';
+	thickness: number;
+	foreground: ColorInput;
+	palette?: Palette;
+};
+type ResolvedPulsePaint = {
+	style: 'fill' | 'line';
+	thickness: number;
+	foreground: ResolvedColor;
+};
+type PulseView = SpectralView;
+
+const DEFAULT_PAINT: PulsePaint = {
+	style: 'fill',
+	thickness: 2,
+	foreground: color('#7c8cf8', { opacity: 0.9 })
+};
+
+const FRAGMENT = /* glsl */ `
+	${RAMP_GLSL}
+	${DATA_GLSL}
+	uniform sampler2D uForeground;
+	uniform sampler2D uData;
+	uniform float uDataWidth;
+	uniform float uGain;
+	uniform float uThickness;
+	uniform float uOpacity;
+	uniform vec2 uSize;
+	varying vec2 vUv;
+
+	void main() {
+		float level = clamp(viewAt(uData, uDataWidth, vUv.x, 0.0).r * uGain, 0.0, 1.0);
+		float aa = max(0.0025, fwidth(level) * 0.75);
+		float fillMask = 1.0 - smoothstep(level - aa, level + aa, vUv.y);
+		float lineHalf = max(uThickness * 0.5, 0.7) / max(uSize.y, 1.0);
+		float lineMask = 1.0 - smoothstep(lineHalf - aa, lineHalf + aa, abs(vUv.y - level));
+		float alpha = max(fillMask, lineMask) * step(0.002, level) * uOpacity;
+		if (alpha <= 0.001) discard;
+		gl_FragColor = vec4(rampAt(uForeground, vUv.y).rgb, alpha);
+	}
+`;
+
+const pulseBars = defineLayer<PulseParams, PulsePaint, PulseView, ResolvedPulsePaint>({
+	type: 'pulse-bars',
+	name: 'Pulse bars',
+	description: 'A minimal spectrum-driven layer with layer-owned params, paint and view.',
+	defaults: { gain: 1 },
+	validate(input) {
+		const raw =
+			typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
+		return {
+			gain:
+				typeof raw.gain === 'number' && Number.isFinite(raw.gain)
+					? Math.min(3, Math.max(0, raw.gain))
+					: 1
+		};
+	},
+	view: spectralViewSchema({ minHz: 40, maxHz: 8000, bands: 32 }),
+	data: spectralViewData,
+	paint: {
+		defaults: DEFAULT_PAINT,
+		validate(input) {
+			const raw =
+				typeof input === 'object' && input !== null
+					? (input as Record<string, unknown>)
+					: {};
+			const palette =
+				typeof raw.palette === 'object' && raw.palette !== null
+					? (raw.palette as Palette)
+					: undefined;
+			return {
+				style: raw.style === 'line' ? 'line' : 'fill',
+				thickness:
+					typeof raw.thickness === 'number' && Number.isFinite(raw.thickness)
+						? Math.min(12, Math.max(0.5, raw.thickness))
+						: DEFAULT_PAINT.thickness,
+				foreground: pickColorInput(
+					isColorValue(raw.foreground) ? raw.foreground : undefined,
+					palette,
+					['foreground', 'accent'],
+					DEFAULT_PAINT.foreground
+				)
+			};
+		},
+		resolve(paint) {
+			return {
+				style: paint.style,
+				thickness: paint.thickness,
+				foreground: resolveColor(paint.foreground, DEFAULT_PAINT.foreground)
+			};
+		}
+	},
+	params: { gain: { label: 'Gain', min: 0, max: 3, step: 0.01, default: 1 } },
+	anchors: ['fill', 'bottom', 'center'],
+	cost: 'low',
+	create(context) {
+		void context;
+		const foreground = createRampTexture(
+			resolveColor(DEFAULT_PAINT.foreground),
+			64,
+			'pulse-foreground'
+		);
+		const data = createViewTexture(32);
+		const material = createShaderMaterial(FRAGMENT, {
+			...createFrameUniforms(),
+			uForeground: { value: foreground.texture },
+			uData: { value: data.texture },
+			uDataWidth: { value: 32 },
+			uGain: { value: 1 },
+			uThickness: { value: DEFAULT_PAINT.thickness }
+		});
+		const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+		mesh.frustumCulled = false;
+
+		return {
+			object: mesh,
+			update(frame) {
+				if (!frame.spectrum) return;
+				data.update(frame.spectrum);
+				foreground.update(frame.paint.foreground);
+				updateFrameUniforms(material, {
+					time: frame.time,
+					opacity: frame.transform.opacity,
+					width: frame.width,
+					height: frame.height
+				});
+				material.uniforms.uForeground.value = foreground.texture;
+				material.uniforms.uData.value = data.texture;
+				material.uniforms.uDataWidth.value = data.width;
+				material.uniforms.uGain.value = Math.max(0, frame.params.gain);
+				material.uniforms.uThickness.value = Math.max(0.5, frame.paint.thickness);
+			},
+			dispose() {
+				foreground.dispose();
+				data.dispose();
+				material.dispose();
+				mesh.geometry.dispose();
+			}
+		};
+	}
+});
+
+const registry = createDefaultRegistry().register(pulseBars);
+```
+
+Use it declaratively in Svelte with the registry on the scene:
+
+```svelte
+<script lang="ts">
+	import { EmberPalette, type Analyzer, type LayerRegistry } from 'kymo';
+	import { Layer, Scene } from 'kymo/svelte';
+	let { analyzer, registry }: { analyzer: Analyzer; registry: LayerRegistry } = $props();
+</script>
+
+<Scene {analyzer} {registry}>
+	<Layer
+		type="pulse-bars"
+		params={{ gain: 1.2 }}
+		paint={{ style: 'line', palette: EmberPalette }}
+	/>
+</Scene>
+```
+
+Or imperatively: `const scene = new Scene({ canvas, analyzer, registry }); scene.addLayer({ type: 'pulse-bars' })`.
+`SceneOptions.registry` is required by the type and enforced at runtime (the constructor throws if omitted); the
+Svelte `<Scene>` component defaults its optional `registry` prop to `createDefaultRegistry()`.
+
+### Layer schemas and frame
+
+- `defaults` + optional `validate(input)` own `params`. `paint` owns `{ defaults, validate?, resolve? }`; `resolve`
+  turns merged paint input into the resolved per-frame paint (resolve every color-valued field to a
+  `ResolvedColor` with `resolveColor` so gradients/LUTs, hue/opacity path reactions and ramp updates work).
+  `view` owns `{ defaults, validate? }`. Layers without view options omit `view`. Validation is tolerant: validator
+  output overlays the raw input (unknown raw keys survive), and a throwing validator falls back to merging raw input
+  over defaults. `resolveColor` falls back to the fallback color as an opaque single-stop ramp; fallback alpha,
+  `hue` and `opacity` are not inherited. `params` metadata (`LayerParamMeta`) is flat descriptive UI metadata
+  (`gain`, `windowSeconds` etc.); nested schema objects such as oscilloscope `trigger` stay schema-owned and are not
+  represented until nested metadata is added.
+- Declare `data: spectralViewData` (or a custom `data.spectrum(view)` mapping) only when the layer needs folded
+  spectral bands. Then `frame.spectrum` carries `ViewReadings` (`bands`/`mix`, `left`, `right`, `side`, `peaks`,
+  `history`, `lookahead`, `energy`, `bandCount`, `minHz`, `maxHz`); otherwise it is `null` and no `AnalyzerView` is
+  allocated. `ViewReadings.bandCount` and `bandEdges(...).length - 1` are exact per-view counts; `bandSpecCount` is
+  nominal only (numeric specs return the clamped rounded count, `'discrete'` returns 0, and octave specs count a
+  fixed ratio across `1..22000` Hz independent of view bounds). Folded band arrays reallocate when a pull's exact
+  count differs.
+- `LayerFrame` provides `spectrum`, `view`, `params`, `paint`, `transform`, `effects`, `width`, `height`, `aspect`,
+  `time`, `dt`, `frame`, `layerId`, `preAnalysis`, `playhead`, `playing`, `beatPhase`, `bpm`, `signal(ref)`,
+  `waveformSnapshot(options)`, `waveformRaw(options)` and `waveformWindow(options)`. Read `frame.signal(ref)` for
+  named signals, `frame.waveformSnapshot` for a resampled analyser snapshot, `frame.waveformRaw` for native-rate
+  history and `frame.waveformWindow` for rolling/beat-aligned or explicit `startTime`/`endTime` windows. Reused
+  waveform buffers must be copied if they need to outlive the update.
+- `create(context)` receives `canvas`, `renderer`, `scene`, `width`, `height` and `onError(error)` (typed as
+  `unknown` in core; cast in the browser layer). Keep heavy work out of `update`; the analyzer already computes the
+  shared FFT and views.
+- Shared render helpers are opt-in imports from `kymo`: `createViewTexture`, `createWaveTexture`,
+  `createRampTexture`, `createShaderMaterial`, `createFrameUniforms`, `updateFrameUniforms`, `applyBlendMode`,
+  `applyMaterialState`, `disposeObject`, and GLSL snippets `RAMP_GLSL`, `DATA_GLSL`, `LINE_GLSL`, `VERTEX_SHADER`.
+  Color/gradient/palette helpers and presets come from `kymo` (`color`, `gradient`, `resolveColor`, `colorCss`,
+  `sampleColor`, `TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`, `RainbowPalette`,
+  `EmberPalette`, `DefaultPalette`). Pure geometry/state helpers live beside their concern
+  (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
+  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
+  `src/lib/render/layers/spatial-helpers.ts`).
+
+Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
+apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer is sorted below data
+layers and replaces any existing backdrop.
+
+## Add a reaction
+
+Reactions are data; they do not require layer code. Targets are numeric engine properties (`transform:scale`,
+`transform:x`, `transform:y`, `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`,
+`effects:hue`) or dot-separated numeric leaves in a layer's resolved paint or params (`paint:foreground.hue`,
+`paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a string path or an explicit
+`{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform blend modes are `normal`,
+`add`, `multiply` and `screen`; unknown runtime values fall back to `normal`.
+
+A `Reaction` binds one numeric target to an ordered `signals` array:
+
+- `target` is required.
+- `mode` (`replace` | `add` | `multiply`, default `replace`) combines the reaction's composed value with the layer's
+  current base value once (reaction-level).
+- `compose` (`add` | `multiply`, default `add`) folds the reaction's final per-signal mapped outputs before `mode`
+  is applied (reaction-level).
+- Each `signals` entry is `{ signal, range?, curve?, to?, attack?, release?, smoothing?, threshold? }`: a typed
+  `SignalRef` plus its own shaping mapping. Each entry keeps independent persistent follower, smoothing and
+  hysteresis state, and duplicate entries are allowed and independent.
+- `id?` and `layer?` are optional; the scene generates an id when omitted.
+
+`SignalRef` checks built-in names and params: paramless built-ins and signals whose params are all optional
+(including `energy` with optional `minHz`/`maxHz` bounds) accept shorthand strings (`'energy'`) or `{ name }`
+objects with optional partial/full `params`; signals with any required param require `{ name, params }`; custom
+registered signals use `customSignal('name')` from `kymo` or a declaration-merged literal name. `bandEnergy` is
+removed; use `energy` with optional bounds.
+
+In Svelte, `<Reaction>` accepts the same string or object target and supports both a `signals` array prop and child
+`<Signal>` components, including mixing both in one reaction:
+
+```svelte
+<RadialSpectrum paint={{ foreground: RainbowGradient }}>
+	<!-- Array prop for static or data-driven entries -->
+	<Reaction
+		target="transform:scale"
+		mode="multiply"
+		signals={[{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }]}
+	/>
+	<!-- Child <Signal> components -->
+	<Reaction target="paint:foreground.hue" mode="add" compose="add">
+		<Signal
+			signal={{ name: 'energy', params: { minHz: 20, maxHz: 400 } }}
+			to={[-30, 30]}
+			smoothing={0.08}
+		/>
+	</Reaction>
+	<!-- Mixed gate: beat pulse only while broadband energy is high; omitted to defaults to [0, 1] -->
+	<Reaction
+		target="transform:scale"
+		mode="add"
+		compose="multiply"
+		signals={[{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 }]}
+	>
+		<Signal signal="energy" range={[0.15, 0.4]} smoothing={0.08} />
+	</Reaction>
+	<Reaction
+		target="param:gain"
+		mode="multiply"
+		signals={[{ signal: 'beat', to: [1, 1.18], attack: 0.004, release: 0.16 }]}
+	/>
+</RadialSpectrum>
+```
+
+Plain core equivalents: `scene.addReaction(layerId, { target, mode, compose, signals: [...] })` or
+`handle.addReaction(...)`, both returning an unsubscribe function; `scene.removeReaction(id)` /
+`handle.removeReaction(id)` remove by id:
+
+```ts
+const stop = layer.addReaction({
+	target: 'transform:scale',
+	mode: 'multiply',
+	compose: 'add',
+	signals: [{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }]
+});
+const gate = layer.addReaction({
+	target: 'transform:scale',
+	mode: 'add',
+	compose: 'multiply',
+	signals: [
+		{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
+		{ signal: 'energy', range: [0.15, 0.4], smoothing: 0.08 }
+	]
+});
+```
+
+Shaping order per signal entry is threshold hysteresis → `range` remap/clamp → attack/release follower → smoothing
+→ `curve` → `to` output mapping. `to` is optional and defaults to `[0, 1]` (identity on the curved `0..1` value); a
+number scales the curved value and a `[low, high]` pair maps it linearly, with non-finite fallbacks documented in
+`src/lib/core/reactions.ts`. The default is a neutral output mapping, not a hard binary gate: for `compose: 'add'`
+use low outputs of `0` (the default), while for `compose: 'multiply'` use low outputs of `1` for a pass-through gate
+or `0` for a gate/mute (or shape with `range`/`threshold`). `compose` folds the final mapped outputs after `to`
+(`add` identity `0`, `multiply` identity `1`); `mode` then combines the composed value with the layer's base value
+once (`multiply` pumps relative to the configured base, `add` offsets such as hue rotation, `replace` overwrites).
+Both compose operations are commutative, so signal order only affects floating-point association.
+
+Curve formulas map `t` in `0..1` to `0..1` (except four-number cubic-bezier tuples, which may overshoot):
+
+| Curve        | Formula               |
+| ------------ | --------------------- |
+| `linear`     | `t`                   |
+| `exp`        | `t²`                  |
+| `log`        | `1 - (1 - t)²`        |
+| `ease`       | `t²(3 - 2t)`          |
+| `smoothstep` | `t³(6t² - 15t + 10)`  |
+| 4-tuple      | cubic-bezier controls |
+
+Edge and lifecycle semantics:
+
+- An empty `signals` array (or omitted `signals`/no children in Svelte) is allowed and inert: `resolveReaction`
+  returns the compose identity (`0` for `add`, `1` for `multiply`), while `Scene` registers the reaction for
+  id/removal consistency but skips it during frame resolution, writing no target and mutating no state.
+- Multiple reactions on one layer still apply sequentially in insertion order over the layer's base config; paint
+  path overrides refresh resolved color LUTs once after all reactions for the layer.
+- `Scene.addReaction`/`LayerHandle.addReaction` parse the target once and snapshot the reaction and its cloned
+  signal entries at add time; later in-place mutation of the caller's array or entries is not observed. Each entry
+  gets one persistent `ReactionSignalState` (`createReactionSignalState()`).
+- In Svelte, prop `signals` entries come first in array order, followed by mounted child `<Signal>` entries in
+  registration order; `<Reaction>` props are `id`, `layer`, `target`, `mode`, `compose`, optional `signals` and
+  `children`. `<Signal>` accepts `signal` plus optional `to`, `range`, `curve`, `attack`, `release`, `smoothing`
+  and `threshold`, renders no DOM, and throws `<Signal> must be used inside <Reaction>` outside a reaction.
+- Any change to reaction props, the `signals` array/entries or a child `<Signal>` entry tears down and re-adds the
+  reaction, resetting all per-signal follower, smoothing and hysteresis state. Prop arrays and child entries are
+  immutable registration snapshots: replace arrays or entries (or use `$state`) rather than mutating them. Child
+  registration is deferred/coalesced until the initial set settles so no partial reaction writes targets;
+  reordering mounted keyed children may preserve registration order, so use the `signals` prop or keyed remounts
+  when deterministic order matters. Registration is client-side effect-driven and SSR-safe: components emit no DOM
+  wrapper and SSR adds no reactions; child teardown unregisters without leaks.
+- There is no `setReactable` hook: new reactive fields belong in the layer's `params`/`paint` schema or transformed
+  state handled by the engine.
+
+## Add a signal
+
+Signals are computed once per analyzer and shared by every scene and layer. Built-ins include `energy` (optional
+`{ minHz?, maxHz? }` frequency bounds in Hz), `onset`, `beat`, `beatPhase`, `bpm`, `waveformPeak`,
+`stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` without finite bounds is the default-view overall
+mix RMS (`0` in silence); with finite bounds it is the band RMS in the analyzer's default signal view (20 Hz..20 kHz
+clipped to Nyquist, independent of any layer `view`). A missing or non-finite bound defaults to `20`/`20000`,
+reversed bounds are treated as a range between them, bounds outside the view clamp to the nearest edge band rather
+than returning `0`, and full-range bounds are bit-identical to unbounded `energy`. `bandEnergy` is removed with no
+alias; a custom signal named `bandEnergy` can still be registered because it no longer collides with a built-in.
+
+```ts
+const unregister = analyzer.registerSignal({
+	name: 'kickDrive',
+	kind: 'continuous',
+	compute(context) {
+		return context.signal({ name: 'energy', params: { minHz: 40, maxHz: 140 } });
+	}
+});
+```
+
+`compute` runs once per analyzer pull with a context containing `readings`, `preAnalysis`, `playhead`, `playing`,
+`dt`, `time` and `signal(ref)`. `kind` and `dependsOn` are informational metadata only and do not order evaluation;
+custom signals evaluate in registration order. `context.signal(ref)` resolves an earlier custom signal's
+current-frame value or a later custom signal's previous-frame value (`0` before its first evaluation). Return a
+finite number. Unregister with the returned function. Future extensions such as a loudness meter plug in here rather
+than analysing audio inside a layer.
+
+`SignalRef` checks built-in names and params: paramless built-ins and signals whose params are all optional
+(including `energy`, which accepts `'energy'`, `{ name: 'energy' }`, `{ name: 'energy', params: {} }`,
+`{ name: 'energy', params: { minHz } }` and both bounds) accept shorthand strings or `{ name }` objects with
+optional `params`; signals with any required param require `{ name, params }`. Unknown keys inside `params` and
+params on paramless signals are rejected. In reactions and layer code, reference a registered custom signal with
+`customSignal('kickDrive')` from `kymo`, which returns the same runtime string. To give a custom signal a typed
+literal name too, declaration-merge it into `SignalParamsMap`: all-optional or `undefined` params gain the
+shorthand/optional-object forms automatically, while any required field requires `params`:
+
+```ts
+declare module 'kymo' {
+	interface SignalParamsMap {
+		kickDrive: undefined;
+	}
+}
+```
+
+Equivalent references share canonical cache keys: `signalRefKey` collapses omitted, empty and undefined-only params
+to the bare name (so `'energy'`, `{ name: 'energy' }`, `{ name: 'energy', params: {} }` and
+`{ name: 'energy', params: { minHz: undefined } }` share one cached value, one `SignalHandle`, trigger
+previous-crossing state and a `SignalHandle.ref` that stays the first reference); non-empty params keep
+`<name>:<JSON.stringify(params)>` with key order preserved (keys are not sorted).
+
+Browser media sources follow the one-source-per-element constraint: `createMediaAnalyzer` calls
+`createMediaElementSource(media)` on every invocation, closes an `AudioContext` it created itself if setup throws or
+on disposal, and never closes a caller-supplied context. Reuse the analyzer or pass an existing source node to
+`createAnalyzer(source)` rather than rebuilding a media analyzer for the same element.
+
+## Summary of built-in extension points
+
+- `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for
+  layers with layer-owned params/paint/view schemas and optional spectral data requests.
+- `Reaction` objects or the `<Reaction>` component (with `signals` arrays and/or child `<Signal>` components) for
+  binding one or more signals to engine, paint or param numeric path targets with reaction-level `mode`/`compose`.
+- `Color`/`Gradient`/`Palette` data values, helper factories and exported presets from `kymo` for styling.
+- `analyzer.registerSignal(...)` for named signals; typed reaction refs use built-in names including `energy` with
+  optional `{ minHz?, maxHz? }` bounds, `customSignal('name')`, or `SignalParamsMap` declaration merging; equivalent
+  refs share a canonical cache key, handle and trigger state.
+- `Analyzer.source`/tap in `kymo` for alternate audio inputs or a future AudioWorklet/single-FFT backend.

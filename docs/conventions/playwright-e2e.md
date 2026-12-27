@@ -1,0 +1,31 @@
+# Playwright end-to-end tests
+
+Applies to browser tests against the SvelteKit demo routes in `src/routes`.
+
+## Upstream guidance
+
+The official `playwright-cli` skill from `microsoft/playwright-cli` is installed in `.agents/skills/` and pinned in
+`skills-lock.json` (commit `d699ce8a1bab86b75e25caf3c465b821b1ca24a1`). Use it for browser automation and debugging.
+Do not install a second conflicting Playwright skill.
+
+## House rules
+
+- `playwright.config.ts` owns the web server lifecycle (`bun run build && bun run preview` on port 4173) and matches
+  `**/*.e2e.{ts,js}`. Tests must not depend on a developer's already-running server.
+- Test user-visible outcomes through accessible roles, labels and text. Use a test id only where no accessible
+  identity exists. Do not damage markup just to make selection easier.
+- Kymo has no database or server-side fixture data. Audio fixtures live in `static/` when supplied by the project or
+  are generated deterministically for tests; tests that rely on media must reset playback or route state in `finally`.
+- The browser suite is separate from the fast `bun run verify` gate. Name `bun run test:e2e` in `README.md`; run it
+  before closing changes that touch rendering, the canvas, audio or browser-visible surfaces.
+- Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, one persistent
+  layout-owned `<audio controls>` in the bottom player bar, and a rendered WebGL canvas (async top-level pre-analysis
+  means status text may appear after a longer timeout). Smoke tests should verify sidebar links and active state,
+  navigation between demos and the index, that the same audio element persists across client-side navigation, canvas
+  visibility and scene detachment/disposal after navigation, that `/fullscreen` canvas stays contained inside the
+  content area between the sidebar and player bar, the absence of back links, and no console/page errors.
+- Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
+  upload them unless the project adds CI.
+- Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console
+  errors. Pure DSP, analyzer, geometry, color/trigger/beat-lock and reaction math belongs in `bun test` unit tests
+  instead.

@@ -1,0 +1,67 @@
+# three.js and WebGL rendering
+
+Applies to the three.js rendering engine in `src/lib/render`, the scene/layer Svelte components and demo WebGL pages.
+
+## Upstream guidance
+
+No suitable upstream agent skill is published for three.js. This is the local convention for three.js peer packaging,
+WebGL context lifecycle and limits, scene/layer composition, data textures, per-layer effects, 2D helpers and tests.
+Follow the installed three.js release and `@types/three` for API details.
+
+## House rules
+
+- `three` (`^0.187.0`) is a peer dependency and a dev dependency; `@types/three` matches it in dev dependencies. Never
+  bundle three.js into a library entry. Threlte is not a dependency; if that changes it must be an explicit decision.
+- The pure analyzer, view, signal, reaction, color/palette, trigger and beat-lock helpers live in `src/lib/core` with
+  no three.js imports. Layering nodes, materials, data/ramp textures, media clock and effects live in
+  `src/lib/render`. `src/lib/index.ts` re-exports the public core and render API.
+- One `WebGLRenderer` and one canvas per scene instance by default. Do not create a renderer per layer or per card.
+  Share the analyzer frame and other CPU-side data; do not share three.js materials, geometries or textures between
+  different renderers.
+- Own the scene lifecycle: `ResizeObserver`, device-pixel-ratio sizing, one animation loop per scene, stopping on
+  unmount. Dispose geometries, materials, textures, render targets and the renderer, and call
+  `renderer.forceContextLoss()` when releasing a scene context. Handle context loss by pausing/rebuilding instead of
+  freezing.
+- Browsers cap live WebGL contexts at roughly 8 to 16 (commonly 16 in Chrome) and drop the oldest context past the
+  cap. Keep scenes few, expose context counts in development diagnostics, and prefer a single renderer with viewports
+  when a page later needs many independent views.
+- The engine owns the one frame loop, clock, size and transform rig. A layer owns its `Object3D`, geometry/materials,
+  optional layer-owned `params`/`paint`/`view` schemas and update hook. Position relative to anchors, offset, scale,
+  rotation, mirroring, opacity, blend and z order are applied generically by the engine, never reimplemented per
+  layer. Definitions (schema, defaults/validators/resolvers, anchors, cost, paint/view options, optional
+  `data.spectrum` request) stay separate from browser implementations.
+- Drive visuals from data textures and shader uniforms: upload band/history data as small `DataTexture`s once per view
+  per frame and sample/deform in shaders or instanced meshes. Do not rebuild geometry per bar or per frame. Color
+  values (`ColorInput = string | Color | Gradient`) resolve through the pure core color model to a ramp/LUT; render
+  helpers (`createRampTexture`, `RAMP_GLSL`, `DATA_GLSL`, `createShaderMaterial`, frame uniforms) are opt-in per
+  shader. Presets are importable objects, not palette-name lookups, and there is no global paint token or mode/direction
+  union.
+- Pure helper modules own deterministic math: color resolution (`src/lib/core/paint.ts`), trigger detection
+  (`src/lib/core/trigger.ts`), beat-lock/sweep planning (`src/lib/core/beat-lock.ts`), waveform ring/read helpers
+  (`src/lib/core/waveform.ts`), tick/grid layout (`src/lib/render/ticks.ts`, `src/lib/render/grid.ts`),
+  peak-envelope resampling (`src/lib/render/layers/lookahead-resample.ts`), cover fit and stereo-meter mapping
+  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`) and the smoothed playback clock
+  (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
+  components; media-element playhead jitter belongs in the shared smoothed clock, not per-layer extrapolation.
+- Per-layer effects (blur, generic hue) use a lazy per-layer `WebGLRenderTarget` and a composite shader that also
+  applies opacity/blend/transform. Allocate targets/materials on first active effect, retain them for reuse while the
+  layer lives even when effects deactivate, and dispose them on layer removal or scene disposal. Global
+  post-processing is reserved for scene-wide looks; avoid an always-on render target per layer. Pure colour effects
+  prefer ramp/texture uniforms over a post pass.
+- 2D-style content: dynamic curves, scopes, rings and bars use shader geometry, triangle strips or instancing; thick
+  lines use triangle-strip quads or `Line2`/`LineMaterial`, not core `Line` line width. Axes, grids and labels render
+  into a cached high-DPI `CanvasTexture` and rebuild only when size/configuration/resolved paint keys change (include
+  all paint colors/opacity and view range in the key). No DOM/SVG overlays where the single-canvas contract matters.
+- Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
+  aspect-preserving cover fit, and dispose superseded/failed textures instead of leaking; report load failures through
+  the layer error path.
+- Video backdrops use a hidden muted looping inline `<video>` with `crossOrigin="anonymous"` and a `VideoTexture` on a
+  background mesh so shaders can distort it. Sync uploads with `requestVideoFrameCallback` when available, falling
+  back to per-frame `readyState >= 2` updates, respect same-origin/CORS, and leave fetching/transcoding to the
+  application. Report a video load error once through the layer error path while keeping the procedural fallback
+  rendering. Do not filter the whole canvas with CSS for a per-layer effect.
+- Blend modes are limited to the engine-supported `normal`, `add`, `multiply` and `screen` modes; unknown runtime
+  values fall back to `normal`. Do not declare unimplemented blend names in public types.
+- Tests: pure transform/view/effect math with injected time and plain data under `bun test --isolate`; real WebGL smoke
+  tests through Playwright on the demo routes. Do not simulate WebGL in jsdom. Measure frame work with `mitata` once
+  render code exists.

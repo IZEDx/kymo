@@ -1,0 +1,307 @@
+# Kymo
+
+Kymo is a standalone audio analysis and visualization toolkit: one shared analyzer per audio source, three.js scenes
+built from self-contained layers and reusable reactions, in-house pre-analysis, and composable Svelte 5 components.
+It serves both detailed embedded analysis displays and fullscreen stylistic visualizers and is designed to grow new
+layers and reactions, including 3D ones, without changing the engine.
+
+It is a single package with three public entries:
+
+| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                      |
+| --------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                      |
+| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values and presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                 |
+
+Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
+(adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices) and
+[docs/conventions/](docs/conventions/) (project rules).
+
+## Commands
+
+Use Bun for everything (`bun`, `bunx`, `bun run`).
+
+| Command                                   | Purpose                                                                    |
+| ----------------------------------------- | -------------------------------------------------------------------------- |
+| `bun run dev`                             | Start the SvelteKit demo server.                                           |
+| `bun run build`                           | Build the demo app and package the library (`svelte-package` + `publint`). |
+| `bun run preview`                         | Preview the production demo build.                                         |
+| `bun run check`                           | Run `svelte-check`.                                                        |
+| `bun run lint`                            | Run ESLint, including the package boundary rules.                          |
+| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                 |
+| `bun run docs:check`                      | Run the documentation checker.                                             |
+| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                       |
+| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).           |
+| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                       |
+| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.          |
+
+`bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium. Run it
+before closing changes that touch rendering, WebGL, audio wiring or demo routes.
+
+## Quick usage
+
+### Pre-analysis (Node or browser, JSON-serialisable)
+
+```ts
+import { analyzeAudio, KEY_PROFILES, serializePreAnalysis } from 'kymo/analysis';
+
+const input = { sampleRate: 44100, channels: [leftFloat32, rightFloat32] };
+const pre = analyzeAudio(input, { peaksPerSecond: [16, 128] });
+// pre.peaks.tiers, pre.onsets, pre.beat { bpm, offset, beats, candidates }, pre.key { tonic, mode, openKey, confidence, profile }
+const legacy = analyzeAudio(input, { keyProfile: 'krumhansl-kessler' });
+const custom = analyzeAudio(input, {
+	keyProfile: {
+		id: 'my-profile',
+		major: [...KEY_PROFILES.temperley.major],
+		minor: [...KEY_PROFILES.temperley.minor]
+	},
+	keyHarmonicAttenuation: true
+});
+const json = serializePreAnalysis(pre);
+```
+
+Key detection uses selectable profiles (`AnalysisOptions.keyProfile`): the default is `'shaath'`; built-ins are the frozen
+`KEY_PROFILES` entries `'krumhansl-kessler'`, `'temperley'` (1999), `'temperley-kostka-payne'` (2007 / MIREX 2005),
+`'shaath'` (2011), `'edma'` and `'bgate'`. A custom `KeyProfile` supplies `{ major, minor }` arrays of 12 finite weights
+in chromatic order from the tonic (optional `id`/`name`/`source`); invalid ids or profiles fall back to `'shaath'`.
+`key.profile` records the resolved built-in id, custom id or `'custom'`. `key.openKey` uses Open Key notation (the
+Traktor/Beatport key-label convention: circle-of-fifths numbers 1-12 with `d` for major and `m` for minor; C major =
+`1d`, A minor = `1m`), computed by `openKeyOf(tonic, mode)` from the pitch-class table. Serialized `PreAnalysis` data without
+`key.profile` parses as `'krumhansl-kessler'` because older versions scored with Krumhansl-Kessler; pass
+`keyProfile: 'krumhansl-kessler'` to reproduce the former default.
+
+`keyHarmonicAttenuation` is off by default (`false`/`0`); `true` enables peak-matched attenuation at alpha `0.5` and
+positive finite numbers clamp to `0..1`. It attenuates local-maximum peaks at ratios 2/3/5 within 0.35 semitones of a
+lower peak (collected down to 20 Hz so sub-55 Hz fundamentals can suppress harmonics), which can reduce harmonic
+leakage on harmonic-rich material at extra CPU cost. Temporal median/HPSS, frequency-range restriction and per-frame L2
+normalization are intentionally not implemented.
+
+### Analyzer and scene (framework-agnostic)
+
+```ts
+import { createMediaAnalyzer, createDefaultRegistry, EmberPalette, Scene } from 'kymo';
+
+const analyzer = createMediaAnalyzer(audioElement, { fftSize: 16384 });
+analyzer.setPreAnalysis(pre); // optional; supplies onset/beat signals and lookahead/Psyscope data
+
+const scene = new Scene({
+	canvas,
+	analyzer,
+	registry: createDefaultRegistry()
+});
+const layer = scene.addLayer({
+	type: 'spectrum',
+	view: { minHz: 20, maxHz: 20000, bands: 128, weighting: 'a', smoothing: 0.5 },
+	paint: { style: 'smooth', palette: EmberPalette, grid: { show: true } },
+	params: { gain: 1 }
+});
+layer.addReaction({
+	target: 'paint:foreground.hue',
+	mode: 'add',
+	compose: 'add',
+	signals: [
+		{
+			signal: { name: 'energy', params: { minHz: 20, maxHz: 400 } },
+			to: [-30, 30],
+			smoothing: 0.08
+		}
+	]
+});
+```
+
+`Scene` requires an explicit registry (`createDefaultRegistry()` registers the eight built-in types). The built-in
+types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`
+and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
+(transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
+reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
+`add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
+optional `to` defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `threshold`). Each entry keeps independent
+follower/smoothing/hysteresis state; empty signals are inert, and multiple reactions apply sequentially in insertion
+order.
+
+Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
+`energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
+with optional `params`; `energy` with no finite bounds measures default-view energy, while bounds select a band range
+in the analyzer's default signal view (missing/non-finite bounds default to `20`/`20000`, reversed bounds act as a
+range between them, out-of-view bounds clamp to the nearest edge band). `bandEnergy` is removed. Required-param
+signals require `{ name, params }`; custom registered signals are referenced with `customSignal('name')` from `kymo`
+or typed literals added by declaration-merging `SignalParamsMap`. Equivalent empty/undefined-only-param refs share
+one canonical cache key, handle and trigger state.
+
+### Colors, gradients and palettes
+
+Color-valued props accept `ColorInput = string | Color | Gradient`. Raw strings are shorthand for `{ color }`;
+`Color`/`Gradient` objects support `hue` (degrees, OKLCh) and `opacity` (0..1). Gradients are OKLCh-interpolated color
+stops only; each layer maps its own data or spatial coordinate to the gradient. Use the `color()` and `gradient()`
+factories or plain object literals. Invalid or non-color inputs resolve to the fallback color as an opaque single-stop
+ramp: the fallback's alpha, `hue` and `opacity` are not inherited.
+
+Pre-configured values are plain importable objects exported from `kymo`; there is no palette-name lookup at runtime:
+
+- Gradients: `TransGradient`, `RainbowGradient`, `EmberGradient`.
+- Palette bundles: `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette` (`Palette` values bundle
+  optional semantic roles such as `background`, `foreground` and `accent`).
+- Layers with a `palette` convenience field resolve explicit role fields first and otherwise pick palette roles.
+  Applications pass their own accent/theme colors as ordinary `ColorInput` values; there is no built-in `accent`
+  preset or palette name.
+
+```ts
+import { color, gradient, RainbowGradient } from 'kymo';
+
+const sunset = gradient([color('#fb923c'), { color: '#f43f5e', at: 0.8 }], { hue: 10 });
+const stripe = color('#7c8cf8', { hue: -15, opacity: 0.9 });
+// Any ColorInput prop accepts a string, Color or Gradient directly:
+const paint = { style: 'line', foreground: RainbowGradient }; // or foreground: sunset / stripe
+```
+
+### Svelte components
+
+The app owns the media element and passes it (or a reactive getter for it) to `useMediaAnalyzer`; the binding
+creates, updates and disposes the analyzer with Svelte effects. Read the `analyzer` and `error` binding getters in a
+reactive context (for example the template, `$derived(binding.analyzer)` or an effect) instead of destructuring the
+binding once into static values:
+
+```svelte
+<script lang="ts">
+	import { RainbowGradient } from 'kymo';
+	import { RadialSpectrum, Reaction, Scene, Signal, useMediaAnalyzer } from 'kymo/svelte';
+
+	let audio = $state<HTMLAudioElement | null>(null);
+	let fftSize = $state(16384);
+
+	const binding = useMediaAnalyzer(() => audio, {
+		fftSize: () => fftSize,
+		preAnalysis: () => null
+	});
+	const analyzer = $derived(binding.analyzer);
+	const error = $derived(binding.error);
+</script>
+
+<audio bind:this={audio} controls preload="auto" src="/track.mp3"></audio>
+{#if error}
+	<p role="alert">Analyzer error: {error.message}</p>
+{/if}
+{#if analyzer}
+	<Scene {analyzer}>
+		<RadialSpectrum
+			view={{ minHz: 20, maxHz: 1500, bands: 96, weighting: 'a' }}
+			params={{ radius: 0.32, gain: 1, mirror: true }}
+			paint={{ style: 'line', foreground: RainbowGradient, thickness: 4 }}
+			transform={{ anchor: 'fill', scale: 0.95 }}
+		>
+			<Reaction
+				target="transform:scale"
+				mode="multiply"
+				compose="add"
+				signals={[
+					{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }
+				]}
+			/>
+			<Reaction target="paint:foreground.hue" mode="add" compose="add">
+				<Signal
+					signal={{ name: 'energy', params: { minHz: 20, maxHz: 400 } }}
+					to={[-30, 30]}
+					smoothing={0.08}
+				/>
+			</Reaction>
+		</RadialSpectrum>
+	</Scene>
+{/if}
+```
+
+`MaybeGetter<T> = T | (() => T)` inputs are read inside `$effect`, so reactive inputs stay tracked: changing the media
+element, `context` or `clock` rebuilds the analyzer, while `fftSize`, `waveformHistorySeconds` and `preAnalysis`
+update it in place. An `AudioContext` created by `createMediaAnalyzer` is closed on setup failure and disposal; a
+caller-supplied context is never closed. Browsers allow one `MediaElementAudioSourceNode` per media element, so reuse
+the analyzer or pass an existing source node to `createAnalyzer(source)` rather than rebuilding a media analyzer for
+the same element. Components are reactive and dispose their `Scene`/WebGL context on destroy. `<Scene>` defaults its
+optional `registry` prop to `createDefaultRegistry()` for custom layers; core `Scene` requires an explicit `registry`
+(its constructor throws when missing). Generic `<Layer type="...">` works with any registered definition and wrappers
+pass typed `params`/`paint`/`view` through to it.
+
+Reactive layer config props are uniform: omitted/`undefined` props use defaults on creation and leave the current
+value unchanged on updates; `{}` for `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `null`
+`preAnalysis` disables the layer override. Returning `preAnalysis` to `undefined` after setting an override does not
+restore inheritance from the analyzer (rebuild the layer to restore it). `<Reaction>` targets its parent layer unless
+a `layer` id is given and accepts a string path or `{ kind, property }` target. It takes reaction-level `mode` and
+`compose`, an optional `signals` array prop and/or child `<Signal>` components (prop entries first in array order,
+then child entries in registration order); `<Reaction>`/`<Signal>` emit no DOM, and `<Signal>` throws outside a
+`<Reaction>`. Any change to reaction props, the `signals` array or entries, or a child `<Signal>` tears down and
+re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state; arrays and entries are immutable
+snapshots (replace rather than mutate), and empty/omitted signals are inert. See [docs/extending.md](docs/extending.md)
+for custom layers, reactions and signals.
+
+### Demo routes
+
+The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/waveform`,
+`/psyscope`, `/spatial` and an index at `/`. The root layout is a shared app shell: a sidebar with home/overview and
+demo links (active state via `$app/state` `page.url.pathname`), a scrollable content area, and a persistent bottom
+player bar. There is no back button.
+
+The bottom bar owns the single native `<audio controls preload="auto">` element with `DEMO_AUDIO_URL` (the bundled
+`/tracks/lsd.mp3` track under `static/tracks/`) so playback and layout persist across client-side demo navigation.
+Demo track credits and usage terms are in [CREDITS.md](CREDITS.md).
+The layout passes the element to pages through a typed Svelte context getter (`src/routes/demo-audio-context.ts`); each page reads the getter
+synchronously before any top-level await, calls `useMediaAnalyzer` with its own `fftSize`/`preAnalysis` options plus
+the shared demo `AudioContext` from `src/routes/demo-audio-source.ts` (browsers allow only one
+`MediaElementAudioSourceNode` per element, so the demo context caches it and keeps the element routed to the
+speakers), and mounts `<Scene>` once the derived analyzer is ready. Pages display a visible alert if `binding.error` is
+set. The fullscreen demo fills the layout content area between the sidebar and player bar with no fixed viewport
+overlay; its backdrop uses `static/backdrop.mp4` and the radial cover uses `static/pentransgram.png`.
+
+Pre-analysis is decoded and computed once in the browser by `src/routes/demo-audio.ts`; pages that need it use
+component top-level `await loadDemoPreAnalysis()` (after reading the audio context getter) with Svelte's experimental
+async flag configured in `vite.config.ts` (`experimental: { async: true }`). The demo root layout
+(`src/routes/+layout.ts`) sets `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are
+client-only.
+
+## Package layout
+
+| Path               | Contents                                                                                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/analysis` | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                          |
+| `src/lib/core`     | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model and presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte. |
+| `src/lib/render`   | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                            |
+| `src/lib/svelte`   | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`), built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
+| `src/lib/index.ts` | `kymo` entry re-exporting core + render.                                                                                                                                                                          |
+| `src/routes`       | Demo routes, shared shell layout (sidebar, content area, persistent player bar), `demo-audio.ts`, `demo-audio-context.ts`, `demo-audio-source.ts` and browser-only `+layout.ts`.                                  |
+| `docs`             | Architecture, decisions, conventions, extending guide and templates (`.gitkeep` keeps `docs/specs/` present when no specification is active).                                                                     |
+| `scripts`          | Documentation checker and benchmarks.                                                                                                                                                                             |
+| `e2e`              | Playwright demo smoke tests.                                                                                                                                                                                      |
+
+## Peer dependencies
+
+`three` and `svelte` are peer dependencies marked optional in `peerDependenciesMeta` because npm peer metadata is
+package-wide:
+
+- `kymo/analysis` needs neither and has no runtime dependencies.
+- `kymo` requires `three` (`^0.187.0`, not bundled).
+- `kymo/svelte` requires `three` and `svelte` (`^5`).
+
+Kymo has no runtime dependency on `runed` (the getter-input pattern is implemented locally) and no Threlte dependency.
+
+## License and credits
+
+Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attribution and usage terms are in
+[CREDITS.md](CREDITS.md).
+
+## Pitfalls
+
+- SvelteKit 3 config lives in `vite.config.ts`; there is no `svelte.config.js`. The demo's `experimental: { async: true }`
+  option enables top-level `await` in route components, and `src/routes/+layout.ts` sets `ssr = false` for browser-only
+  WebGL/Web Audio/pre-analysis; do not remove either without replacing the browser-only loading path.
+- `.agents/`, `skills-lock.json` and `scripts/check-docs.ts` are tool-owned/copied metadata; keep them out of
+  formatters, linters and the document map.
+- The engine owns transform/effects/visibility/z ordering, lifecycle and reaction runtime. Layers own their `params`,
+  `paint` and `view` defaults/validation/resolution and optional `data.spectrum` request; there is no global paint
+  token, mode or direction union. Resolve color inputs to `ResolvedColor` values in the paint schema so path reactions
+  and ramp textures stay consistent.
+- A layer receives `frame.spectrum` only when it declares `data.spectrum`; non-spectral layers allocate no spectral
+  view and use `frame.waveformSnapshot`, `frame.waveformRaw` or `frame.waveformWindow` directly. Custom layers must
+  dispose their own GPU resources and should not implement transform/opacity/fps loops themselves.
+- Read `useMediaAnalyzer` binding getters reactively (template, `$derived` or effect), not by destructuring once.
+- Built-ins are `goniometer` and `spatial-meters` (separate layers/wrappers); there is no combined `spatial` layer or
+  `SpatialAnalyzer` export.
+- Loudness analysis/metering is deferred to the backlog; the analyzer signal registry is the extension seam.
+- The docs checker keeps a generous 800-line guardrail for active specifications and long documents; split or
+  shorten long documents before tightening it.

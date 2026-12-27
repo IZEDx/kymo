@@ -1,0 +1,323 @@
+# Architecture
+
+This document describes the system as it is now. Reasons live in [decisions.md](decisions.md) and adopted rules in
+[conventions/](conventions/).
+
+## Purpose and boundary
+
+Kymo is a standalone audio analysis and visualization library presented as one package with three public entries:
+`kymo/analysis` (Node-safe pre-analysis), `kymo` (framework-agnostic analyzer plus three.js scene/layer engine) and
+`kymo/svelte` (composable Svelte 5 components). It serves both detailed embedded analysis displays and fullscreen
+stylistic visualizers and is designed to grow new layers, reactions and 3D visualizers without changing the engine.
+
+It does not decode or fetch audio files, provide a player UI, or depend on Threlte. Loudness measurement is a backlog
+item with a deliberate extension seam in the analyzer signal registry.
+
+## Runtime shape
+
+One analyzer per audio source taps the browser Web Audio graph once (mix plus split left/right analysers, shared FFT
+configuration, default `fftSize` 16384, native smoothing off). Scenes share that analyzer and its per-frame pull;
+each `Scene` owns one three.js `WebGLRenderer`, orthographic camera, frame loop and layer registry entry. Media
+elements get a `SmoothedPlaybackClock` by default (`src/lib/render/media-clock.ts`), which extrapolates smooth
+playhead time between coarse `HTMLMediaElement.currentTime` updates, absorbs small jitter, and snaps on pauses,
+seeks, loops and playback-rate changes. `createMediaAnalyzer` closes an `AudioContext` it created itself if setup
+throws or on disposal, and never closes a caller-supplied context. Browsers allow one `MediaElementAudioSourceNode`
+per media element and `createMediaAnalyzer` creates a source on every call, so applications share/reuse the analyzer
+or pass an existing source to `createAnalyzer(source)`; `useMediaAnalyzer` rebuilds on media/context/clock changes
+and surfaces setup errors through its `error` binding.
+
+Per frame:
+
+1. `Analyzer.pull(now)` reads the tap once, folds the shared spectrum into the active `AnalyzerView`s (weighting per
+   bin, log-spaced band edges, peak-in-band with interpolation, dB window, real-time smoothing, peaks, history and
+   lookahead), appends the rolling time-domain ring buffer and updates built-in and registered signals.
+2. `Scene.frame` resolves each layer's reactions against its layer-owned base params/paint plus transform/effects,
+   resolves the shared transform rig, and calls the layer instance's `update(frame)` with resolved layer-owned
+   `params`/`paint`/`view`, optional spectral readings, pre-analysis, playhead, signals and waveform helpers.
+3. Layers with active pixel effects (`effects.blur`/`effects.hue`) render to a lazy per-layer `WebGLRenderTarget`; a
+   composite shader applies hue/blur and opacity. Backdrop-role layers sort below data layers; other layers render
+   directly in resolved z/insertion order. The main scene is cleared and rendered once per frame. `Scene.frame(now)`
+   measures `frameStats.drawMs`/fps with an internal wall clock independent of caller-supplied `now`; `now` still
+   drives scene time/dt and the analyzer playhead.
+
+Pre-analysis is a plain JSON-serialisable `PreAnalysis` value produced by `analyzeAudio` in `kymo/analysis`: mono-mix
+multi-resolution waveform peaks, onsets, BPM/beat grid, and key/Open Key estimate. It uses two offline STFT resolutions
+(short for onsets/tempo, longer for chroma/key/tuning) over one resampled mono signal; the realtime analyzer still
+uses one shared FFT configuration. Key estimation scores a tuning-corrected chroma histogram against a selected
+major/minor profile: default `'shaath'`, built-ins in frozen `KEY_PROFILES` (`krumhansl-kessler`, `temperley`,
+`temperley-kostka-payne`, `shaath`, `edma`, `bgate`), or a validated custom 12-weight `{ major, minor }` profile;
+`key.profile` records the resolved id (custom id or `'custom'`). `key.openKey` carries Open Key notation (the
+Traktor/Beatport convention: circle-of-fifths numbers 1-12 with `d` for major and `m` for minor; C major = `1d`, A
+minor = `1m`), a factual key-labelling mapping computed by `openKeyOf` from the tonic and mode. Opt-in
+`keyHarmonicAttenuation` applies peak-matched
+multiplicative attenuation (ratios 2/3/5, 0.35 semitone tolerance, lower peaks from 20 Hz) while keeping the disabled
+path unchanged; temporal median/HPSS, frequency-range restriction and per-frame L2 normalization are intentionally not
+implemented. `parsePreAnalysis` preserves `key.profile` and normalizes legacy key data without it to
+`'krumhansl-kessler'`. It is supplied to the analyzer and its playhead drives onset/beat triggers and
+beat phase without touching the audio thread. Demo pages decode the supplied track in the browser once and run
+`analyzeAudio`; applications may compute and store the same JSON server-side instead. Serialized results validate
+through `parsePreAnalysis`; peak tiers expect `max(1, ceil(duration * peaksPerSecond))` buckets, matching the
+generator including zero-duration input.
+
+## Boundaries and where code goes
+
+| Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                              | Lives under                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                              | `src/lib/analysis`                                                         |
+| Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, transform anchors, color/gradient/palette model and presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                             | `src/lib/core`                                                             |
+| Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (backdrop, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).              | `src/lib/render`                                                           |
+| Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, built-in layer wrappers in `src/lib/svelte/layers` (`Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`, `Backdrop`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                           | `src/lib/svelte`                                                           |
+| Entries          | `kymo` re-exports core + render; `kymo/analysis` re-exports analysis; `kymo/svelte` exports components/context/types.                                                                                                                                                                                                                                                             | `src/lib/index.ts`, `src/lib/analysis/index.ts`, `src/lib/svelte/index.ts` |
+| Demo             | Plain SvelteKit routes consuming the library under a shared app shell: sidebar navigation, scrollable content area and a persistent bottom player bar owning one `<audio>`; `demo-audio-context.ts` passes a reactive audio getter to pages, which call `useMediaAnalyzer`; `demo-audio.ts` decodes/runs pre-analysis once per session; browser-only root layout (`ssr = false`). | `src/routes`                                                               |
+| Tooling          | Documentation checker, benchmarks, templates, Playwright specs.                                                                                                                                                                                                                                                                                                                   | `scripts`, `docs/templates`, `e2e`                                         |
+
+ESLint flat-config overrides enforce the boundaries: analysis/core cannot import three.js, Svelte, detection libraries
+or browser globals; render may use three.js/DOM but not Svelte; Svelte may use Svelte; `@threlte/*` is forbidden
+everywhere; detection packages are restricted to analysis. `kymo/analysis` builds with no imports outside the analysis
+folder and imports cleanly in Node.
+
+## Analyzer, views, signals and waveform data
+
+- `Analyzer` is constructed from an `AnalyzerTap` (render's `WebAudioTap` is the browser implementation). Options:
+  `fftSize` (core rounds and clamps to at least `32`; browser `WebAudioTap` rounds to a power of two in `32..32768`,
+  default `16384`), `waveformHistorySeconds` (default 2.5), playback `clock`, `preAnalysis`. Each `pull` re-syncs
+  `#fftSize` from the raw frame's `fftSize`; `FFT_SIZES` lists native convenience sizes `2048..32768`, not a core
+  limit. Changing `waveformHistorySeconds` (including through `setAnalysis`) replaces the waveform ring and discards
+  captured history; unchanged settings are no-ops.
+- `view(spec)` returns a memoized ref-counted `AnalyzerView` with `ViewReadings` (`bands`/`mix`, `left`, `right`,
+  `side`, `peaks`, `history`, `lookahead`, `bandCount`, `minHz`, `maxHz`, `energy`). View specs control range, band
+  mapping (count, octave mode or discrete), weighting (`a/b/c/d/468/none`), tilt, dB floor/ceiling, smoothing
+  (0..0.95 or `tauSeconds`), peak gravity and output scaling. Weighting curves follow the published IEC 61672-1,
+  IEC 537 and ITU-R BS.468-4 magnitude responses. `ViewReadings` carries spectral/indexed data only; use
+  the waveform helpers below for time-domain samples. `Analyzer.view` keys normalized views by `viewKey`; internal
+  `specCountFor` is only an initial-allocation estimate, while folded `ViewReadings.bandCount` and
+  `bandEdges(...).length - 1` give exact per-view counts and arrays reallocate after a pull. `bandSpecCount` is
+  nominal only: numeric specs return the clamped rounded count, `'discrete'` returns 0, and octave specs count
+  fixed-ratio bands over `1..22000` Hz independent of view bounds.
+- Signals are resolved once per pull and cached by canonical reference key: `energy` (with optional
+  `minHz`/`maxHz` frequency bounds in Hz), `onset`, `beat`, `beatPhase`, `bpm`, `waveformPeak`,
+  `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` with no finite bounds is the default-view
+  overall mix RMS (`clamp01(readings.energy)`); with finite bounds it is the band RMS over that range in the
+  analyzer's default signal view (20 Hz..20 kHz clipped to Nyquist, independent of any layer `view`). A missing or
+  non-finite bound defaults to `20`/`20000`, reversed bounds are treated as a range between them, and bounds
+  outside the view clamp to the nearest edge band rather than returning `0`; full-range bounds are bit-identical
+  to unbounded `energy`. `bandEnergy` was removed with no alias, so a custom signal may be registered under that
+  name. `SignalParamsMap` is declaration-mergeable to add literal custom names and typed params. `SignalRef` is
+  typed: paramless built-ins and signals whose params are all optional (including `energy`) accept shorthand
+  strings (`'energy'`) or `{ name }` objects with optional partial/full `params`; signals with any required param
+  require `{ name, params }`; registered custom signals without a merged name are referenced with
+  `customSignal(name)`. `signalRefKey` canonicalizes omitted, non-object, empty and undefined-only params to the
+  bare name (for example `'energy'`, `{ name: 'energy' }`, `{ name: 'energy', params: {} }` and
+  `{ name: 'energy', params: { minHz: undefined } }` share one cache entry, `SignalHandle`, trigger
+  previous-crossing state and a `ref` that stays the first creating reference); non-empty params keep
+  `<name>:<JSON.stringify(params)>` with original key order preserved (keys are not sorted). Custom signals
+  register with `analyzer.registerSignal({name, kind, compute, dependsOn})` and receive a context with readings,
+  pre-analysis, playhead and `signal(ref)`. `kind` and `dependsOn` are informational metadata only and do not
+  affect ordering; custom signals evaluate in registration order, and `context.signal(ref)` resolves an earlier
+  custom signal's current-frame value or a later custom signal's previous-frame value (`0` before its first
+  evaluation). Trigger signals emit 1 for one frame when the playhead crosses a pre-analysis event; paused
+  playheads emit nothing.
+- `Analyzer` owns the rolling `WaveformRing` (mix, left, right; mid/side derived) and exposes the frame helpers used
+  by layers:
+    - `waveformSnapshot({ channel?, points? })` resamples the latest analyser time-domain snapshot for oscilloscope
+      `off` mode or custom scopes; buffers are reused per channel/point count.
+    - `waveformRaw({ channel?, seconds? })` returns native-rate newest samples from the ring when filled, falling back
+      to the latest snapshot; reused per channel/length. Oscilloscope trigger search uses it.
+    - `waveformWindow({ beats?, seconds?, phase?, channel?, points?, preAnalysis?, startTime?, endTime? })` reads the
+      rolling ring; with `beats` and positive BPM the window is beat-aligned and reports `beatAligned`; explicit
+      absolute `startTime`/`endTime` reads a fixed segment (used by Psyscope's beat cycle) and clamps unavailable
+      pre-roll to zero; reports `historySeconds` capacity.
+- Layered data ownership: each layer definition declares optional `params`, `paint` and `view` schemas
+  (`defaults`, optional `validate`, plus `resolve` for paint) and optional `data: { spectrum?: (view) => SpectralView }`.
+  Only layers that read folded bands allocate an `AnalyzerView` through `syncSpectrumView`, receive it as
+  `frame.spectrum`, and release it on view change/removal. Shared spectral helpers in `src/lib/core/bands.ts`
+  (`spectralViewSchema`, `spectralViewData`, `SpectralView`, `SpectralViewSchema`) stay reusable for spectral layers;
+  other layers define their own view fields and read raw/window data through the helpers.
+
+## Colors, paint and reactions
+
+- Color values live in `src/lib/core/paint.ts` and presets in `src/lib/core/presets.ts`, both exported from `kymo`.
+  `ColorInput = string | Color | Gradient`. Raw strings are hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) or CSS
+  `rgb()`/`rgba()`; `Color` carries `color`, optional `hue` (degrees) and `opacity`; `Gradient` carries ordered stops
+  (string or `Color`, optional `at` position), `hue` and `opacity`, interpolated in OKLCh. A `Palette` is a plain
+  semantic role bundle (`background`, `foreground`, `accent` and layer-specific roles). Helpers include `color()`,
+  `gradient()`, `resolveColor`, `refreshResolvedColors`, `buildRampLut`, `rampKey`, `sampleColor`, `colorCss`,
+  `isColorValue`, `paletteColor` and `pickColorInput`. There is no runtime palette-name lookup or `accent` preset;
+  applications pass accent/theme colors as ordinary values. Exportable presets are `TransGradient`, `RainbowGradient`,
+  `EmberGradient`, `TransPalette`, `RainbowPalette`, `EmberPalette` and `DefaultPalette`. Invalid or non-color inputs
+  resolve through `resolveColor` to the fallback's parsed color as an opaque single-stop ramp; fallback alpha, `hue`
+  and `opacity` are not inherited.
+- `LayerDefinition` carries `defaults`/`validate` for params, optional `paint: { defaults, validate?, resolve? }` and
+  optional `view: { defaults, validate? }`. `resolveLayerParams`, `resolveLayerPaint` and `resolveLayerView` merge
+  validated input over layer defaults. Validation is tolerant: validator output is overlaid on the raw input (unknown
+  raw keys survive), and a throwing validator falls back to merging raw input over defaults. A paint resolver
+  normalizes color-valued fields to `ResolvedColor` ramps
+  (stops, 64-entry LUT, `hue`, `opacity`, cache `key`); built-in schemas accept explicit role fields that override a
+  `palette` convenience field. The engine defines no global paint token, paint mode/direction unions or `resolvePaint`;
+  each layer owns its style names, widths/thicknesses, gradient mapping and color roles.
+- `frame.params`, `frame.paint` and `frame.view` are resolved, validated layer-owned config. Reactions override numeric
+  leaves per frame: `transform:<property>`, `effects:<blur|hue>`, `paint:<dot.path>` and `param:<dot.path>` (string or
+  `{kind, property}` target; numeric-path helpers `readNumericPath`/`writeNumericPath`/`parseReactionTarget`). For
+  example `paint:foreground.hue` changes a resolved color's hue leaf and triggers `refreshResolvedColors` so ramp
+  textures rebuild, refreshed once after all reactions for the layer. A `Reaction` has `target`, optional `mode`,
+  optional `compose` and ordered `signals: ReactionSignal[]`: `mode` (`replace|add|multiply`, default `replace`)
+  combines the reaction's composed value with the layer's base value once, and `compose` (`add|multiply`, default
+  `add`) folds its ordered signal entries' final mapped outputs. Each `ReactionSignal` is a typed `signal: SignalRef`
+  plus its own shaping mapping (`range`, `curve`, optional `to` defaulting to `[0, 1]`, `attack`, `release`,
+  `smoothing`, `threshold`) and its own persistent `ReactionSignalState` (envelope, smoothing, threshold latch).
+  Per-signal shaping order is threshold
+  hysteresis → `range` remap/clamp → attack/release follower → smoothing → curve → `to` output mapping; `compose`
+  combines final mapped outputs after `to`; `mode` then applies to the target base. Curve formulas are `linear`
+  identity, `exp` x², `log` 1−(1−x)², `ease` x²(3−2x), `smoothstep` x³(6x²−15x+10), and four-number tuples are
+  cubic-bezier control points. Empty `signals` are inert in `Scene` (no target write, no state mutation) and pure
+  `resolveReaction` returns the compose identity (`0` for `add`, `1` for `multiply`); duplicate entries are allowed and
+  independent. Multiple reactions on one layer compose sequentially in insertion order over the layer's base values.
+  `Scene` snapshots the reaction and its signal entries, parses the target once at add time, reuses a per-reaction
+  raw-values buffer, and stores one `ReactionSignalState` per signal entry; `setReactable` does not exist.
+- `Transform`: anchors (`fill`, edges, corners, `center`), offsets in canvas fractions (positive y up), scale number
+  or per axis, rotation in degrees, boolean/per-axis mirror, opacity, z and blend mode (`normal`, `add`, `multiply`,
+  `screen`; unknown runtime values fall back to `normal`; unsupported `overlay` was removed). `resolveTransform` is
+  pure and shared by every layer.
+
+## Rendering and layers
+
+- Built-in layer definitions live with their three.js implementations in `src/lib/render/layers` and are registered
+  explicitly by `createDefaultRegistry()`; `Scene` requires an explicit registry (`SceneOptions.registry` is required
+  by types and the constructor throws if omitted; `<Scene>` supplies `createDefaultRegistry()` by default). A
+  definition supplies metadata, `defaults`/`validate`, optional `paint`/`view`/`data` schemas, `params` metadata and
+  `create(context)` returning `{object, update, dispose}`. `LayerParamMeta` is flat numeric/boolean/string UI metadata;
+  nested schema objects (such as oscilloscope `trigger`) are schema-owned but not represented there. The engine wraps
+  `object` in its transform rig and owns opacity/effects/z/blend; layers own their geometry, materials, textures and
+  data uploads.
+- Shared render helpers in `src/lib/render/gfx.ts` are opt-in: `createViewTexture`, `createWaveTexture`,
+  `createRampTexture` (uploads LUT only when the resolved ramp key changes), `createShaderMaterial`,
+  `createFrameUniforms`, `updateFrameUniforms`, `applyBlendMode`, `applyMaterialState`, `disposeObject` and GLSL
+  snippets `VERTEX_SHADER`, `RAMP_GLSL`, `DATA_GLSL`, `LINE_GLSL`. There is no monolithic paint material/GLSL blob.
+- Built-ins:
+    - `backdrop` (role `backdrop`, hidden muted looping `<video>` → `VideoTexture` or animated procedural fallback;
+      ripple/speed/strength/source params; paint gradient/tint; always sorted below data layers, one backdrop at a
+      time). Video load errors disable the video, fall back to the procedural gradient and report once through
+      `context.onError` (or `console.error` when no reporter is wired); texture uploads use
+      `requestVideoFrameCallback` when available with a per-frame `readyState >= 2` fallback. `src` is included in the
+      flat params metadata.
+    - `spectrum` (spectral data view; styles `fill`, `smooth`, `line`, `ghost`, `bars`; peaks; optional cached
+      high-DPI scale grid drawn in an inset plot rectangle with log-frequency major/minor ticks, compact frequency
+      labels, dB lines/labels at configurable step on both/left/right sides, responsive label thinning; spectrum data
+      is drawn into the same plot rectangle; grid colors/visibility/minor opacity/db step come from paint).
+    - `radial-spectrum` (spectral view; stereo split left/right halves plus mix around a circle; styles including
+      bars and `gapped` arrangement; radius/mirror/gain params; optional `cover` image URL rendered as a textured mesh
+      clipped to the same clamped inner radius, centre-cropped aspect-preserving cover fit, beneath traces/ring,
+      follows layer transform/effects; async image texture lifecycle disposes stale loads/textures and reports errors
+      through the layer error path; resting-ring paint is drawn only in curve modes, and bars/gapped rendering ignores
+      both `restingRing` and `thickness`).
+    - `oscilloscope` (no spectral view; raw time-domain snapshot or zero-crossing trigger lock via `triggerWindow`
+      from `src/lib/core/trigger.ts`; default rising/falling crossing search with hysteresis/noise gate/level and
+      configurable horizontal trigger position, `off` free-running mode, centred raw fallback when no crossing
+      qualifies; styles `fill`, `smooth`, `line`, `ghost`, where `smooth` and `line` are compatibility aliases with
+      identical line-only rendering; paint color/zero-line styling. Params metadata exposes flat `gain` and
+      `windowSeconds`; nested `trigger` fields stay schema-owned and absent from `LayerParamMeta`).
+    - `lookahead-waveform` (multi-resolution peak tiers; continuous peak-envelope resampling through
+      `fillPeakWindow` in `src/lib/render/layers/lookahead-resample.ts` using bucket-center linear interpolation and
+      edge fades, not nearest-bucket snapping; BPM grid, onset markers and playhead; shader anti-aliasing uses
+      pixel-aware derivatives and bars aggregate envelope samples; paint style/color/grid/onsets/playhead/baseline).
+      Peak tier choice `low`/`high`/`auto`/positive number treats `auto` as an alias for `high` (highest-resolution
+      tier); `playheadFraction` validates `0..1` but effective rendering clamps it to `0..0.95`.
+    - `psyscope` (beat-locked fixed-coordinate sweep from pre-analysis BPM/offset using pure `beat-lock.ts` planning
+      and `waveformWindow` absolute cycle segments; current cycle draws in place and persists the previous trace in
+      the not-yet-overwritten region until overwritten, without clearing at natural cycle boundaries; seek/discontinuity
+      and config changes reset; pause freezes; optional `off`/`16ths` (4 per beat)/`triplets` (3 per beat) fixed grid;
+      no BPM or a cycle longer than ring history falls back to the rolling seconds window without beat grid; channels
+      left/right/mix and separate color/gradient paint roles; styles `fill`, `smooth`, `line`, `ghost`, where `fill`
+      and `smooth` are compatibility aliases with identical rendering).
+    - `goniometer` (stereo vectorscope point cloud/curve from left/right `waveformWindow` samples mapped with
+      `stereoGoniometerPoint`; ring/axes/diagonals/points/curve from paint; no correlation/width/balance meters;
+      own `windowSeconds`/`points` view and `radius` param).
+    - `spatial-meters` (independent correlation/width/balance meter layer reading analyzer signals `stereoCorrelation`,
+      `width`, `balance`; no spectral view; cached high-DPI canvas labels with placement/format options; paint
+      background/track/fill/labels, inset and thickness; own show flags in params).
+- Effects: `blur` (CSS px) and `hue` (degrees) per layer; active effects use a per-layer render target rendered with
+  the same camera/rig and a composite shader (9-tap blur + hue rotation + opacity/blend). Inactive layers render
+  directly; effect targets/materials are lazily allocated and retained for reuse while the layer lives, then
+  disposed on layer removal or scene disposal. Text/grids/labels use cached high-DPI `CanvasTexture`s keyed on size,
+  config and resolved paint color keys; dynamic data uses `DataTexture`s and shaders; tick/layout helpers are pure
+  (`ticks.ts`, `grid.ts`).
+- Lifecycle: `ResizeObserver` + DPR sizing, one rAF loop, per-layer error isolation (`context.onError`/scene
+  callback), `webglcontextlost` pausing and restore handling, and `dispose()` which explicitly releases layer
+  resources and calls `renderer.forceContextLoss()`.
+
+## Svelte and demos
+
+- `Scene.svelte` creates/disposes the render `Scene` in an effect and provides a reactive context (`scene` getter,
+  `analyzer`, `useKymoScene`, `useKymoAnalyzer`). Its `preAnalysis` effect reads both `preAnalysis` and reactive
+  `analyzer`: a defined pre-analysis override re-applies on analyzer swaps, `null` clears it, and `undefined` leaves
+  the analyzer's existing value untouched. `Layer.svelte` registers a layer when the scene is ready, updates config
+  reactively, and provides a layer context to children. Reactive config props are uniform: `undefined`/omitted leaves
+  the current value unchanged on updates (and uses defaults or inherits analyzer pre-analysis on creation); `{}` for
+  `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override,
+  and returning it to `undefined` after an override does not restore analyzer inheritance (rebuild the layer).
+  `Reaction.svelte` targets its parent layer or an explicit `layer` id, accepts a string path or `{ kind, property }`
+  object `ReactionTarget`, and combines an optional `signals` array prop with child `<Signal>` components
+  (`Signal.svelte`, exported from `kymo/svelte`) into one ordered core reaction: prop entries first in array order,
+  then mounted child entries in registration order. `mode` and `compose` are reaction-level (no flat `signal` or
+  mapping props on `<Reaction>`); `<Signal>` mirrors one entry's `signal` plus shaping props (`to` optional, default
+  `[0, 1]`) and has no `mode`/`compose`/`id`/`children`. `<Signal>` registers a stable token with the nearest
+  `<Reaction>` through the reaction context, updates its entry in place on prop changes, and throws
+  `<Signal> must be used inside <Reaction>` outside one. Neither component emits a DOM wrapper (`<Reaction>` renders
+  its children snippet); child registration is client-side effect-driven and SSR-safe. Any change to reaction props,
+  the `signals` array/entries or a child `<Signal>` entry tears down and re-adds the reaction, resetting all
+  per-signal follower/smoothing/hysteresis state; arrays and entries are immutable registration snapshots (replace
+  them instead of mutating), prop entries precede child entries, reordering mounted keyed children preserves
+  registration order, and initial child registration settles before any reaction is added so a partial/empty
+  reaction never writes targets. Empty or omitted signals with no children are allowed and inert; teardown
+  unregisters children safely without leaks. Core primitives and helpers stay at the root of `src/lib/svelte/`; the
+  eight built-in layer wrappers live in `src/lib/svelte/layers/` with a local
+  `index.ts` barrel. Thin wrappers type their `params`/`paint`/`view` props from each layer definition and pass them
+  through to `<Layer type="...">`; layers without view options omit the `view` prop. `Backdrop`'s `src` prop overrides
+  `params.src` only when explicitly provided (including explicit `''` to clear; omitted leaves `params.src` intact).
+- `useMediaAnalyzer(media, options)` is a `.svelte.ts` rune module implementing the local `MaybeGetter<T>` getter
+  convention without `runed`: it accepts static values or getters, read inside effects so reactive inputs stay
+  tracked. Creation-time inputs (`media`, `context`, `clock`) rebuild/dispose the analyzer; `fftSize`,
+  `waveformHistorySeconds` and `preAnalysis` update it in place. It returns reactive `analyzer`/`error` getters. The
+  library ships no element-owning analyzer wrapper; applications own their media element and pass it (or a getter) to
+  `useMediaAnalyzer`.
+- Demo routes: `/` overview, `/spectrum`, `/fullscreen`, `/waveform`, `/psyscope`, `/spatial`. The root layout
+  (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar `<nav aria-label="Demos">` containing the
+  Overview link and every demo link (active state from `$app/state` `page.url.pathname` with `aria-current="page"`), a
+  bounded scrollable `<main>` content area, and a persistent bottom player bar owning the single native
+  `<audio controls preload="auto">` for `DEMO_AUDIO_URL` (the bundled `/tracks/lsd.mp3` track under
+  `static/tracks/`; see [CREDITS.md](../CREDITS.md) for demo track attribution). The layout exposes the element to pages
+  as a live getter through `createContext<() => HTMLAudioElement | null>()` in
+  `src/routes/demo-audio-context.ts`; pages read the getter synchronously before any top-level await, call
+  `useMediaAnalyzer` with their own `fftSize`/`preAnalysis` options and the shared demo `AudioContext` from
+  `src/routes/demo-audio-source.ts`, read `analyzer`/`error` reactively, show a visible alert on analyzer errors, and
+  mount `<Scene>` only when the analyzer is ready. The shared demo context caches the single
+  `MediaElementAudioSourceNode` per media element (browsers reject a second source node for the same element) and keeps
+  the element connected to the speakers while no page owns an analyzer. This keeps one audio element and playback state
+  alive across SvelteKit client-side navigation.
+- The fullscreen demo root fills the layout content area between the sidebar and player bar (the layout grid gives
+  the stage a definite height; there is no fixed viewport overlay). Its `Backdrop` uses `static/backdrop.mp4` and the
+  radial spectrum cover uses `static/pentransgram.png`. Its reactions use `signals` arrays for the energy-driven
+  backdrop/spectrum mappings and a child `<Signal>` for the speed onset pulse; the psyscope demo drives its mix hue
+  through a single-entry `signals` array.
+- `src/routes/demo-audio.ts` caches one browser decode/analyze promise per session; pages needing pre-analysis await
+  it at component top level (`vite.config.ts` enables Svelte's experimental async compiler flag). The demo root layout
+  (`src/routes/+layout.ts`) sets `export const ssr = false` for browser-only WebGL/Web Audio/pre-analysis.
+
+## Accepted limitations
+
+- Pre-analysis supplies mono-mix multi-resolution peaks only; per-channel peak tiers are a future extension.
+- Key detection is profile-based (default Sha'ath; selectable built-in/custom profiles) and can fail on
+  modulation/percussion-heavy material; confidence is reported and overrides or custom profiles can be supplied by the
+  application. Opt-in peak-matched harmonic attenuation is available; temporal median/HPSS, frequency-range
+  restriction and per-frame L2 normalization are intentionally not implemented.
+- Live loudness analysis/metering is deferred (backlog); the signal registry is the extension seam.
+- The waveform ring buffer is fed from native time-domain snapshots; a metering worklet is deferred.
+- Radial cover accepts a URL string and implements centre-cropped cover fit only (no `contain`/ImageBitmap input yet).
+- Psyscope cycles longer than the configured waveform ring history fall back to the free-running seconds window;
+  increasing `waveformHistorySeconds` is the extension for long multi-beat windows.
+- Oscilloscope triggering searches raw time-domain samples within the available history/window; when no crossing
+  qualifies it uses a finite centred raw fallback.
+- `three` and `svelte` are optional-metadata peers because npm metadata is package-wide; README states which entry
+  requires them.
+- The docs checker keeps a generous 800-line guardrail for active specifications and long documents; split or
+  shorten long documents before tightening it.
