@@ -15,6 +15,7 @@ scripts/check-docs.ts
 # Generated, local state and scratch space
 .svelte-kit
 build
+build-pages
 dist
 coverage
 /static/

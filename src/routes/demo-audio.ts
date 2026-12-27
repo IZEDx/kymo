@@ -1,6 +1,7 @@
+import { asset } from '$app/paths';
 import { analyzeAudio, type PreAnalysis } from '#lib/analysis/index.js';
 
-export const DEMO_AUDIO_URL = '/tracks/lsd.mp3';
+export const DEMO_AUDIO_URL = asset('tracks/lsd.mp3');
 
 let cached: Promise<PreAnalysis> | null = null;
 

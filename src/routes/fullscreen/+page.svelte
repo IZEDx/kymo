@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
 	import { RainbowGradient, RainbowPalette } from '#lib/index.js';
 	import {
 		Backdrop,
@@ -28,7 +29,7 @@
 	{#if analyzer}
 		<Scene {analyzer}>
 			<Backdrop
-				src="/backdrop.mp4"
+				src={asset('backdrop.mp4')}
 				params={{ ripple: 0, speed: 1, strength: 2 }}
 				paint={{ tint: RainbowGradient }}
 				effects={{ blur: 0 }}
@@ -181,7 +182,7 @@
 					ceilingDb: 0,
 					floorDb: -60
 				}}
-				params={{ radius: 0.2, gain: 1, mirror: true, cover: '/pentransgram.png' }}
+				params={{ radius: 0.2, gain: 1, mirror: true, cover: asset('pentransgram.png') }}
 				paint={{
 					restingRing: {
 						show: false
