@@ -1,0 +1,13 @@
+Turbo colormap attribution notice
+=================================
+
+Upstream source: https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f
+Author: Anton Mikhailov
+
+The upstream lookup-table source carries this notice:
+
+    Copyright 2019 Google LLC.
+    SPDX-License-Identifier: Apache-2.0
+
+The upstream source is licensed under the Apache License, Version 2.0. The
+full license text is in Apache-2.0.txt in this directory.

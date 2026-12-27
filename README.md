@@ -459,7 +459,8 @@ Kymo has no runtime dependency on `runed` (the getter-input pattern is implement
 ## License and credits
 
 Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attribution and usage terms plus
-third-party color-preset provenance, copyright notices and licenses are in [CREDITS.md](CREDITS.md).
+third-party color-preset provenance, copyright notices and licenses are in [CREDITS.md](CREDITS.md), with full
+third-party license texts and attribution notices in [LICENSES/](LICENSES/).
 
 ## Pitfalls
 

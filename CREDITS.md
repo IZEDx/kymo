@@ -16,7 +16,10 @@ other rights remain with the respective creators. Track titles are represented b
 ## Built-in color presets
 
 Kymo's preset metadata records the same provenance and license information in `src/lib/core/presets.ts` and exposes
-it through the `provenance` field of `GRADIENT_PRESETS` and `PALETTE_PRESETS`.
+it through the `provenance` field of `GRADIENT_PRESETS` and `PALETTE_PRESETS`. Full third-party license texts and
+attribution notices are checked in under `LICENSES/`: [Apache-2.0.txt](LICENSES/Apache-2.0.txt),
+[Turbo.txt](LICENSES/Turbo.txt), [BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt), [Matplotlib.txt](LICENSES/Matplotlib.txt)
+and [ColorBrewer.txt](LICENSES/ColorBrewer.txt).
 
 ### Kymo-original presets
 
@@ -56,12 +59,14 @@ copied from a third-party color dataset.
   `https://github.com/pnnl/cmaputil`; sampled from Matplotlib's `_cm_listed.py`
   (`https://github.com/matplotlib/matplotlib`).
 - License: cividis is distributed under the BSD 3-Clause license, Copyright (c) 2017, Battelle Memorial Institute;
-  the Matplotlib table is distributed under the Matplotlib License (BSD-compatible, PSF-based),
-  Copyright (c) 2012- Matplotlib Development Team. See
-  `https://github.com/pnnl/cmaputil/blob/master/LICENSE` and
-  `https://matplotlib.org/stable/users/license.html`.
+  the full text is in [BSD-3-Clause.txt](LICENSES/BSD-3-Clause.txt) (upstream:
+  `https://github.com/pnnl/cmaputil/blob/master/LICENSE`). The Matplotlib table is distributed under the Matplotlib
+  License (BSD-compatible, PSF-based), Copyright (c) 2012- Matplotlib Development Team; All Rights Reserved (prior
+  versions: Copyright (c) 2002-2011 John D. Hunter; All Rights Reserved); the full text is in
+  [Matplotlib.txt](LICENSES/Matplotlib.txt) (upstream: `https://matplotlib.org/stable/users/license.html`).
 - Changes: the 256-entry Matplotlib sRGB table was sampled to 17 evenly spaced stops (`t = 0, 1/16, ..., 1`) and
-  rounded to six-digit sRGB hex values.
+  rounded to six-digit sRGB hex values. The Matplotlib License section 3 requires this summary of changes to
+  Matplotlib.
 
 ### Turbo
 
@@ -71,7 +76,9 @@ copied from a third-party color dataset.
   `https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f`, also distributed in Matplotlib's
   `_cm_listed.py`.
 - Copyright: Copyright 2019 Google LLC. Author: Anton Mikhailov.
-- License: Apache License, Version 2.0 (`https://www.apache.org/licenses/LICENSE-2.0`).
+- License: Apache License, Version 2.0. The full license text is in
+  [Apache-2.0.txt](LICENSES/Apache-2.0.txt) and the upstream attribution notice is in
+  [Turbo.txt](LICENSES/Turbo.txt) (upstream license: `https://www.apache.org/licenses/LICENSE-2.0`).
 - Changes: the 256-entry sRGB lookup table was sampled to 17 evenly spaced stops (`t = 0, 1/16, ..., 1`) and rounded
   to six-digit sRGB hex values.
 
@@ -84,11 +91,12 @@ copied from a third-party color dataset.
 - Source: ColorBrewer 2.0, `https://colorbrewer2.org/`, and the official repository
   `https://github.com/axismaps/colorbrewer` (`colorbrewer_schemes.js`).
 - Copyright: Copyright (c) 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University.
-- License: Apache License, Version 2.0 (`https://www.apache.org/licenses/LICENSE-2.0`), under the project's
-  Apache-Style Software License for ColorBrewer software and ColorBrewer Color Schemes
-  (`https://colorbrewer2.org/export/LICENSE.txt`). This product includes color specifications and designs developed
-  by Cynthia Brewer (`http://colorbrewer.org/`). "ColorBrewer" is not used in Kymo's preset names to endorse or
-  promote Kymo or any derived product.
+- License: Apache License, Version 2.0, under the project's Apache-Style Software License for ColorBrewer software
+  and ColorBrewer Color Schemes. The full ColorBrewer license notice and acknowledgment terms are in
+  [ColorBrewer.txt](LICENSES/ColorBrewer.txt) and the Apache License text is in
+  [Apache-2.0.txt](LICENSES/Apache-2.0.txt). This product includes color specifications and designs developed by
+  Cynthia Brewer (`http://colorbrewer.org/`). "ColorBrewer" is not used in Kymo's preset names to endorse or promote
+  Kymo or any derived product.
 - Changes: the 9-class Blues and Spectral schemes are used directly as nine evenly spaced gradient stops; the 8-class
   Set2 and Dark2 schemes are exposed as `series1`-`series8` palette roles with `foreground`/`accent` aliases for the
   first two colors; `brewer-blues` and `brewer-spectral` palette roles are composed by Kymo from the corresponding
