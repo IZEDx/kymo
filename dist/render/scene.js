@@ -1,0 +1,881 @@
+// The three.js Scene engine: one renderer, one frame loop per scene, shared analyzer data, generic layer transform
+// rigs, reactions resolved per layer, lazy per-layer effect targets and z-ordered compositing.
+import * as THREE from 'three';
+import { Analyzer } from '../core/analyzer.js';
+import { cloneLayerConfig, createSpectrumViewBinding, resolveLayerPaint, resolveLayerParams, resolveLayerView, syncSpectrumView } from '../core/layer.js';
+import { refreshResolvedColors } from '../core/paint.js';
+import { applyReactionMode, createReactionSignalState, parseReactionTarget, readNumericPath, resolveReaction, writeNumericPath } from '../core/reactions.js';
+import { resolveTransform } from '../core/transform.js';
+import { applyBlendMode, applyMaterialState } from './gfx.js';
+import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
+function cloneReactionSignal(entry) {
+    const cloned = { ...entry };
+    if (Array.isArray(entry.range))
+        cloned.range = [entry.range[0], entry.range[1]];
+    if (Array.isArray(entry.to))
+        cloned.to = [entry.to[0], entry.to[1]];
+    if (Array.isArray(entry.curve))
+        cloned.curve = [...entry.curve];
+    if (typeof entry.threshold === 'object' && entry.threshold !== null) {
+        cloned.threshold = { ...entry.threshold };
+    }
+    return cloned;
+}
+const EFFECT_FRAGMENT = /* glsl */ `
+	uniform sampler2D uDiffuse;
+	uniform vec2 uTexel;
+	uniform float uBlur;
+	uniform float uHue;
+	uniform float uOpacity;
+	varying vec2 vUv;
+
+	vec3 hueRotate(vec3 color, float angle) {
+		const vec3 k = vec3(0.57735);
+		float c = cos(angle);
+		float s = sin(angle);
+		return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+	}
+
+	vec4 blurSample(vec2 uv) {
+		if (uBlur <= 0.01) return texture2D(uDiffuse, uv);
+		vec2 stepUv = uTexel * uBlur;
+		vec4 sum = texture2D(uDiffuse, uv) * 0.25;
+		sum += texture2D(uDiffuse, uv + vec2(stepUv.x, 0.0)) * 0.125;
+		sum += texture2D(uDiffuse, uv - vec2(stepUv.x, 0.0)) * 0.125;
+		sum += texture2D(uDiffuse, uv + vec2(0.0, stepUv.y)) * 0.125;
+		sum += texture2D(uDiffuse, uv - vec2(0.0, stepUv.y)) * 0.125;
+		sum += texture2D(uDiffuse, uv + stepUv * 0.7071) * 0.0625;
+		sum += texture2D(uDiffuse, uv - stepUv * 0.7071) * 0.0625;
+		sum += texture2D(uDiffuse, uv + vec2(stepUv.x, -stepUv.y) * 0.7071) * 0.0625;
+		sum += texture2D(uDiffuse, uv + vec2(-stepUv.x, stepUv.y) * 0.7071) * 0.0625;
+		return sum;
+	}
+
+	void main() {
+		vec4 source = blurSample(vUv);
+		float alpha = source.a;
+		vec3 rgb = alpha > 0.0001 ? source.rgb / alpha : source.rgb;
+		rgb = hueRotate(rgb, uHue);
+		alpha *= uOpacity;
+		if (alpha <= 0.001) discard;
+		gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
+	}
+`;
+function finiteOr(value, fallback) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+function normalizeEffects(input) {
+    return {
+        blur: Math.min(100, Math.max(0, finiteOr(input?.blur, 0))),
+        hue: finiteOr(input?.hue, 0)
+    };
+}
+function cloneTransform(t) {
+    return {
+        anchor: t?.anchor ?? 'fill',
+        offset: { x: finiteOr(t?.offset?.x, 0), y: finiteOr(t?.offset?.y, 0) },
+        scale: typeof t?.scale === 'number'
+            ? { x: finiteOr(t.scale, 1), y: finiteOr(t.scale, 1) }
+            : {
+                x: finiteOr(t?.scale?.x, 1),
+                y: finiteOr(t?.scale?.y, finiteOr(t?.scale?.x, 1))
+            },
+        rotation: finiteOr(t?.rotation, 0),
+        mirror: typeof t?.mirror === 'boolean'
+            ? { x: t.mirror, y: t.mirror }
+            : { x: Boolean(t?.mirror?.x), y: Boolean(t?.mirror?.y) },
+        opacity: Math.min(1, Math.max(0, finiteOr(t?.opacity, 1))),
+        z: finiteOr(t?.z, 0),
+        blend: t?.blend ?? 'normal'
+    };
+}
+function clipAlpha(value) {
+    return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+}
+/**
+ * Framework-agnostic Kymo rendering engine. Owns one three.js `WebGLRenderer` (antialias, alpha, high-performance,
+ * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
+ * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
+ * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
+ * layers (backdrops first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
+ * per-layer blur/hue render-target composites, and renders the main scene once.
+ *
+ * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
+ * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
+ * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time blur or
+ * hue is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
+ * mesh is removed from the main scene), and disposed on layer removal or scene disposal. Call {@link dispose} when
+ * done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL context loss pauses
+ * frames until restoration; the rAF loop resumes automatically.
+ */
+export class Scene {
+    #canvas;
+    #analyzer;
+    #registry;
+    #renderer;
+    #scene = new THREE.Scene();
+    #camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 5000);
+    #effectScene = new THREE.Scene();
+    #compositeGeometry = new THREE.PlaneGeometry(1, 1);
+    #layers = new Map();
+    #reactions = new Map();
+    #reactionCounter = 0;
+    #layerCounter = 0;
+    #width = 1;
+    #height = 1;
+    #pixelRatio = 1;
+    #running = false;
+    #disposed = false;
+    #contextLost = false;
+    #pendingFrame = null;
+    #resizeObserver = null;
+    #lastFrameTime = Number.NaN;
+    #frames = 0;
+    #averageDrawMs = 0;
+    #budgetMs;
+    #onError;
+    #pixelRatioOption;
+    #startedAt = 0;
+    /**
+     * Create the renderer, camera, resize observer and context-loss listeners, perform an initial resize, and start
+     * the animation loop unless `autoStart` is `false`. Throws when `registry` is missing and lets three.js surface
+     * WebGL context creation errors.
+     */
+    constructor(options) {
+        this.#canvas = options.canvas;
+        this.#analyzer = options.analyzer;
+        if (!options.registry) {
+            throw new Error('Scene requires an explicit layer registry (use createDefaultRegistry())');
+        }
+        this.#registry = options.registry;
+        this.#budgetMs = options.budgetMs ?? 1000 / 60;
+        this.#onError = options.onError;
+        this.#pixelRatioOption = options.pixelRatio ?? null;
+        this.#renderer = new THREE.WebGLRenderer({
+            canvas: options.canvas,
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance'
+        });
+        this.#renderer.setClearColor(0x000000, 0);
+        this.#renderer.autoClear = false;
+        this.#renderer.toneMapping = THREE.NoToneMapping;
+        this.#renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.#pixelRatio =
+            options.pixelRatio ??
+                Math.min(2, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+        this.#renderer.setPixelRatio(this.#pixelRatio);
+        this.#camera.position.set(0, 0, 1000);
+        this.#resizeObserver = new ResizeObserver(() => this.resize());
+        this.#resizeObserver.observe(this.#canvas);
+        this.#canvas.addEventListener('webglcontextlost', this.#handleContextLost);
+        this.#canvas.addEventListener('webglcontextrestored', this.#handleContextRestored);
+        this.resize();
+        this.#startedAt = nowSeconds();
+        this.#lastFrameTime = this.#startedAt;
+        if (options.autoStart !== false)
+            this.start();
+    }
+    /** The canvas element this scene renders into. */
+    get canvas() {
+        return this.#canvas;
+    }
+    /** The shared analyzer pulled on every rendered frame. */
+    get analyzer() {
+        return this.#analyzer;
+    }
+    /** The explicit layer registry this scene resolves layer definitions from. */
+    get registry() {
+        return this.#registry;
+    }
+    /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
+    get frameStats() {
+        return {
+            frames: this.#frames,
+            drawMs: this.#averageDrawMs,
+            overBudget: this.#averageDrawMs > this.#budgetMs,
+            fps: this.#averageDrawMs > 0 ? 1000 / this.#averageDrawMs : 0
+        };
+    }
+    /** Live layer ids in insertion order (map order), excluding removed layers. */
+    get layerIds() {
+        return [...this.#layers.keys()];
+    }
+    /** Whether the internal animation loop is currently scheduled/running. */
+    get isRunning() {
+        return this.#running;
+    }
+    /**
+     * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size. Width/height fall
+     * back to the canvas attributes (or `300x150` when zero/detached). No-op after disposal. Normally called
+     * automatically by the `ResizeObserver`.
+     */
+    resize() {
+        if (this.#disposed)
+            return;
+        // Fresh detached canvases in tests keep their supplied width/height attributes as the fallback size.
+        const width = Math.max(1, this.#canvas.clientWidth || this.#canvas.width || 300);
+        const height = Math.max(1, this.#canvas.clientHeight || this.#canvas.height || 150);
+        const ratio = this.#pixelRatioOption ??
+            Math.min(2, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
+        this.#pixelRatio = ratio;
+        this.#width = width;
+        this.#height = height;
+        this.#renderer.setPixelRatio(ratio);
+        this.#renderer.setSize(width, height, false);
+        this.#camera.left = 0;
+        this.#camera.right = width;
+        this.#camera.top = height;
+        this.#camera.bottom = 0;
+        this.#camera.updateProjectionMatrix();
+    }
+    /**
+     * Start the single `requestAnimationFrame` loop. No-op when already running or disposed. Resets the scene time
+     * origin and frame delta timer so `frame.time` restarts from zero.
+     */
+    start() {
+        if (this.#running || this.#disposed)
+            return;
+        this.#running = true;
+        this.#startedAt = nowSeconds();
+        this.#lastFrameTime = this.#startedAt;
+        this.#pendingFrame = requestAnimationFrame(this.#tick);
+    }
+    /**
+     * Stop scheduling frames and cancel any pending animation frame. The last frame's time is kept, so restarting
+     * via {@link start} resets scene time; layers, GPU resources and the analyzer are left intact.
+     */
+    stop() {
+        this.#running = false;
+        if (this.#pendingFrame !== null) {
+            cancelAnimationFrame(this.#pendingFrame);
+            this.#pendingFrame = null;
+        }
+    }
+    /**
+     * Create and mount a layer from `config.type`. Generates a unique id (`<type>-<n>` unless `config.id` is free),
+     * removes any existing `role: 'backdrop'` layer first, resolves layer-owned params/paint/view schemas and any
+     * shared spectrum view, calls the definition's `create(context)` and requires its `object` to be a traversable
+     * three.js `Object3D` (otherwise disposes it and throws). Registers `config.reactions` and returns a
+     * {@link LayerHandle}. Throws after disposal or for an unknown layer type. The initial transform/effects/visible
+     * config is applied to the live layer; later config changes go through `handle.setConfig`.
+     */
+    addLayer(config) {
+        if (this.#disposed)
+            throw new Error('Scene is disposed');
+        const definition = this.#registry.get(config.type);
+        if (!definition)
+            throw new Error(`Unknown layer type "${config.type}"`);
+        let id = config.id ?? `${config.type}-${this.#layerCounter + 1}`;
+        while (this.#layers.has(id)) {
+            this.#layerCounter += 1;
+            id = `${config.type}-${this.#layerCounter + 1}`;
+        }
+        this.#layerCounter += 1;
+        if (definition.role === 'backdrop') {
+            for (const existing of [...this.#layers.values()]) {
+                if (existing.definition.role === 'backdrop') {
+                    this.removeLayer(existing.id);
+                }
+            }
+        }
+        const liveConfig = { ...config, id, type: config.type };
+        const context = {
+            canvas: this.#canvas,
+            renderer: this.#renderer,
+            scene: this.#scene,
+            width: this.#width,
+            height: this.#height,
+            onError: (error) => this.#report(error, id)
+        };
+        const instance = definition.create(context);
+        const object = instance.object;
+        if (!object || typeof object.traverse !== 'function') {
+            try {
+                instance.dispose();
+            }
+            catch {
+                // ignore
+            }
+            throw new Error(`Layer "${config.type}" create() must return a three.js Object3D as object`);
+        }
+        const rig = new THREE.Group();
+        rig.add(object);
+        this.#scene.add(rig);
+        const rawParams = resolveLayerParams(definition, liveConfig.params);
+        const rawPaint = resolveLayerPaint(definition.paint, liveConfig.paint);
+        const rawView = resolveLayerView(definition.view, liveConfig.view);
+        const spectrum = createSpectrumViewBinding();
+        syncSpectrumView(spectrum, this.#analyzer, definition.data, rawView);
+        const live = {
+            id,
+            type: config.type,
+            definition,
+            instance,
+            object,
+            rig,
+            config: liveConfig,
+            rawParams,
+            rawPaint,
+            rawView,
+            spectrum,
+            transform: cloneTransform(liveConfig.transform),
+            effects: normalizeEffects(liveConfig.effects),
+            visible: liveConfig.visible ?? true,
+            order: this.#layers.size,
+            errorLogged: false,
+            resolvedTransform: resolveTransform(liveConfig.transform, {
+                width: this.#width,
+                height: this.#height
+            }),
+            resolvedEffects: normalizeEffects(liveConfig.effects),
+            effectRuntime: null,
+            effectActive: false
+        };
+        this.#layers.set(id, live);
+        if (liveConfig.reactions) {
+            const handle = this.#makeHandle(live);
+            for (const reaction of liveConfig.reactions)
+                handle.addReaction({ ...reaction, layer: id });
+        }
+        return this.#makeHandle(live);
+    }
+    /**
+     * Remove a layer by id (no-op if absent): deletes its reactions, calls the layer instance's `dispose()` (errors
+     * are routed through `onError`), disposes any effect render target/material, releases its analyzer spectrum view
+     * and detaches the rig from the scene. Remaining layer insertion order is preserved.
+     */
+    removeLayer(id) {
+        const live = this.#layers.get(id);
+        if (!live)
+            return;
+        for (const [reactionId, reaction] of [...this.#reactions.entries()]) {
+            if (reaction.layerId === id)
+                this.#reactions.delete(reactionId);
+        }
+        try {
+            live.instance.dispose();
+        }
+        catch (error) {
+            this.#report(error, id);
+        }
+        this.#disposeEffect(live);
+        this.#analyzer.releaseView(live.spectrum.view);
+        live.spectrum.view = null;
+        live.spectrum.key = '';
+        this.#scene.remove(live.rig);
+        this.#effectScene.remove(live.rig);
+        live.rig.remove(live.object);
+        this.#layers.delete(id);
+    }
+    /**
+     * Attach a multi-signal {@link Reaction} targeting a layer's transform, effects, resolved paint or resolved params
+     * numeric leaf. Each signal entry maps independently (threshold → range → attack/release → smoothing → curve →
+     * optional `to` defaulting to `[0, 1]`), the reaction's `compose` folds the mapped outputs, and its `mode`
+     * combines the composed value with the layer's base value. The reaction, its parsed target, per-entry states and
+     * raw-value buffer are snapshotted once at add so later in-place mutation of the caller's arrays or entries is not
+     * observed; an empty `signals` array still registers normally but is inert during frame resolution. Assigns a
+     * unique id (`reaction-<n>` unless provided) and returns an unsubscribe function that removes the reaction only if
+     * it is still the same entry. Throws for an unknown layer id.
+     */
+    addReaction(layerId, reaction) {
+        const live = this.#layers.get(layerId);
+        if (!live)
+            throw new Error(`Unknown layer "${layerId}"`);
+        const id = reaction.id ?? `reaction-${this.#reactionCounter + 1}`;
+        this.#reactionCounter += 1;
+        const signals = reaction.signals.map((entry) => cloneReactionSignal(entry));
+        const snapshot = {
+            ...reaction,
+            id,
+            layer: layerId,
+            signals
+        };
+        const liveReaction = {
+            id,
+            layerId,
+            reaction: snapshot,
+            target: parseReactionTarget(snapshot.target),
+            states: signals.map(() => createReactionSignalState()),
+            rawValues: new Float64Array(signals.length)
+        };
+        this.#reactions.set(id, liveReaction);
+        return () => {
+            if (this.#reactions.get(id) === liveReaction)
+                this.#reactions.delete(id);
+        };
+    }
+    /** Remove a reaction by id; no-op when the id is unknown. */
+    removeReaction(id) {
+        this.#reactions.delete(id);
+    }
+    #makeHandle(live) {
+        return {
+            id: live.id,
+            type: live.type,
+            setConfig: (patch) => {
+                this.#configure(live, patch);
+            },
+            addReaction: (reaction) => {
+                return this.addReaction(live.id, { ...reaction, layer: live.id });
+            },
+            removeReaction: (id) => {
+                this.removeReaction(id);
+            },
+            remove: () => {
+                this.removeLayer(live.id);
+            }
+        };
+    }
+    #configure(live, patch) {
+        if (patch.params !== undefined) {
+            live.config.params = patch.params;
+            live.rawParams = resolveLayerParams(live.definition, patch.params);
+        }
+        if (patch.paint !== undefined) {
+            live.config.paint = patch.paint;
+            live.rawPaint = resolveLayerPaint(live.definition.paint, patch.paint);
+        }
+        if (patch.transform !== undefined) {
+            live.transform = cloneTransform(patch.transform);
+            live.config.transform = patch.transform;
+        }
+        if (patch.effects !== undefined) {
+            live.effects = normalizeEffects(patch.effects);
+            live.config.effects = patch.effects;
+        }
+        if (patch.preAnalysis !== undefined)
+            live.config.preAnalysis = patch.preAnalysis;
+        if (patch.visible !== undefined)
+            live.visible = patch.visible;
+        if (patch.view !== undefined) {
+            live.config.view = patch.view;
+            live.rawView = resolveLayerView(live.definition.view, patch.view);
+            syncSpectrumView(live.spectrum, this.#analyzer, live.definition.data, live.rawView);
+        }
+        if (patch.reactions !== undefined) {
+            for (const [id, reaction] of [...this.#reactions.entries()]) {
+                if (reaction.layerId === live.id)
+                    this.#reactions.delete(id);
+            }
+            for (const reaction of patch.reactions)
+                this.addReaction(live.id, reaction);
+        }
+    }
+    #tick = () => {
+        if (!this.#running || this.#disposed)
+            return;
+        if (!this.#contextLost) {
+            const now = nowSeconds();
+            try {
+                this.frame(now);
+            }
+            catch (error) {
+                this.#report(error);
+            }
+        }
+        if (this.#running)
+            this.#pendingFrame = requestAnimationFrame(this.#tick);
+    };
+    /**
+     * Render one frame at wall-clock time `now` in seconds (defaults to `performance.now() / 1000`). Public so tests
+     * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
+     * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
+     * update hook (isolating per-layer errors through `onError`), sorts backdrops below data layers then by resolved
+     * `z` and insertion order, renders active blur/hue layers into lazy per-layer targets and composites them in the
+     * main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
+     * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
+     * analyzer pull. When called externally, rendering errors propagate unless routed through the internal animation
+     * loop's catch-all.
+     */
+    frame(now = nowSeconds()) {
+        if (this.#disposed)
+            return;
+        const stopFrameTimer = startFrameTimer(nowSeconds);
+        const dt = Number.isFinite(this.#lastFrameTime)
+            ? Math.min(0.25, Math.max(0, now - this.#lastFrameTime))
+            : 0;
+        this.#lastFrameTime = now;
+        const time = now - this.#startedAt;
+        this.#analyzer.pull(now);
+        const solved = [];
+        for (const live of this.#layers.values()) {
+            if (!live.visible)
+                continue;
+            let solvedLayer = null;
+            try {
+                solvedLayer = this.#solveLayer(live, time, dt);
+            }
+            catch (error) {
+                this.#report(error, live.id);
+            }
+            if (solvedLayer)
+                solved.push(solvedLayer);
+        }
+        // Sort backdrops first, then by resolved z and insertion order.
+        solved.sort((a, b) => {
+            const aBackdrop = a.live.definition.role === 'backdrop' ? 1 : 0;
+            const bBackdrop = b.live.definition.role === 'backdrop' ? 1 : 0;
+            if (aBackdrop !== bBackdrop)
+                return bBackdrop - aBackdrop;
+            const dz = a.live.resolvedTransform.z - b.live.resolvedTransform.z;
+            if (Math.abs(dz) > 1e-6)
+                return dz;
+            return a.live.order - b.live.order;
+        });
+        for (let index = 0; index < solved.length; index += 1) {
+            const entry = solved[index];
+            const live = entry.live;
+            const transform = live.resolvedTransform;
+            const rig = live.rig;
+            rig.position.set(transform.centerX, this.#height - transform.centerY, 0);
+            rig.scale.set(transform.width * (transform.mirrorX ? -1 : 1), transform.height * (transform.mirrorY ? -1 : 1), 1);
+            rig.rotation.z = (-transform.rotation * Math.PI) / 180;
+            const baseOrder = (index + 1) * 100;
+            rig.traverse((child) => {
+                const mesh = child;
+                const local = typeof child.userData.localOrder === 'number' ? child.userData.localOrder : 0;
+                child.renderOrder = baseOrder + local;
+                void mesh;
+            });
+            const effectActive = live.resolvedEffects.blur > 0.001 || Math.abs(live.resolvedEffects.hue) > 0.001;
+            live.effectActive = effectActive;
+            applyMaterialState(rig, effectActive ? 1 : transform.opacity, effectActive ? 'normal' : transform.blend);
+            if (effectActive) {
+                const runtime = this.#ensureEffect(live);
+                if (runtime) {
+                    const drawing = this.#renderer.getDrawingBufferSize(new THREE.Vector2());
+                    const tw = Math.max(2, Math.round(drawing.x));
+                    const th = Math.max(2, Math.round(drawing.y));
+                    if (runtime.width !== tw || runtime.height !== th) {
+                        runtime.width = tw;
+                        runtime.height = th;
+                        runtime.target.setSize(tw, th);
+                    }
+                    rig.visible = true;
+                    rig.position.set(transform.centerX, this.#height - transform.centerY, 0);
+                    rig.updateMatrixWorld(true);
+                    if (rig.parent !== this.#effectScene)
+                        this.#effectScene.add(rig);
+                    this.#renderer.setRenderTarget(runtime.target);
+                    this.#renderer.setClearColor(0x000000, 0);
+                    this.#renderer.clear(true, true, true);
+                    this.#renderer.render(this.#effectScene, this.#camera);
+                    this.#renderer.setRenderTarget(null);
+                    this.#scene.add(rig);
+                    rig.visible = false;
+                    const material = runtime.material;
+                    material.uniforms.uDiffuse.value = runtime.target.texture;
+                    material.uniforms.uTexel.value.set(1 / tw, 1 / th);
+                    material.uniforms.uBlur.value =
+                        Math.min(live.resolvedEffects.blur, 60) * this.#pixelRatio;
+                    material.uniforms.uHue.value = (live.resolvedEffects.hue * Math.PI) / 180;
+                    material.uniforms.uOpacity.value = transform.opacity;
+                    applyBlendMode(material, transform.blend);
+                    runtime.mesh.position.set(this.#width / 2, this.#height / 2, 0);
+                    runtime.mesh.scale.set(this.#width, this.#height, 1);
+                    runtime.mesh.renderOrder = baseOrder;
+                    if (runtime.mesh.parent !== this.#scene)
+                        this.#scene.add(runtime.mesh);
+                }
+            }
+            else if (live.effectRuntime?.mesh.parent === this.#scene) {
+                this.#scene.remove(live.effectRuntime.mesh);
+            }
+            if (!effectActive && rig.parent !== this.#scene)
+                this.#scene.add(rig);
+        }
+        // Hide composites/rigs that are not active this frame after all layers rendered to their targets.
+        for (const live of this.#layers.values()) {
+            if (!live.visible) {
+                live.rig.visible = false;
+                if (live.effectRuntime?.mesh.parent === this.#scene)
+                    this.#scene.remove(live.effectRuntime.mesh);
+            }
+            else if (live.effectActive) {
+                live.rig.visible = false;
+            }
+            else {
+                live.rig.visible = true;
+                if (live.effectRuntime?.mesh.parent === this.#scene)
+                    this.#scene.remove(live.effectRuntime.mesh);
+            }
+        }
+        this.#renderer.setRenderTarget(null);
+        this.#renderer.setClearColor(0x000000, 0);
+        this.#renderer.clear(true, true, true);
+        this.#renderer.render(this.#scene, this.#camera);
+        this.#frames += 1;
+        const drawMs = stopFrameTimer();
+        this.#averageDrawMs = smoothDrawMs(this.#averageDrawMs, drawMs);
+    }
+    #solveLayer(live, time, dt) {
+        const baseTransform = live.transform;
+        const mirror = typeof baseTransform.mirror === 'boolean'
+            ? { x: baseTransform.mirror, y: baseTransform.mirror }
+            : { x: Boolean(baseTransform.mirror?.x), y: Boolean(baseTransform.mirror?.y) };
+        const baseScale = typeof baseTransform.scale === 'number'
+            ? { x: baseTransform.scale, y: baseTransform.scale }
+            : {
+                x: finiteOr(baseTransform.scale?.x, 1),
+                y: finiteOr(baseTransform.scale?.y, finiteOr(baseTransform.scale?.x, 1))
+            };
+        const transformState = {
+            offsetX: finiteOr(baseTransform.offset?.x, 0),
+            offsetY: finiteOr(baseTransform.offset?.y, 0),
+            scaleX: finiteOr(baseScale.x, 1),
+            scaleY: finiteOr(baseScale.y, 1),
+            rotation: finiteOr(baseTransform.rotation, 0),
+            opacity: Math.min(1, Math.max(0, finiteOr(baseTransform.opacity, 1))),
+            z: finiteOr(baseTransform.z, 0),
+            mirrorX: mirror.x,
+            mirrorY: mirror.y,
+            anchor: baseTransform.anchor ?? 'fill',
+            blend: baseTransform.blend ?? 'normal'
+        };
+        const effectsState = { ...live.effects };
+        const paramsState = cloneLayerConfig(live.rawParams);
+        const paintState = cloneLayerConfig(live.rawPaint);
+        let paintTouched = false;
+        for (const reaction of this.#reactions.values()) {
+            if (reaction.layerId !== live.id)
+                continue;
+            const snapshot = reaction.reaction;
+            const signals = snapshot.signals;
+            if (signals.length === 0)
+                continue;
+            const rawValues = reaction.rawValues;
+            for (let index = 0; index < signals.length; index += 1) {
+                rawValues[index] = this.#analyzer.getSignal(signals[index].signal);
+            }
+            const mapped = resolveReaction(snapshot, rawValues, dt, reaction.states);
+            const target = reaction.target;
+            const mode = snapshot.mode;
+            if (target.kind === 'transform') {
+                switch (target.property) {
+                    case 'scale':
+                        transformState.scaleX = applyReactionMode(transformState.scaleX, mapped, mode);
+                        transformState.scaleY = applyReactionMode(transformState.scaleY, mapped, mode);
+                        break;
+                    case 'scale.x':
+                        transformState.scaleX = applyReactionMode(transformState.scaleX, mapped, mode);
+                        break;
+                    case 'scale.y':
+                        transformState.scaleY = applyReactionMode(transformState.scaleY, mapped, mode);
+                        break;
+                    case 'x':
+                        transformState.offsetX = applyReactionMode(transformState.offsetX, mapped, mode);
+                        break;
+                    case 'y':
+                        transformState.offsetY = applyReactionMode(transformState.offsetY, mapped, mode);
+                        break;
+                    case 'rotation':
+                        transformState.rotation = applyReactionMode(transformState.rotation, mapped, mode);
+                        break;
+                    case 'opacity':
+                        transformState.opacity = clipAlpha(applyReactionMode(transformState.opacity, mapped, mode));
+                        break;
+                    case 'z':
+                        transformState.z = applyReactionMode(transformState.z, mapped, mode);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            else if (target.kind === 'effects') {
+                if (target.property === 'blur') {
+                    effectsState.blur = Math.min(100, Math.max(0, applyReactionMode(effectsState.blur, mapped, mode)));
+                }
+                else if (target.property === 'hue') {
+                    effectsState.hue = applyReactionMode(effectsState.hue, mapped, mode);
+                }
+            }
+            else if (target.kind === 'paint') {
+                const base = readNumericPath(paintState, target.property) ?? 0;
+                const next = applyReactionMode(base, mapped, mode);
+                if (writeNumericPath(paintState, target.property, next))
+                    paintTouched = true;
+            }
+            else if (target.kind === 'param') {
+                const base = readNumericPath(paramsState, target.property) ?? 0;
+                const next = applyReactionMode(base, mapped, mode);
+                writeNumericPath(paramsState, target.property, next);
+            }
+        }
+        if (paintTouched)
+            refreshResolvedColors(paintState);
+        const transformInput = {
+            anchor: transformState.anchor,
+            offset: { x: transformState.offsetX, y: transformState.offsetY },
+            scale: { x: transformState.scaleX, y: transformState.scaleY },
+            rotation: transformState.rotation,
+            mirror: { x: transformState.mirrorX, y: transformState.mirrorY },
+            opacity: transformState.opacity,
+            z: transformState.z,
+            blend: transformState.blend
+        };
+        const resolved = resolveTransform(transformInput, {
+            width: this.#width,
+            height: this.#height
+        });
+        const resolvedEffects = normalizeEffects(effectsState);
+        const effectActive = resolvedEffects.blur > 0.001 || Math.abs(resolvedEffects.hue) > 0.001;
+        live.resolvedTransform = resolved;
+        live.resolvedEffects = resolvedEffects;
+        const pre = live.config.preAnalysis !== undefined
+            ? live.config.preAnalysis
+            : this.#analyzer.preAnalysis;
+        const bpm = finiteOr(pre?.beat?.bpm, 0);
+        const interval = bpm > 0 ? 60 / bpm : 0;
+        const offset = finiteOr(pre?.beat?.offset, 0);
+        const playhead = this.#analyzer.playhead;
+        const beatPhaseRaw = bpm > 0 ? (playhead - offset) / interval : 0;
+        const beatPhase = clipAlpha(beatPhaseRaw - Math.floor(beatPhaseRaw));
+        const frameTransform = effectActive
+            ? {
+                ...resolved,
+                opacity: 1
+            }
+            : resolved;
+        const layerFrame = {
+            spectrum: live.spectrum.view?.readings ?? null,
+            view: live.rawView,
+            params: paramsState,
+            paint: paintState,
+            transform: frameTransform,
+            effects: resolvedEffects,
+            width: resolved.width,
+            height: resolved.height,
+            aspect: resolved.width / Math.max(1, resolved.height),
+            time,
+            dt,
+            frame: this.#frames,
+            layerId: live.id,
+            preAnalysis: pre,
+            playhead,
+            playing: this.#analyzer.playing,
+            beatPhase,
+            bpm,
+            signal: (ref) => this.#analyzer.getSignal(ref),
+            waveformSnapshot: (options) => this.#analyzer.waveformSnapshot(options),
+            waveformRaw: (options) => this.#analyzer.waveformRaw(options),
+            waveformWindow: (options) => this.#analyzer.waveformWindow({
+                ...options,
+                preAnalysis: options?.preAnalysis !== undefined ? options.preAnalysis : pre
+            })
+        };
+        live.instance.update(layerFrame);
+        return { live, frame: layerFrame };
+    }
+    /**
+     * Lazily allocate and cache the layer's effect render target and composite material the first time blur/hue is
+     * active. The runtime is retained for reuse while the layer lives, even while effects are inactive, and released
+     * only by {@link #disposeEffect} on layer removal or scene disposal.
+     */
+    #ensureEffect(live) {
+        if (live.effectRuntime)
+            return live.effectRuntime;
+        const material = new THREE.ShaderMaterial({
+            vertexShader: /* glsl */ `
+				varying vec2 vUv;
+				void main() {
+					vUv = uv;
+					gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+				}
+			`,
+            fragmentShader: EFFECT_FRAGMENT,
+            uniforms: {
+                uDiffuse: { value: null },
+                uTexel: { value: new THREE.Vector2(1 / 2, 1 / 2) },
+                uBlur: { value: 0 },
+                uHue: { value: 0 },
+                uOpacity: { value: 1 }
+            },
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false
+        });
+        const target = new THREE.WebGLRenderTarget(2, 2, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            type: THREE.UnsignedByteType,
+            depthBuffer: false,
+            stencilBuffer: false
+        });
+        const mesh = new THREE.Mesh(this.#compositeGeometry, material);
+        mesh.frustumCulled = false;
+        const drawing = this.#renderer.getDrawingBufferSize(new THREE.Vector2());
+        live.effectRuntime = {
+            target,
+            width: Math.max(2, Math.round(drawing.x)),
+            height: Math.max(2, Math.round(drawing.y)),
+            material,
+            mesh
+        };
+        live.effectRuntime.target.setSize(live.effectRuntime.width, live.effectRuntime.height);
+        return live.effectRuntime;
+    }
+    /**
+     * Release the layer's cached effect runtime: detach its composite mesh, dispose the render target and material,
+     * and clear the cache. Called on layer removal and scene disposal, not when effects merely deactivate.
+     */
+    #disposeEffect(live) {
+        const runtime = live.effectRuntime;
+        if (!runtime)
+            return;
+        if (runtime.mesh.parent)
+            runtime.mesh.parent.remove(runtime.mesh);
+        runtime.target.dispose();
+        runtime.material.dispose();
+        live.effectRuntime = null;
+    }
+    #report(error, layerId) {
+        if (this.#onError) {
+            this.#onError(error, layerId);
+            return;
+        }
+        const live = layerId ? this.#layers.get(layerId) : undefined;
+        if (live) {
+            if (live.errorLogged)
+                return;
+            live.errorLogged = true;
+        }
+        console.error('[kymo] scene frame error', layerId ?? '', error);
+    }
+    #handleContextLost = (event) => {
+        event.preventDefault();
+        this.#contextLost = true;
+    };
+    #handleContextRestored = () => {
+        this.#contextLost = false;
+    };
+    /**
+     * Stop and tear down the scene permanently: stop frames, disconnect the resize observer, remove canvas context
+     * listeners, remove and dispose every layer and effect target, clear reactions, dispose the composite geometry and
+     * renderer, and call `renderer.forceContextLoss()`. The shared analyzer and canvas are not disposed here. Idempotent;
+     * the scene cannot be restarted afterwards.
+     */
+    dispose() {
+        if (this.#disposed)
+            return;
+        this.#disposed = true;
+        this.stop();
+        this.#resizeObserver?.disconnect();
+        this.#resizeObserver = null;
+        this.#canvas.removeEventListener('webglcontextlost', this.#handleContextLost);
+        this.#canvas.removeEventListener('webglcontextrestored', this.#handleContextRestored);
+        for (const id of [...this.#layers.keys()])
+            this.removeLayer(id);
+        this.#reactions.clear();
+        this.#compositeGeometry.dispose();
+        this.#renderer.dispose();
+        this.#renderer.forceContextLoss();
+    }
+}
+function nowSeconds() {
+    return typeof performance !== 'undefined' && typeof performance.now === 'function'
+        ? performance.now() / 1000
+        : Date.now() / 1000;
+}

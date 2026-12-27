@@ -38,7 +38,8 @@ const KNOWN_EXTENSIONS = new Set([
 	".lock"
 ]);
 
-// Generated / not-in-repository directories (no stable paths).
+// Generated/tool paths excluded from path checks. dist/ is tracked on main for GitHub installs but remains
+// generated package output rather than documentation.
 const IGNORED_PATH_PREFIXES = ["build/", "build-pages/", "dist/", ".svelte-kit/", "data/", "node_modules/", ".agents/"];
 
 // Files a project ignores on purpose, so a fresh checkout never has them, yet the documentation names them.

@@ -67,7 +67,8 @@ const restricted = (patterns, globalsList = []) => ({
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	{
-		ignores: ['scripts/check-docs.ts', '.agents', 'skills-lock.json', 'docs/templates']
+		// dist/ is tracked on main for GitHub installs but is generated package output; keep it out of lint.
+		ignores: ['scripts/check-docs.ts', '.agents', 'skills-lock.json', 'docs/templates', 'dist']
 	},
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,

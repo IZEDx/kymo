@@ -1,0 +1,152 @@
+import { Analyzer } from '../core/analyzer.js';
+import type { LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
+import { type Reaction } from '../core/reactions.js';
+/**
+ * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
+ * orthographic camera in CSS-pixel coordinates, one animation loop and per-layer GPU effect targets; it shares the
+ * supplied analyzer's CPU-side readings.
+ */
+export type SceneOptions = {
+    /** Canvas element the scene's single WebGL renderer draws into; observed with `ResizeObserver`. */
+    canvas: HTMLCanvasElement;
+    /** Shared analyzer pulled once per rendered frame; scenes never construct or dispose it. */
+    analyzer: Analyzer;
+    /**
+     * Layer definitions registry; use `createDefaultRegistry()` for the built-ins. Required by the type and enforced
+     * at runtime: the constructor throws when it is omitted.
+     */
+    registry: LayerRegistry;
+    /** Start the internal `requestAnimationFrame` loop immediately; defaults to `true`. Set `false` to drive {@link Scene.frame} yourself. */
+    autoStart?: boolean;
+    /**
+     * Device pixel ratio override. When omitted, `window.devicePixelRatio` is clamped to `1..2` (and recomputed on
+     * resize); an explicit value is used as-is.
+     */
+    pixelRatio?: number;
+    /**
+     * Frame draw-time budget in milliseconds used only for {@link FrameStats.overBudget}; defaults to `1000 / 60`
+     * (about 16.7 ms). The scene does not throttle to this budget.
+     */
+    budgetMs?: number;
+    /**
+     * Error callback for frame/layer/effect failures and asynchronous layer errors reported through the create
+     * context. When omitted, errors are logged with `console.error`; layer-scoped errors are logged only once per
+     * layer instance until it is removed.
+     */
+    onError?: (error: unknown, layerId?: string) => void;
+};
+/** Rolling render statistics exposed by {@link Scene.frameStats}; times are wall-clock measurements of `frame()` work. */
+export type FrameStats = {
+    /** Total number of frames rendered since construction. */
+    frames: number;
+    /**
+     * Exponentially smoothed frame duration in milliseconds (80% previous + 20% newest, seeded by the first frame),
+     * measured with an internal wall clock around the frame work (`nowSeconds()` before and after) and independent of
+     * the `now` timestamp passed to {@link Scene.frame}; synthetic/simulated timestamps cannot skew it.
+     */
+    drawMs: number;
+    /** True when the smoothed `drawMs` exceeds the configured `budgetMs`. */
+    overBudget: boolean;
+    /** Smoothed frames per second derived from `drawMs` (`1000 / drawMs`, or 0 before any draw time is recorded). */
+    fps: number;
+};
+/**
+ * Framework-agnostic Kymo rendering engine. Owns one three.js `WebGLRenderer` (antialias, alpha, high-performance,
+ * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
+ * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
+ * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
+ * layers (backdrops first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
+ * per-layer blur/hue render-target composites, and renders the main scene once.
+ *
+ * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
+ * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
+ * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time blur or
+ * hue is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
+ * mesh is removed from the main scene), and disposed on layer removal or scene disposal. Call {@link dispose} when
+ * done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL context loss pauses
+ * frames until restoration; the rAF loop resumes automatically.
+ */
+export declare class Scene {
+    #private;
+    /**
+     * Create the renderer, camera, resize observer and context-loss listeners, perform an initial resize, and start
+     * the animation loop unless `autoStart` is `false`. Throws when `registry` is missing and lets three.js surface
+     * WebGL context creation errors.
+     */
+    constructor(options: SceneOptions);
+    /** The canvas element this scene renders into. */
+    get canvas(): HTMLCanvasElement;
+    /** The shared analyzer pulled on every rendered frame. */
+    get analyzer(): Analyzer;
+    /** The explicit layer registry this scene resolves layer definitions from. */
+    get registry(): LayerRegistry;
+    /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
+    get frameStats(): FrameStats;
+    /** Live layer ids in insertion order (map order), excluding removed layers. */
+    get layerIds(): string[];
+    /** Whether the internal animation loop is currently scheduled/running. */
+    get isRunning(): boolean;
+    /**
+     * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size. Width/height fall
+     * back to the canvas attributes (or `300x150` when zero/detached). No-op after disposal. Normally called
+     * automatically by the `ResizeObserver`.
+     */
+    resize(): void;
+    /**
+     * Start the single `requestAnimationFrame` loop. No-op when already running or disposed. Resets the scene time
+     * origin and frame delta timer so `frame.time` restarts from zero.
+     */
+    start(): void;
+    /**
+     * Stop scheduling frames and cancel any pending animation frame. The last frame's time is kept, so restarting
+     * via {@link start} resets scene time; layers, GPU resources and the analyzer are left intact.
+     */
+    stop(): void;
+    /**
+     * Create and mount a layer from `config.type`. Generates a unique id (`<type>-<n>` unless `config.id` is free),
+     * removes any existing `role: 'backdrop'` layer first, resolves layer-owned params/paint/view schemas and any
+     * shared spectrum view, calls the definition's `create(context)` and requires its `object` to be a traversable
+     * three.js `Object3D` (otherwise disposes it and throws). Registers `config.reactions` and returns a
+     * {@link LayerHandle}. Throws after disposal or for an unknown layer type. The initial transform/effects/visible
+     * config is applied to the live layer; later config changes go through `handle.setConfig`.
+     */
+    addLayer(config: LayerConfig): LayerHandle;
+    /**
+     * Remove a layer by id (no-op if absent): deletes its reactions, calls the layer instance's `dispose()` (errors
+     * are routed through `onError`), disposes any effect render target/material, releases its analyzer spectrum view
+     * and detaches the rig from the scene. Remaining layer insertion order is preserved.
+     */
+    removeLayer(id: string): void;
+    /**
+     * Attach a multi-signal {@link Reaction} targeting a layer's transform, effects, resolved paint or resolved params
+     * numeric leaf. Each signal entry maps independently (threshold → range → attack/release → smoothing → curve →
+     * optional `to` defaulting to `[0, 1]`), the reaction's `compose` folds the mapped outputs, and its `mode`
+     * combines the composed value with the layer's base value. The reaction, its parsed target, per-entry states and
+     * raw-value buffer are snapshotted once at add so later in-place mutation of the caller's arrays or entries is not
+     * observed; an empty `signals` array still registers normally but is inert during frame resolution. Assigns a
+     * unique id (`reaction-<n>` unless provided) and returns an unsubscribe function that removes the reaction only if
+     * it is still the same entry. Throws for an unknown layer id.
+     */
+    addReaction(layerId: string, reaction: Reaction): () => void;
+    /** Remove a reaction by id; no-op when the id is unknown. */
+    removeReaction(id: string): void;
+    /**
+     * Render one frame at wall-clock time `now` in seconds (defaults to `performance.now() / 1000`). Public so tests
+     * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
+     * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
+     * update hook (isolating per-layer errors through `onError`), sorts backdrops below data layers then by resolved
+     * `z` and insertion order, renders active blur/hue layers into lazy per-layer targets and composites them in the
+     * main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
+     * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
+     * analyzer pull. When called externally, rendering errors propagate unless routed through the internal animation
+     * loop's catch-all.
+     */
+    frame(now?: number): void;
+    /**
+     * Stop and tear down the scene permanently: stop frames, disconnect the resize observer, remove canvas context
+     * listeners, remove and dispose every layer and effect target, clear reactions, dispose the composite geometry and
+     * renderer, and call `renderer.forceContextLoss()`. The shared analyzer and canvas are not disposed here. Idempotent;
+     * the scene cannot be restarted afterwards.
+     */
+    dispose(): void;
+}

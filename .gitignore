@@ -1,6 +1,8 @@
 node_modules
 
 # Output
+# Library package output in /dist is tracked on main for installs directly from GitHub (see README.md);
+# demo and tool build/cache outputs stay ignored.
 .output
 .vercel
 .netlify
@@ -9,7 +11,6 @@ node_modules
 /.svelte-kit
 /build
 /build-pages
-/dist
 
 # OS
 .DS_Store

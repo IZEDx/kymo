@@ -52,7 +52,7 @@
 		"format": "bun fmt",
 		"format:check": "bun fmt --check",
 		"docs:check": "bun scripts/check-docs.ts",
-		"test:unit": "bun test --isolate --pass-with-no-tests",
+		"test:unit": "bun test --isolate --pass-with-no-tests --path-ignore-patterns=dist",
 		"test:e2e": "bunx --bun --no-install playwright test",
 		"check:pages": "bun run build:pages && bun scripts/check-pages.ts",
 		"verify": "bun run check && bun run lint && bun run format:check && bun run docs:check && bun run test:unit && bun run build",

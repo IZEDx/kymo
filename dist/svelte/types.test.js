@@ -1,0 +1,248 @@
+import { describe, expect, test } from 'bun:test';
+import { customSignal, parseReactionTarget } from '../core/reactions.js';
+import { ANCHORS } from '../core/transform.js';
+const snippet = (() => { });
+describe('Transform layer prop anchors', () => {
+    test('accepts every exported Anchor preset including the edge-centre anchors', () => {
+        const transforms = ANCHORS.map((anchor) => ({ anchor }));
+        const layerProps = {
+            transform: { anchor: 'topCenter', offset: { x: 0.1 } }
+        };
+        expect(transforms).toHaveLength(ANCHORS.length);
+        expect(layerProps.transform?.anchor).toBe('topCenter');
+    });
+    test('rejects unknown anchors on the Transform prop type', () => {
+        // @ts-expect-error -- unknown anchor names are rejected by the public Transform type.
+        const invalid = { anchor: 'topMiddle' };
+        expect(invalid.anchor).toBe('topMiddle');
+    });
+});
+describe('ReactionProps', () => {
+    test('accepts string and object targets with signals arrays', () => {
+        const stringTarget = {
+            target: 'transform:opacity',
+            signals: [{ signal: 'energy', to: [0.2, 1] }]
+        };
+        const objectTarget = {
+            target: { kind: 'param', property: 'gain' },
+            mode: 'multiply',
+            compose: 'multiply',
+            signals: [{ signal: 'energy', to: 2 }]
+        };
+        expect(parseReactionTarget(stringTarget.target)).toEqual({
+            kind: 'transform',
+            property: 'opacity'
+        });
+        expect(parseReactionTarget(objectTarget.target)).toEqual({
+            kind: 'param',
+            property: 'gain'
+        });
+        expect(objectTarget.mode).toBe('multiply');
+        expect(objectTarget.compose).toBe('multiply');
+    });
+    test('accepts object targets in every target namespace', () => {
+        const targets = [
+            { kind: 'transform', property: 'scale' },
+            { kind: 'effects', property: 'blur' },
+            { kind: 'paint', property: 'foreground.hue' },
+            { kind: 'param', property: 'gain' }
+        ];
+        for (const target of targets) {
+            const props = { target, signals: [] };
+            expect(parseReactionTarget(props.target)).toEqual(target);
+        }
+    });
+    test('allows child-only, mixed, empty and omitted signals plus children', () => {
+        const childOnly = { target: 'transform:scale', children: snippet };
+        const mixed = {
+            id: 'mixed',
+            layer: 'radial',
+            target: 'transform:scale',
+            mode: 'add',
+            compose: 'multiply',
+            signals: [
+                { signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
+                { signal: 'onset' }
+            ],
+            children: snippet
+        };
+        const empty = { target: 'param:gain', signals: [] };
+        const omitted = { target: 'effects:blur' };
+        expect(childOnly.children).toBe(snippet);
+        expect(mixed.signals).toHaveLength(2);
+        expect(empty.signals).toEqual([]);
+        expect(omitted.signals).toBeUndefined();
+    });
+    test('accepts energy params with optional bounds, custom signals and full per-entry mapping', () => {
+        const props = {
+            target: 'paint:foreground.hue',
+            compose: 'add',
+            signals: [
+                { signal: 'energy' },
+                { signal: { name: 'energy' } },
+                { signal: { name: 'energy', params: {} } },
+                { signal: { name: 'energy', params: { minHz: 20 } } },
+                { signal: { name: 'energy', params: { maxHz: 200 } } },
+                { signal: { name: 'energy', params: { minHz: 20, maxHz: 200 } } },
+                { signal: customSignal('kickDrive') },
+                {
+                    signal: 'beat',
+                    range: [0, 1],
+                    curve: [0.2, 0, 0.8, 1],
+                    to: [1, 1.2],
+                    attack: 0.004,
+                    release: 0.16,
+                    smoothing: 0.08,
+                    threshold: { on: 0.4, off: 0.2 }
+                }
+            ]
+        };
+        expect(props.signals).toHaveLength(8);
+    });
+});
+describe('ReactionProps type rejections', () => {
+    test('rejects legacy flat props, invalid reaction fields and removed bandEnergy', () => {
+        const children = snippet;
+        // @ts-expect-error -- legacy flat `signal` prop is removed.
+        const legacySignal = { target: 'transform:scale', signal: 'onset' };
+        // @ts-expect-error -- legacy flat `to` prop is removed.
+        const legacyTo = { target: 'transform:scale', to: [0, 1] };
+        // @ts-expect-error -- legacy flat `range` prop is removed.
+        const legacyRange = { target: 'transform:scale', range: [0, 1] };
+        // @ts-expect-error -- legacy flat `curve` prop is removed.
+        const legacyCurve = { target: 'transform:scale', curve: 'ease' };
+        // @ts-expect-error -- legacy flat `attack` prop is removed.
+        const legacyAttack = { target: 'transform:scale', attack: 0.1 };
+        // @ts-expect-error -- legacy flat `release` prop is removed.
+        const legacyRelease = { target: 'transform:scale', release: 0.2 };
+        // @ts-expect-error -- legacy flat `smoothing` prop is removed.
+        const legacySmoothing = { target: 'transform:scale', smoothing: 0.1 };
+        // @ts-expect-error -- legacy flat `threshold` prop is removed.
+        const legacyThreshold = { target: 'transform:scale', threshold: 0.5 };
+        // @ts-expect-error -- missing required target.
+        const missingTarget = { signals: [{ signal: 'energy' }] };
+        // @ts-expect-error -- invalid reaction mode literal.
+        const badMode = { target: 'transform:scale', mode: 'max' };
+        // @ts-expect-error -- invalid reaction compose literal.
+        const badCompose = { target: 'transform:scale', compose: 'max' };
+        const bandSignal = {
+            target: 'transform:scale',
+            // @ts-expect-error -- bandEnergy is removed from signal refs.
+            signals: [{ signal: 'bandEnergy' }]
+        };
+        const bandObject = {
+            target: 'transform:scale',
+            // @ts-expect-error -- bandEnergy object refs are rejected too.
+            signals: [{ signal: { name: 'bandEnergy', params: { minHz: 20, maxHz: 200 } } }]
+        };
+        // @ts-expect-error -- children must be a Snippet, not arbitrary markup/value.
+        const badChildren = { target: 'transform:scale', children: 'nope' };
+        expect([children]).toHaveLength(1);
+        expect([
+            legacySignal,
+            legacyTo,
+            legacyRange,
+            legacyCurve,
+            legacyAttack,
+            legacyRelease,
+            legacySmoothing,
+            legacyThreshold,
+            missingTarget,
+            badMode,
+            badCompose,
+            bandSignal,
+            bandObject,
+            badChildren
+        ]).toHaveLength(14);
+    });
+});
+describe('SignalProps type rejections', () => {
+    test('accepts minimal and fully specified signal props', () => {
+        const minimal = { signal: 'energy' };
+        const energyBounds = {
+            signal: { name: 'energy', params: { minHz: 40, maxHz: 140 } }
+        };
+        const custom = { signal: customSignal('kickDrive') };
+        const full = {
+            signal: 'beat',
+            to: [1, 1.2],
+            range: [0, 1],
+            curve: 'smoothstep',
+            attack: 0.004,
+            release: 0.16,
+            smoothing: 0.08,
+            threshold: 0.5
+        };
+        const scalarTo = { signal: 'onset', to: 2, threshold: { on: 0.4, off: 0.2 } };
+        expect([minimal, energyBounds, custom, full, scalarTo]).toHaveLength(5);
+    });
+    test('rejects invalid Signal props', () => {
+        const children = snippet;
+        // @ts-expect-error -- signal is required.
+        const missingSignal = { to: [0, 1] };
+        // @ts-expect-error -- mode is reaction-level, not a Signal prop.
+        const mode = { signal: 'energy', mode: 'add' };
+        // @ts-expect-error -- compose is reaction-level, not a Signal prop.
+        const compose = { signal: 'energy', compose: 'multiply' };
+        // @ts-expect-error -- id is reaction-level, not a Signal prop.
+        const id = { signal: 'energy', id: 'x' };
+        // @ts-expect-error -- children are not accepted on Signal.
+        const badChildren = { signal: 'energy', children };
+        // @ts-expect-error -- unknown props are rejected.
+        const unknown = { signal: 'energy', gain: 2 };
+        // @ts-expect-error -- to must be a number or [number, number] tuple.
+        const badTo = { signal: 'energy', to: 'wide' };
+        // @ts-expect-error -- to tuple must contain numbers.
+        const badToTuple = { signal: 'energy', to: [0, '1'] };
+        // @ts-expect-error -- curve literals are checked.
+        const badCurve = { signal: 'energy', curve: 'bogus' };
+        // @ts-expect-error -- bandEnergy is removed.
+        const bandSignal = { signal: 'bandEnergy' };
+        // @ts-expect-error -- params on paramless built-ins are rejected.
+        const paramlessParams = { signal: { name: 'onset', params: { on: 1 } } };
+        expect([
+            missingSignal,
+            mode,
+            compose,
+            id,
+            badChildren,
+            unknown,
+            badTo,
+            badToTuple,
+            badCurve,
+            bandSignal,
+            paramlessParams
+        ]).toHaveLength(11);
+    });
+});
+describe('WaveformSeekerProps', () => {
+    test('accepts controlled timing, peaks, buffered, label, style and seek callback', () => {
+        const full = {
+            peaks: [0, 0.5, 1],
+            duration: 120,
+            position: 30,
+            buffered: 60,
+            disabled: false,
+            label: 'Playback position',
+            onseek: (seconds) => void seconds,
+            class: 'custom',
+            style: '--kymo-waveform-played: #fff'
+        };
+        const minimal = {
+            onseek: (seconds) => void seconds
+        };
+        expect(full.peaks).toHaveLength(3);
+        expect(minimal.duration).toBeUndefined();
+    });
+    test('rejects missing callback and invalid prop shapes', () => {
+        // @ts-expect-error -- onseek is required.
+        const missingSeek = { duration: 120 };
+        // @ts-expect-error -- peaks must be an array of numbers or null.
+        const badPeaks = { peaks: 'wave', onseek: () => undefined };
+        // @ts-expect-error -- duration must be a number.
+        const badDuration = { duration: '120', onseek: () => undefined };
+        // @ts-expect-error -- unknown props are rejected.
+        const unknown = { onseek: () => undefined, gain: 2 };
+        expect([missingSeek, badPeaks, badDuration, unknown]).toHaveLength(4);
+    });
+});

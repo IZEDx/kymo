@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+import { color, gradient, resolveColor } from '../../core/paint.js';
+import { defineLayer } from '../../core/layer.js';
+import { RAMP_GLSL, createFrameUniforms, createRampTexture, createShaderMaterial, updateFrameUniforms } from '../gfx.js';
+import { quadMesh } from './helpers.js';
+import { asRecord, colorInputField, numberIn, paletteFrom } from './schema.js';
+const FRAGMENT = /* glsl */ `
+	${RAMP_GLSL}
+	uniform sampler2D uVideo;
+	uniform sampler2D uGradient;
+	uniform sampler2D uTint;
+	uniform float uHasVideo;
+	uniform float uRipple;
+	uniform float uSpeed;
+	uniform float uStrength;
+	uniform float uTime;
+	uniform float uOpacity;
+	uniform vec2 uSize;
+	varying vec2 vUv;
+
+	float hash(vec2 p) {
+		return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+	}
+
+	float noise(vec2 p) {
+		vec2 i = floor(p);
+		vec2 f = fract(p);
+		f = f * f * (3.0 - 2.0 * f);
+		return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+	}
+
+	vec4 procedural(vec2 uv) {
+		float t = uTime * 0.12 * max(uSpeed, 0.05);
+		float n = noise(uv * 3.0 + vec2(t, t * 0.7)) * 0.6 + noise(uv * 6.0 - vec2(t * 0.6, t)) * 0.4;
+		float band = smoothstep(0.15, 0.85, n);
+		vec4 a = rampAt(uGradient, 0.15);
+		vec4 b = rampAt(uGradient, 0.85);
+		vec4 c = rampAt(uGradient, fract(uv.x * 0.7 + n * 0.4 + t * 0.15));
+		vec3 rgb = mix(mix(a.rgb, b.rgb, band), c.rgb, 0.35) * 0.75;
+		float alpha = mix(mix(a.a, b.a, band), c.a, 0.35);
+		return vec4(rgb, alpha);
+	}
+
+	void main() {
+		float aspect = max(uSize.x, 1.0) / max(uSize.y, 1.0);
+		vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
+		float dist = length(p);
+		float phase = dist * 34.0 - uTime * 2.4 * max(uSpeed, 0.01);
+		float wave = sin(phase) * 0.018 * uRipple * uStrength;
+		float swirl = sin(vUv.y * 11.0 + uTime * 0.8 * uSpeed) * 0.004 * uRipple;
+		vec2 dir = dist > 0.0001 ? p / dist : vec2(0.0);
+		vec2 uv = vUv + dir * wave * (0.5 + dist) + vec2(swirl, -swirl * 0.5);
+		uv = clamp(uv, vec2(0.001), vec2(0.999));
+
+		vec3 col;
+		float alpha;
+		if (uHasVideo > 0.5) {
+			vec3 base = texture2D(uVideo, uv).rgb;
+			float vignette = smoothstep(1.15, 0.25, dist);
+			col = base * (0.72 + 0.28 * vignette);
+			alpha = 1.0;
+		} else {
+			vec4 fallback = procedural(uv);
+			col = fallback.rgb;
+			alpha = fallback.a;
+		}
+		vec4 tint = rampAt(uTint, 0.0);
+		// Subtle ripple shading independent of source content.
+		col += tint.rgb * tint.a * (0.5 + 0.5 * sin(phase + 1.2)) * uRipple * uStrength * 0.45;
+		gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(uOpacity * alpha, 0.0, 1.0));
+	}
+`;
+const DEFAULT_PAINT = {
+    gradient: gradient(['#8f9df9', '#5b70f0']),
+    tint: color('#0d121f')
+};
+function validatePaint(input) {
+    const raw = asRecord(input);
+    const palette = paletteFrom(raw);
+    return {
+        gradient: colorInputField(raw.gradient, palette, ['gradient', 'background', 'foreground'], DEFAULT_PAINT.gradient),
+        tint: colorInputField(raw.tint, palette, ['tint'], DEFAULT_PAINT.tint)
+    };
+}
+function resolvePaint(paint) {
+    return {
+        gradient: resolveColor(paint.gradient, DEFAULT_PAINT.gradient),
+        tint: resolveColor(paint.tint, DEFAULT_PAINT.tint)
+    };
+}
+/**
+ * Built-in `backdrop` layer definition (role `'backdrop'`, cost `'medium'`, anchor `fill`). Renders a looping muted
+ * video plane or procedural gradient fallback with ripple distortion, always sorted below data layers; adding a
+ * backdrop removes any existing backdrop layer. Video load failures are reported once through the create context's
+ * `onError` while the procedural gradient fallback keeps rendering. Owns `BackdropParams`, `BackdropPaint` and no
+ * view options.
+ */
+export const backdropDefinition = defineLayer({
+    type: 'backdrop',
+    name: 'Backdrop',
+    description: 'Video backdrop with a shader ripple, falling back to a procedural gradient.',
+    role: 'backdrop',
+    defaults: { ripple: 0.5, speed: 1, strength: 1, src: '' },
+    validate(input) {
+        const raw = asRecord(input);
+        return {
+            ripple: numberIn(raw.ripple, 0.5, 0, 2),
+            speed: numberIn(raw.speed, 1, 0, 4),
+            strength: numberIn(raw.strength, 1, 0, 2),
+            src: typeof raw.src === 'string' ? raw.src : ''
+        };
+    },
+    paint: {
+        defaults: DEFAULT_PAINT,
+        validate: validatePaint,
+        resolve: resolvePaint
+    },
+    anchors: ['fill'],
+    cost: 'medium',
+    params: {
+        ripple: { label: 'Ripple', min: 0, max: 2, step: 0.01, default: 0.5 },
+        speed: { label: 'Speed', min: 0, max: 4, step: 0.01, default: 1 },
+        strength: { label: 'Strength', min: 0, max: 2, step: 0.01, default: 1 },
+        src: { label: 'Video URL', default: '' }
+    },
+    create(context) {
+        const reportError = (error) => {
+            if (typeof context.onError === 'function')
+                context.onError(error);
+            else if (typeof console !== 'undefined') {
+                console.error('[kymo] backdrop video error', error);
+            }
+        };
+        const gradientTexture = createRampTexture(resolveColor(DEFAULT_PAINT.gradient), 64, 'backdrop-gradient');
+        const tintTexture = createRampTexture(resolveColor(DEFAULT_PAINT.tint), 64, 'backdrop-tint');
+        const placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+        placeholder.needsUpdate = true;
+        const material = createShaderMaterial(FRAGMENT, {
+            ...createFrameUniforms(),
+            uVideo: { value: placeholder },
+            uGradient: { value: gradientTexture.texture },
+            uTint: { value: tintTexture.texture },
+            uHasVideo: { value: 0 },
+            uRipple: { value: 0.5 },
+            uSpeed: { value: 1 },
+            uStrength: { value: 1 }
+        });
+        const mesh = quadMesh(material);
+        let video = null;
+        let videoTexture = null;
+        let currentSrc = '';
+        let videoErrorListener = null;
+        let videoErrorReported = false;
+        let videoFrameCallbackId = null;
+        const cancelVideoFrameUpload = () => {
+            if (videoFrameCallbackId === null)
+                return;
+            const id = videoFrameCallbackId;
+            videoFrameCallbackId = null;
+            if (video && typeof video.cancelVideoFrameCallback === 'function') {
+                try {
+                    video.cancelVideoFrameCallback(id);
+                }
+                catch {
+                    // ignore
+                }
+            }
+        };
+        const disposeVideo = () => {
+            cancelVideoFrameUpload();
+            if (video && videoErrorListener) {
+                video.removeEventListener('error', videoErrorListener);
+                videoErrorListener = null;
+            }
+            if (videoTexture) {
+                videoTexture.dispose();
+                videoTexture = null;
+            }
+            if (video) {
+                try {
+                    video.pause();
+                }
+                catch {
+                    // ignore
+                }
+                video.removeAttribute('src');
+                video.load();
+                video.remove();
+                video = null;
+            }
+        };
+        const scheduleVideoFrameUpload = (element) => {
+            if (typeof element.requestVideoFrameCallback !== 'function')
+                return;
+            const onVideoFrame = () => {
+                if (video !== element)
+                    return;
+                if (videoTexture)
+                    videoTexture.needsUpdate = true;
+                if (typeof element.requestVideoFrameCallback === 'function') {
+                    videoFrameCallbackId = element.requestVideoFrameCallback(onVideoFrame);
+                }
+            };
+            videoFrameCallbackId = element.requestVideoFrameCallback(onVideoFrame);
+        };
+        const setupVideo = (src) => {
+            disposeVideo();
+            currentSrc = src;
+            videoErrorReported = false;
+            if (!src) {
+                material.uniforms.uHasVideo.value = 0;
+                material.uniforms.uVideo.value = placeholder;
+                return;
+            }
+            const element = document.createElement('video');
+            element.muted = true;
+            element.loop = true;
+            element.autoplay = true;
+            element.playsInline = true;
+            element.preload = 'auto';
+            element.crossOrigin = 'anonymous';
+            element.setAttribute('aria-hidden', 'true');
+            element.style.position = 'fixed';
+            element.style.width = '1px';
+            element.style.height = '1px';
+            element.style.opacity = '0';
+            element.style.pointerEvents = 'none';
+            element.style.left = '-9999px';
+            video = element;
+            const onError = () => {
+                if (video !== element)
+                    return;
+                material.uniforms.uHasVideo.value = 0;
+                material.uniforms.uVideo.value = placeholder;
+                if (videoErrorReported)
+                    return;
+                videoErrorReported = true;
+                cancelVideoFrameUpload();
+                reportError(new Error(`Backdrop video failed to load: "${src}"`));
+            };
+            videoErrorListener = onError;
+            element.addEventListener('error', onError);
+            element.src = src;
+            document.body.appendChild(element);
+            videoTexture = new THREE.VideoTexture(element);
+            videoTexture.minFilter = THREE.LinearFilter;
+            videoTexture.magFilter = THREE.LinearFilter;
+            videoTexture.generateMipmaps = false;
+            videoTexture.colorSpace = THREE.SRGBColorSpace;
+            if (!videoErrorReported) {
+                material.uniforms.uVideo.value = videoTexture;
+                material.uniforms.uHasVideo.value = 1;
+                scheduleVideoFrameUpload(element);
+            }
+            else {
+                material.uniforms.uVideo.value = placeholder;
+                material.uniforms.uHasVideo.value = 0;
+            }
+            void element.play().catch(() => undefined);
+        };
+        return {
+            object: mesh,
+            update(frame) {
+                const params = frame.params;
+                const paint = frame.paint;
+                if ((params.src ?? '') !== currentSrc)
+                    setupVideo(params.src ?? '');
+                gradientTexture.update(paint.gradient);
+                tintTexture.update(paint.tint);
+                updateFrameUniforms(material, {
+                    time: frame.time,
+                    opacity: frame.transform.opacity,
+                    width: frame.width,
+                    height: frame.height
+                });
+                material.uniforms.uGradient.value = gradientTexture.texture;
+                material.uniforms.uTint.value = tintTexture.texture;
+                material.uniforms.uRipple.value = Math.max(0, params.ripple);
+                material.uniforms.uSpeed.value = Math.max(0, params.speed);
+                material.uniforms.uStrength.value = Math.max(0, params.strength);
+                if (video &&
+                    videoTexture &&
+                    typeof video.requestVideoFrameCallback !== 'function' &&
+                    video.readyState >= 2) {
+                    videoTexture.needsUpdate = true;
+                }
+            },
+            dispose() {
+                disposeVideo();
+                placeholder.dispose();
+                gradientTexture.dispose();
+                tintTexture.dispose();
+                material.dispose();
+                mesh.geometry.dispose();
+            }
+        };
+    }
+});
