@@ -72,4 +72,6 @@ name scripts in `package.json`, that live documents under `docs/` are mapped in 
 under the line ceiling. The 800-line ceiling is shared by active specifications and long documents; active
 specifications have no lower spec-specific limit (the ceiling is at least 500 and nothing lower). Split or shorten long
 documents before tightening it. Missing paths inside `docs/specs/` are warnings because a specification may name files
-it will add; missing paths elsewhere are errors.
+it will add; missing paths elsewhere are errors. Generated paths such as `dist/` stay excluded from path checks even
+though `dist/` is tracked on `main` for direct GitHub installs; it remains generated package output rather than
+documentation.

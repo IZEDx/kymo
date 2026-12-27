@@ -20,6 +20,55 @@ Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [
 [docs/operations/deploy.md](docs/operations/deploy.md) (demo deployment) and
 [docs/conventions/](docs/conventions/) (project rules).
 
+## Installing
+
+Kymo is not published to npm yet; install it directly from GitHub:
+
+```sh
+bun add github:IZEDx/kymo
+# or: bun add git+https://github.com/IZEDx/kymo.git
+```
+
+`kymo/analysis` has no runtime dependencies. Add `three` for `kymo`, and `three` plus `svelte` for `kymo/svelte`
+(they are optional peer dependencies).
+
+The built package output in `dist/` is committed on `main` for now so Git installs work without running a build or
+installing Kymo's dev dependencies (`prepare` does not fail the install when `svelte-kit` is unavailable; Bun blocks
+the lifecycle script by default and the committed `dist/` is already present). After changing library source, run
+`bun run build` and commit the rebuilt `dist/` with the source change; the library build output is deterministic.
+Demo output (`build/`, `build-pages/`) and tool caches stay ignored. For npm publishing, `prepack` still builds
+`dist/` and runs `publint`, and the `files` whitelist keeps test modules out of the published tarball.
+
+### Local development with `bun link`
+
+To develop against a checkout instead of GitHub:
+
+```sh
+# in the kymo checkout
+bun link
+
+# in the consumer project
+bun link kymo
+```
+
+`bun link` serves the checkout's `dist/` output, so run `bun run build` in the checkout after source changes. Plain
+`bun link kymo` does not edit the consumer's `package.json`; if you used `bun link --save kymo`, remove the `link:kymo`
+dependency before committing because linked paths are local-only. To switch a consumer back to the GitHub dependency:
+
+```sh
+# in the consumer project
+bun remove kymo
+bun add github:IZEDx/kymo
+
+# optional cleanup in the kymo checkout
+bun unlink
+```
+
+With `bun link --save kymo`, `bun remove kymo` drops the linked dependency and its lockfile entry before `bun add`
+resolves the Git dependency. Plain `bun link kymo` leaves `package.json` and `bun.lock` untouched, and `bun add`
+replaces the local symlink in `node_modules/kymo`; either way, neither `package.json` nor `bun.lock` keeps a local link
+path after switching back.
+
 ## Commands
 
 Use Bun for everything (`bun`, `bunx`, `bun run`).
@@ -328,6 +377,7 @@ client-only.
 | `src/lib/index.ts` | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
 | `src/routes`       | Demo routes, shared shell layout (sidebar with sticky player, content area), `DemoPlayer.svelte`, `demo-audio.ts`, `demo-player-context.ts`, `demo-audio-context.ts`, `demo-audio-source.ts` and browser-only `+layout.ts`.                                       |
 | `docs`             | Architecture, decisions, conventions, operations, extending guide and templates (`.gitkeep` keeps `docs/specs/` present when no specification is active).                                                                                                         |
+| `dist`             | Generated library package output for `kymo`, `kymo/analysis` and `kymo/svelte`; tracked on `main` for direct GitHub installs (rebuilt by `bun run build`).                                                                                                        |
 | `scripts`          | Documentation checker and benchmarks.                                                                                                                                                                                                                             |
 | `e2e`              | Playwright demo smoke tests.                                                                                                                                                                                                                                      |
 
@@ -368,6 +418,9 @@ Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attri
   skips pre-analysis above 64 MiB so large files still play with fallback UI.
 - Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a
   demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.
+- `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build/`,
+  `build-pages/`, `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit
+  it alongside library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
 - Built-ins are `goniometer` and `spatial-meters` (separate layers/wrappers); there is no combined `spatial` layer or
   `SpatialAnalyzer` export.
 - Loudness analysis/metering is deferred to the backlog; the analyzer signal registry is the extension seam.

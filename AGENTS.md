@@ -43,15 +43,18 @@ top-level-await demo pre-analysis, tests and benchmarks. All specifications, inc
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted; no specification is active. The demo is also built as a static
 GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
-`gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). Loudness and
-per-channel peaks remain backlog extensions via the documented seams.
+`gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
+library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
+`bun run build` and commit deterministic `dist/` alongside library source changes. Loudness and per-channel peaks
+remain backlog extensions via the documented seams.
 
 ## How to work
 
 - Use `bun`, `bunx` and `bun run` for everything; no npm, npx, pnpm or yarn.
 - Run `bun run verify` before calling a change done. While editing, run only the checks the change touches; run
   `bun run build` after moving or exporting files because `svelte-check` alone does not catch broken package output.
-  Run `bun run test:e2e` separately for browser/WebGL changes.
+  After changing library source, exports or package metadata, commit the rebuilt deterministic `dist/` with the
+  source change so direct GitHub installs match `main`. Run `bun run test:e2e` separately for browser/WebGL changes.
 - Read the convention that owns the area before changing it. Update documents with the change that makes them true,
   following the update rules in the document strategy.
 - Update `package.json` `exports`, peer metadata and the package conventions together when entry points change.
@@ -90,13 +93,21 @@ per-channel peaks remain backlog extensions via the documented seams.
   normal dev/e2e/library builds and becomes `/kymo` only in Vite `pages` mode (`bun run build:pages`). Pages builds
   write `build-pages/` and skip `prepack`, keeping library `dist/` output separate; `bun run check:pages` verifies the
   static build under `/kymo/`. `bun run deploy:pages` builds, verifies and force-updates only `refs/heads/gh-pages`
-  with the contents of `build-pages/`; keep deployment zero-CI and never commit build output to `main` or write
-  credentials into `.git/config`.
+  with the contents of `build-pages/`; keep deployment zero-CI and never commit demo build output (`build/`,
+  `build-pages/`) to `main` or write credentials into `.git/config`. The library package output `dist/` is the
+  intentional exception tracked on `main` for GitHub installs.
 - `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
   the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
 - Demo chrome uses direct per-icon imports from `@lucide/svelte` as a dev dependency per
   [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md); keep Lucide out of `src/lib/**` and the
   published `dist/` bundle and do not add shadcn or another icon package.
+- `dist/` is tracked on `main` temporarily for installs directly from GitHub (`github:IZEDx/kymo` or a Git URL) and
+  for local `bun link` development. `bun run build` regenerates it deterministically via `svelte-package` and
+  `publint`; never hand-edit `dist/` or commit `build/`, `build-pages/`, `.svelte-kit/`, `test-results/`,
+  `node_modules/` or logs. Keep `dist` ignored by Prettier, ESLint, `docs:check` and unit-test discovery even though
+  Git tracks it. Keep `prepare` safe for Git installs without devDependencies (`svelte-kit sync || echo ''`), and
+  keep `prepack` as the npm publish build/publint path; the `files` whitelist excludes `dist` test modules from npm
+  tarballs. Consumers should use `bun link` locally and must not commit linked dependency paths.
 - `svelte-package` transpiles per file, not bundling; every exported path must exist under `dist` and `types` must be
   the first condition in each export entry.
 - Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter
