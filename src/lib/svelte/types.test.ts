@@ -1,0 +1,215 @@
+import { describe, expect, test } from 'bun:test';
+import type { Snippet } from 'svelte';
+import { customSignal, parseReactionTarget } from '../core/reactions.js';
+import type { ReactionProps, SignalProps } from './types.js';
+
+const snippet = (() => {}) as unknown as Snippet;
+
+describe('ReactionProps', () => {
+	test('accepts string and object targets with signals arrays', () => {
+		const stringTarget: ReactionProps = {
+			target: 'transform:opacity',
+			signals: [{ signal: 'energy', to: [0.2, 1] }]
+		};
+		const objectTarget: ReactionProps = {
+			target: { kind: 'param', property: 'gain' },
+			mode: 'multiply',
+			compose: 'multiply',
+			signals: [{ signal: 'energy', to: 2 }]
+		};
+		expect(parseReactionTarget(stringTarget.target)).toEqual({
+			kind: 'transform',
+			property: 'opacity'
+		});
+		expect(parseReactionTarget(objectTarget.target)).toEqual({
+			kind: 'param',
+			property: 'gain'
+		});
+		expect(objectTarget.mode).toBe('multiply');
+		expect(objectTarget.compose).toBe('multiply');
+	});
+
+	test('accepts object targets in every target namespace', () => {
+		const targets = [
+			{ kind: 'transform', property: 'scale' },
+			{ kind: 'effects', property: 'blur' },
+			{ kind: 'paint', property: 'foreground.hue' },
+			{ kind: 'param', property: 'gain' }
+		] as const;
+		for (const target of targets) {
+			const props: ReactionProps = { target, signals: [] };
+			expect(parseReactionTarget(props.target)).toEqual(target);
+		}
+	});
+
+	test('allows child-only, mixed, empty and omitted signals plus children', () => {
+		const childOnly: ReactionProps = { target: 'transform:scale', children: snippet };
+		const mixed: ReactionProps = {
+			id: 'mixed',
+			layer: 'radial',
+			target: 'transform:scale',
+			mode: 'add',
+			compose: 'multiply',
+			signals: [
+				{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
+				{ signal: 'onset' }
+			],
+			children: snippet
+		};
+		const empty: ReactionProps = { target: 'param:gain', signals: [] };
+		const omitted: ReactionProps = { target: 'effects:blur' };
+		expect(childOnly.children).toBe(snippet);
+		expect(mixed.signals).toHaveLength(2);
+		expect(empty.signals).toEqual([]);
+		expect(omitted.signals).toBeUndefined();
+	});
+
+	test('accepts energy params with optional bounds, custom signals and full per-entry mapping', () => {
+		const props: ReactionProps = {
+			target: 'paint:foreground.hue',
+			compose: 'add',
+			signals: [
+				{ signal: 'energy' },
+				{ signal: { name: 'energy' } },
+				{ signal: { name: 'energy', params: {} } },
+				{ signal: { name: 'energy', params: { minHz: 20 } } },
+				{ signal: { name: 'energy', params: { maxHz: 200 } } },
+				{ signal: { name: 'energy', params: { minHz: 20, maxHz: 200 } } },
+				{ signal: customSignal('kickDrive') },
+				{
+					signal: 'beat',
+					range: [0, 1],
+					curve: [0.2, 0, 0.8, 1],
+					to: [1, 1.2],
+					attack: 0.004,
+					release: 0.16,
+					smoothing: 0.08,
+					threshold: { on: 0.4, off: 0.2 }
+				}
+			]
+		};
+		expect(props.signals).toHaveLength(8);
+	});
+});
+
+describe('ReactionProps type rejections', () => {
+	test('rejects legacy flat props, invalid reaction fields and removed bandEnergy', () => {
+		const children = snippet;
+
+		// @ts-expect-error -- legacy flat `signal` prop is removed.
+		const legacySignal: ReactionProps = { target: 'transform:scale', signal: 'onset' };
+		// @ts-expect-error -- legacy flat `to` prop is removed.
+		const legacyTo: ReactionProps = { target: 'transform:scale', to: [0, 1] };
+		// @ts-expect-error -- legacy flat `range` prop is removed.
+		const legacyRange: ReactionProps = { target: 'transform:scale', range: [0, 1] };
+		// @ts-expect-error -- legacy flat `curve` prop is removed.
+		const legacyCurve: ReactionProps = { target: 'transform:scale', curve: 'ease' };
+		// @ts-expect-error -- legacy flat `attack` prop is removed.
+		const legacyAttack: ReactionProps = { target: 'transform:scale', attack: 0.1 };
+		// @ts-expect-error -- legacy flat `release` prop is removed.
+		const legacyRelease: ReactionProps = { target: 'transform:scale', release: 0.2 };
+		// @ts-expect-error -- legacy flat `smoothing` prop is removed.
+		const legacySmoothing: ReactionProps = { target: 'transform:scale', smoothing: 0.1 };
+		// @ts-expect-error -- legacy flat `threshold` prop is removed.
+		const legacyThreshold: ReactionProps = { target: 'transform:scale', threshold: 0.5 };
+		// @ts-expect-error -- missing required target.
+		const missingTarget: ReactionProps = { signals: [{ signal: 'energy' }] };
+		// @ts-expect-error -- invalid reaction mode literal.
+		const badMode: ReactionProps = { target: 'transform:scale', mode: 'max' };
+		// @ts-expect-error -- invalid reaction compose literal.
+		const badCompose: ReactionProps = { target: 'transform:scale', compose: 'max' };
+		const bandSignal: ReactionProps = {
+			target: 'transform:scale',
+			// @ts-expect-error -- bandEnergy is removed from signal refs.
+			signals: [{ signal: 'bandEnergy' }]
+		};
+		const bandObject: ReactionProps = {
+			target: 'transform:scale',
+			// @ts-expect-error -- bandEnergy object refs are rejected too.
+			signals: [{ signal: { name: 'bandEnergy', params: { minHz: 20, maxHz: 200 } } }]
+		};
+		// @ts-expect-error -- children must be a Snippet, not arbitrary markup/value.
+		const badChildren: ReactionProps = { target: 'transform:scale', children: 'nope' };
+
+		expect([children]).toHaveLength(1);
+		expect([
+			legacySignal,
+			legacyTo,
+			legacyRange,
+			legacyCurve,
+			legacyAttack,
+			legacyRelease,
+			legacySmoothing,
+			legacyThreshold,
+			missingTarget,
+			badMode,
+			badCompose,
+			bandSignal,
+			bandObject,
+			badChildren
+		]).toHaveLength(14);
+	});
+});
+
+describe('SignalProps type rejections', () => {
+	test('accepts minimal and fully specified signal props', () => {
+		const minimal: SignalProps = { signal: 'energy' };
+		const energyBounds: SignalProps = {
+			signal: { name: 'energy', params: { minHz: 40, maxHz: 140 } }
+		};
+		const custom: SignalProps = { signal: customSignal('kickDrive') };
+		const full: SignalProps = {
+			signal: 'beat',
+			to: [1, 1.2],
+			range: [0, 1],
+			curve: 'smoothstep',
+			attack: 0.004,
+			release: 0.16,
+			smoothing: 0.08,
+			threshold: 0.5
+		};
+		const scalarTo: SignalProps = { signal: 'onset', to: 2, threshold: { on: 0.4, off: 0.2 } };
+		expect([minimal, energyBounds, custom, full, scalarTo]).toHaveLength(5);
+	});
+
+	test('rejects invalid Signal props', () => {
+		const children = snippet;
+
+		// @ts-expect-error -- signal is required.
+		const missingSignal: SignalProps = { to: [0, 1] };
+		// @ts-expect-error -- mode is reaction-level, not a Signal prop.
+		const mode: SignalProps = { signal: 'energy', mode: 'add' };
+		// @ts-expect-error -- compose is reaction-level, not a Signal prop.
+		const compose: SignalProps = { signal: 'energy', compose: 'multiply' };
+		// @ts-expect-error -- id is reaction-level, not a Signal prop.
+		const id: SignalProps = { signal: 'energy', id: 'x' };
+		// @ts-expect-error -- children are not accepted on Signal.
+		const badChildren: SignalProps = { signal: 'energy', children };
+		// @ts-expect-error -- unknown props are rejected.
+		const unknown: SignalProps = { signal: 'energy', gain: 2 };
+		// @ts-expect-error -- to must be a number or [number, number] tuple.
+		const badTo: SignalProps = { signal: 'energy', to: 'wide' };
+		// @ts-expect-error -- to tuple must contain numbers.
+		const badToTuple: SignalProps = { signal: 'energy', to: [0, '1'] };
+		// @ts-expect-error -- curve literals are checked.
+		const badCurve: SignalProps = { signal: 'energy', curve: 'bogus' };
+		// @ts-expect-error -- bandEnergy is removed.
+		const bandSignal: SignalProps = { signal: 'bandEnergy' };
+		// @ts-expect-error -- params on paramless built-ins are rejected.
+		const paramlessParams: SignalProps = { signal: { name: 'onset', params: { on: 1 } } };
+
+		expect([
+			missingSignal,
+			mode,
+			compose,
+			id,
+			badChildren,
+			unknown,
+			badTo,
+			badToTuple,
+			badCurve,
+			bandSignal,
+			paramlessParams
+		]).toHaveLength(11);
+	});
+});
