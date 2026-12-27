@@ -261,8 +261,9 @@ source in Kymo.
 (`defaults`, `validate`) schemas plus an optional `data.spectrum(view)` request. The engine owns composition, lifecycle
 and reactions; it resolves layer-owned config and passes resolved values per frame. Colors are data values
 (`string | Color | Gradient`), palettes are semantic role bundles, and pre-configured presets are plain objects
-exported from `src/lib/core/presets.ts` with no runtime name lookup or `accent` preset. Reactions target numeric leaves
-via `param:<dot.path>` and `paint:<dot.path>`; resolved color LUTs refresh after paint overrides. Non-spectral layers
+exported from `src/lib/core/presets.ts`; a later built-in preset registry resolves ids/names to those values without
+changing paint value resolution, and there is still no `accent` preset. Reactions target numeric leaves via
+`param:<dot.path>` and `paint:<dot.path>`; resolved color LUTs refresh after paint overrides. Non-spectral layers
 allocate no `AnalyzerView` and use waveform snapshot/raw/window helpers.
 
 **Why.** Layer vocabularies collide when forced into one token (modes, directions, duplicate widths, hardcoded chart

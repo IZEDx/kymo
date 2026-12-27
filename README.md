@@ -9,11 +9,11 @@ layers and reactions, including 3D ones, without changing the engine.
 
 It is a single package with three public entries:
 
-| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                      |
-| --------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                      |
-| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values and presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                             |
+| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
+| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                       |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -200,23 +200,80 @@ stops only; each layer maps its own data or spatial coordinate to the gradient. 
 factories or plain object literals. Invalid or non-color inputs resolve to the fallback color as an opaque single-stop
 ramp: the fallback's alpha, `hue` and `opacity` are not inherited.
 
-Pre-configured values are plain importable objects exported from `kymo`; there is no palette-name lookup at runtime:
-
-- Gradients: `TransGradient`, `RainbowGradient`, `EmberGradient`.
-- Palette bundles: `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette` (`Palette` values bundle
-  optional semantic roles such as `background`, `foreground` and `accent`).
-- Layers with a `palette` convenience field resolve explicit role fields first and otherwise pick palette roles.
-  Applications pass their own accent/theme colors as ordinary `ColorInput` values; there is no built-in `accent`
-  preset or palette name.
+Built-in presets are frozen importable values with discoverable metadata. They are also registered by stable
+kebab-case id (`GRADIENT_PRESETS`/`PALETTE_PRESETS`); lookup by id or display name returns metadata plus the resolved
+value. Paint fields still accept only `ColorInput` values, not preset id strings: resolve a preset first and pass the
+returned `Gradient`/`Palette` (or use the direct named export).
 
 ```ts
-import { color, gradient, RainbowGradient } from 'kymo';
+import {
+	color,
+	gradient,
+	RainbowGradient,
+	createDefaultPresetRegistry,
+	getGradientPreset,
+	getPalettePreset,
+	listGradientPresets,
+	listPalettePresets,
+	resolveGradientPreset,
+	resolvePalettePreset
+} from 'kymo';
 
 const sunset = gradient([color('#fb923c'), { color: '#f43f5e', at: 0.8 }], { hue: 10 });
 const stripe = color('#7c8cf8', { hue: -15, opacity: 0.9 });
 // Any ColorInput prop accepts a string, Color or Gradient directly:
 const paint = { style: 'line', foreground: RainbowGradient }; // or foreground: sunset / stripe
+
+// Enumerate metadata OR resolve an id/name to a value for paint:
+const gradients = listGradientPresets(); // readonly GradientPreset[]
+const palettes = listPalettePresets(); // readonly PalettePreset[]
+const viridis = resolveGradientPreset('viridis'); // Gradient | undefined
+const palette = resolvePalettePreset('Brewer Set 2'); // Palette | undefined
+const turbo = getGradientPreset('turbo'); // GradientPreset metadata + gradient
+const defaultInfo = getPalettePreset('default'); // PalettePreset metadata + palette
+// gradients[0] has { id, kind: 'gradient', name, description, category, tags, provenance, gradient }
+// palettes[0] has { id, kind: 'palette', name, description, category, tags, provenance, palette }
+// Unknown ids/names return undefined. Registry lookup is exact id, case-insensitive id, then display name.
+
+// Custom registry: starts from built-ins, supports custom presets and explicit id overrides:
+const presets = createDefaultPresetRegistry().registerGradient(
+	{
+		id: 'my-glow',
+		kind: 'gradient',
+		name: 'My Glow',
+		description: 'Application-specific accent gradient.',
+		category: 'modern',
+		tags: ['custom'],
+		provenance: { origin: 'kymo', license: 'MIT' },
+		gradient: gradient(['#22d3ee', '#a78bfa'])
+	},
+	// Omit or pass { override: false } to throw on duplicate ids/names; { override: true } replaces the same id.
+	{ override: false }
+);
+const custom = presets.resolveGradient('my-glow');
 ```
+
+Built-in gradients (direct exports in parentheses):
+
+- `trans` (`TransGradient`), `rainbow` (`RainbowGradient`), `ember` (`EmberGradient`), `viridis` (`ViridisGradient`),
+  `magma` (`MagmaGradient`), `inferno` (`InfernoGradient`), `plasma` (`PlasmaGradient`), `cividis`
+  (`CividisGradient`), `turbo` (`TurboGradient`), `brewer-blues` (`BrewerBluesGradient`), `brewer-spectral`
+  (`BrewerSpectralGradient`), `aurora` (`AuroraGradient`), `pastel-sky` (`PastelSkyGradient`), `neon-dusk`
+  (`NeonDuskGradient`) and `soft-rainbow` (`SoftRainbowGradient`).
+
+Built-in palettes (direct exports in parentheses):
+
+- `default` (`DefaultPalette`), `trans` (`TransPalette`), `rainbow` (`RainbowPalette`), `ember` (`EmberPalette`),
+  `midnight` (`MidnightPalette`), `daylight` (`DaylightPalette`), `pastel-bloom` (`PastelBloomPalette`), `neon-noir`
+  (`NeonNoirPalette`), `aurora-night` (`AuroraNightPalette`), `soft-rainbow` (`SoftRainbowPalette`), `brewer-set2`
+  (`BrewerSet2Palette`), `brewer-dark2` (`BrewerDark2Palette`), `brewer-blues` (`BrewerBluesPalette`) and
+  `brewer-spectral` (`BrewerSpectralPalette`).
+
+Palette values bundle optional semantic roles such as `background`, `foreground` and `accent` (qualitative Brewer
+palettes also expose `series1`-`series8` roles). Layers with a `palette` convenience field resolve explicit role
+fields first and otherwise pick palette roles. Applications may pass their own accent/theme colors as ordinary
+`ColorInput` values. Exact provenance and licensing for every third-party-derived preset (viridis family, cividis,
+turbo and ColorBrewer) is recorded in [CREDITS.md](CREDITS.md).
 
 ### Svelte components
 
@@ -377,7 +434,7 @@ client-only.
 | Path               | Contents                                                                                                                                                                                                                                                          |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/lib/analysis` | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
-| `src/lib/core`     | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model and presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                                                 |
+| `src/lib/core`     | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
 | `src/lib/render`   | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                                                                            |
 | `src/lib/svelte`   | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
 | `src/lib/index.ts` | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
@@ -401,8 +458,8 @@ Kymo has no runtime dependency on `runed` (the getter-input pattern is implement
 
 ## License and credits
 
-Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attribution and usage terms are in
-[CREDITS.md](CREDITS.md).
+Kymo is licensed under the MIT License; see [LICENSE](LICENSE). Demo track attribution and usage terms plus
+third-party color-preset provenance, copyright notices and licenses are in [CREDITS.md](CREDITS.md).
 
 ## Pitfalls
 

@@ -242,9 +242,11 @@ exact canvas-fraction box of each preset.
 - Shared render helpers are opt-in imports from `kymo`: `createViewTexture`, `createWaveTexture`,
   `createRampTexture`, `createShaderMaterial`, `createFrameUniforms`, `updateFrameUniforms`, `applyBlendMode`,
   `applyMaterialState`, `disposeObject`, and GLSL snippets `RAMP_GLSL`, `DATA_GLSL`, `LINE_GLSL`, `VERTEX_SHADER`.
-  Color/gradient/palette helpers and presets come from `kymo` (`color`, `gradient`, `resolveColor`, `colorCss`,
-  `sampleColor`, `TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`, `RainbowPalette`,
-  `EmberPalette`, `DefaultPalette`). Pure geometry/state helpers live beside their concern
+  Color/gradient/palette helpers, presets and the preset registry come from `kymo` (`color`, `gradient`,
+  `resolveColor`, `colorCss`, `sampleColor`, `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `getGradientPreset`,
+  `resolveGradientPreset`, `createDefaultPresetRegistry`, `TransGradient`, `RainbowGradient`, `EmberGradient`,
+  `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette`; see `src/lib/core/presets.ts` for all preset
+  exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
   `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
   `src/lib/render/layers/spatial-helpers.ts`).
@@ -252,6 +254,65 @@ exact canvas-fraction box of each preset.
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer is sorted below data
 layers and replaces any existing backdrop.
+
+## Use and customize color presets
+
+Built-in gradients and palettes are frozen plain values plus discoverable metadata registered by stable kebab-case
+id. Enumerate the registry or resolve a selection instead of hardcoding color values:
+
+```ts
+import {
+	createDefaultPresetRegistry,
+	getGradientPreset,
+	listGradientPresets,
+	resolveGradientPreset,
+	resolvePalettePreset,
+	resolveColor
+} from 'kymo';
+
+// Every entry has { id, kind, name, description, category, tags, provenance, gradient | palette }.
+const gradients = listGradientPresets(); // readonly GradientPreset[] (also exported as GRADIENT_PRESETS)
+const scientific = gradients.filter((preset) => preset.category === 'scientific');
+const viridisInfo = getGradientPreset('viridis'); // GradientPreset | undefined
+const viridis = resolveGradientPreset('Viridis'); // Gradient | undefined (id/name lookup)
+const palette = resolvePalettePreset('brewer-set2'); // Palette | undefined
+
+// Paint fields accept ColorInput values, not preset id strings:
+const paint = { style: 'line', palette };
+const ramp = viridis ? resolveColor(viridis) : undefined; // ResolvedColor with LUT
+```
+
+Lookup checks exact id, lowercase id, then case-insensitive display name; an empty or unknown query returns
+`undefined`. `getGradientPreset`/`resolveGradientPreset` and `getPalettePreset`/`resolvePalettePreset` use the built-in
+sets (`listGradientPresets()` returns `GRADIENT_PRESETS`, `listPalettePresets()` returns `PALETTE_PRESETS`).
+`resolveColor` treats preset id strings as invalid colors and falls back as documented in
+`docs/architecture.md`, while registry registration throws on empty metadata, invalid ids, duplicate ids or
+display-name collisions.
+
+For a custom registry, start from the built-ins and register additional presets or explicitly override an existing id:
+
+```ts
+import { createDefaultPresetRegistry, gradient } from 'kymo';
+
+const presets = createDefaultPresetRegistry().registerGradient(
+	{
+		id: 'my-glow',
+		kind: 'gradient',
+		name: 'My Glow',
+		description: 'Application accent gradient.',
+		category: 'modern',
+		tags: ['custom'],
+		provenance: { origin: 'kymo', license: 'MIT' },
+		gradient: gradient(['#22d3ee', '#a78bfa'])
+	},
+	{ override: false } // true replaces the same id in place; name collisions with another id still throw
+);
+```
+
+Custom `GradientPreset`/`PalettePreset` entries need kebab-case ids, non-empty names/descriptions/categories, a string
+tag array, provenance with `origin` `'kymo'` or `'third-party'`, and a non-empty gradient stop list or palette role
+bundle. Preset metadata records third-party source, URL, license and modifications; exact notices are in
+[CREDITS.md](../CREDITS.md).
 
 ## Add a reaction
 
@@ -445,7 +506,8 @@ on disposal, and never closes a caller-supplied context. Reuse the analyzer or p
   layers with layer-owned params/paint/view schemas and optional spectral data requests.
 - `Reaction` objects or the `<Reaction>` component (with `signals` arrays and/or child `<Signal>` components) for
   binding one or more signals to engine, paint or param numeric path targets with reaction-level `mode`/`compose`.
-- `Color`/`Gradient`/`Palette` data values, helper factories and exported presets from `kymo` for styling.
+- `Color`/`Gradient`/`Palette` data values, helper factories, frozen built-in presets and the `PresetRegistry`
+  discovery/override API from `kymo` for styling.
 - `analyzer.registerSignal(...)` for named signals; typed reaction refs use built-in names including `energy` with
   optional `{ minHz?, maxHz? }` bounds, `customSignal('name')`, or `SignalParamsMap` declaration merging; equivalent
   refs share a canonical cache key, handle and trigger state.

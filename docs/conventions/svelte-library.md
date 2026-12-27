@@ -62,9 +62,12 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   passed to pages through a context getter.
 - Layer-owned config types flow into wrappers: component props type `params`, `paint` and `view` from each layer
   definition using `PartialConfig`, which keeps `Color`, `Gradient` and `Palette` values whole; wrappers for layers
-  without view options omit the `view` prop. Color inputs accept `string | Color | Gradient`; presets are importable
-  objects from `kymo` (`TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`, `RainbowPalette`,
-  `EmberPalette`, `DefaultPalette`), not palette-name strings.
+  without view options omit the `view` prop. Color inputs accept `string | Color | Gradient`; presets are frozen
+  importable objects from `kymo` (`TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`,
+  `RainbowPalette`, `EmberPalette`, `DefaultPalette` and the extended built-in set), not implicit palette-name
+  strings in paint fields. Consumers may enumerate or look up metadata with `listGradientPresets`/
+  `listPalettePresets` and `resolveGradientPreset`/`resolvePalettePreset`, or create custom/overriding registries
+  with `PresetRegistry`/`createDefaultPresetRegistry`.
 - Reactive layer config props have uniform semantics: omitted/`undefined` props use defaults (or inherit analyzer
   pre-analysis for an omitted `preAnalysis`) on creation and leave the current value unchanged on updates; `{}` for
   `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override;

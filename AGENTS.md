@@ -33,9 +33,10 @@ stylistic visualizers, and must stay extensible for future layers and 3D visuali
 ## Current work
 
 All v1 and follow-up work is implemented: in-house pre-analysis, the shared analyzer/views/signals/reactions engine
-(including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model and importable presets,
-path-based reactions and multi-signal reactions with reaction-level `mode`/`compose` and merged `energy` optional
-bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`, `radial-spectrum`,
+(including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
+their metadata registry, path-based reactions and multi-signal reactions with reaction-level `mode`/`compose` and
+merged `energy` optional bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`,
+`radial-spectrum`,
 `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), composable Svelte components
 (`Reaction` with `signals` arrays and child `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker`
 included), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
@@ -124,9 +125,10 @@ peaks remain backlog extensions via the documented seams.
   reactively (not destructure once into static values).
 - Layers own their `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view` schemas plus optional
   `data.spectrum`; the engine owns transform/effects/visibility/z, lifecycle and reaction runtime. There is no global
-  paint token, `PaintToken`, `resolvePaint`, universal `ViewSpec`/`defaultView`, `setReactable`, string palette lookup
-  or built-in `accent` preset. Colors are `ColorInput = string | Color | Gradient`, palettes are role bundles, and
-  presets are importable objects from `src/lib/core/presets.ts`. `frame.spectrum` is only populated for layers that
+  paint token, `PaintToken`, `resolvePaint`, universal `ViewSpec`/`defaultView`, `setReactable`, implicit string
+  preset lookup in paint resolution or built-in `accent` preset. Colors are `ColorInput = string | Color | Gradient`,
+  palettes are role bundles, and presets are frozen importable objects plus the metadata registry in
+  `src/lib/core/presets.ts`. `frame.spectrum` is only populated for layers that
   declare a spectrum data request; others use waveform helpers.
 - Reactions are multi-signal (`target`, reaction-level `mode`/`compose`, ordered `signals` entries with per-entry
   shaping/state and optional `to` default `[0,1]`); empty signals are inert and multiple reactions apply sequentially.
