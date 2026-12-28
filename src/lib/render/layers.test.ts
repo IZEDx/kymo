@@ -2,10 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import {
 	videoDefinition as publicVideoDefinition,
 	imageDefinition as publicImageDefinition,
-	type ImageFit,
-	type ImagePaint,
-	type ResolvedImagePaint,
-	type ImageParams,
 	createDefaultRegistry as publicCreateDefaultRegistry,
 	type VideoParams,
 	type VideoPaint,
@@ -18,10 +14,7 @@ import {
 	type ResolvedLevelPaint,
 	type ShapeParams,
 	type ShapePaint,
-	type ResolvedShapePaint,
-	type TextParams,
-	type TextPaint,
-	type ResolvedTextPaint
+	type ResolvedShapePaint
 } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';

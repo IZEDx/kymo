@@ -41,8 +41,7 @@ merged `energy` optional bounds), three.js rendering with the twelve built-in la
 `shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
 `spatial-meters`), a discoverable layer catalogue with flat `params` UI metadata (including the video layer's
 video-only `src` URL and validation/fallback, the image layer's `src`/`fit` controls and `options` select metadata),
-in-place `Scene`
-resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
+in-place `Scene` resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 a buffered background region included, typed layer wrappers including `<Text>`), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
 seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, async

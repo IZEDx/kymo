@@ -176,8 +176,7 @@ layer.addReaction({
 
 `Scene` requires an explicit registry (`createDefaultRegistry()` registers the twelve built-in types). The built-in
 types are `video`, `image`, `level`, `shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`,
-`lookahead-waveform`, `psyscope`, `goniometer` and `spatial-meters`. Every layer owns its `params`, `paint` and `view`
-schemas; the engine owns composition
+`lookahead-waveform`, `psyscope`, `goniometer` and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
 (transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
 `add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
