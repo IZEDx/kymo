@@ -1,3 +1,5 @@
+import { runStepsSync } from './steps.js';
+const PEAK_CHUNK = 64;
 function cleanValue(v) {
     if (!Number.isFinite(v))
         return 0;
@@ -30,13 +32,19 @@ export function sanitizePeakRates(rates) {
     return result;
 }
 /**
- * Compute one signed min/max peak tier per requested rate from the mono signal. Buckets are time-uniform:
- * bucket `b` covers input samples `[b * sampleRate / pps, (b + 1) * sampleRate / pps)`, non-finite samples are
- * ignored, values are clamped to `-1..1`, and each tier's length is `ceil(duration * pps)` (at least `1`).
+ * Compute one signed min/max peak tier per requested rate from the mono signal while reporting incremental progress.
+ * Buckets are time-uniform: bucket `b` covers input samples `[b * sampleRate / pps, (b + 1) * sampleRate / pps)`,
+ * non-finite samples are ignored, values are clamped to `-1..1`, and each tier's length is `ceil(duration * pps)`
+ * (at least `1`).
  */
-export function computePeakTiers(mono, sampleRate, duration, rates) {
+export function* computePeakTiersSteps(mono, sampleRate, duration, rates) {
     const n = mono.length;
     const tiers = [];
+    let totalBuckets = 0;
+    for (const pps of rates) {
+        totalBuckets += Math.max(1, Math.ceil(duration * pps));
+    }
+    let doneBuckets = 0;
     for (const pps of rates) {
         const count = Math.max(1, Math.ceil(duration * pps));
         const min = new Array(count);
@@ -59,8 +67,20 @@ export function computePeakTiers(mono, sampleRate, duration, rates) {
             }
             min[b] = cleanValue(lo === Infinity ? 0 : lo);
             max[b] = cleanValue(hi === -Infinity ? 0 : hi);
+            doneBuckets++;
+            if (doneBuckets % PEAK_CHUNK === 0 || doneBuckets === totalBuckets) {
+                yield doneBuckets / totalBuckets;
+            }
         }
         tiers.push({ peaksPerSecond: pps, min, max });
     }
     return tiers;
+}
+/**
+ * Compute one signed min/max peak tier per requested rate from the mono signal. Buckets are time-uniform:
+ * bucket `b` covers input samples `[b * sampleRate / pps, (b + 1) * sampleRate / pps)`, non-finite samples are
+ * ignored, values are clamped to `-1..1`, and each tier's length is `ceil(duration * pps)` (at least `1`).
+ */
+export function computePeakTiers(mono, sampleRate, duration, rates) {
+    return runStepsSync(computePeakTiersSteps(mono, sampleRate, duration, rates));
 }

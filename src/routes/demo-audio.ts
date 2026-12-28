@@ -1,5 +1,5 @@
 import { asset } from '$app/paths';
-import { analyzeAudio, type PreAnalysis } from '#lib/analysis/index.js';
+import { analyzeAudioAsync, type AnalysisProgress, type PreAnalysis } from '#lib/analysis/index.js';
 
 export type DemoTrack = {
 	/** Stable identifier used as the option value in the demo track selector. */
@@ -56,45 +56,177 @@ export const DEMO_AUDIO_URL = DEMO_TRACKS[DEFAULT_TRACK_INDEX].url;
 /** Local files above this size skip browser pre-analysis and use the demo's fallback states. */
 export const PREANALYSIS_MAX_LOCAL_BYTES = 64 * 1024 * 1024;
 
-const preAnalysisCache = new Map<string, Promise<PreAnalysis>>();
+/** Options for a demo pre-analysis request: live progress updates and cooperative cancellation. */
+export type LoadDemoPreAnalysisOptions = {
+	/** Called with analysis progress updates while the track is being analyzed. */
+	onProgress?: (progress: AnalysisProgress) => void;
+	/** Cancels this caller's request; the shared decode/analyze task aborts when no subscribers remain. */
+	signal?: AbortSignal;
+};
 
-/** Decode the supplied demo track once per URL in the browser and run Kymo pre-analysis. */
-export function loadDemoPreAnalysis(url = DEMO_AUDIO_URL): Promise<PreAnalysis> {
-	const existing = preAnalysisCache.get(url);
-	if (existing) return existing;
+type PreAnalysisEntry = {
+	url: string;
+	promise: Promise<PreAnalysis>;
+	progress: AnalysisProgress | null;
+	listeners: Set<(progress: AnalysisProgress) => void>;
+	controller: AbortController;
+	subscribers: number;
+	settled: boolean;
+};
 
-	const pending = (async () => {
-		const response = await fetch(url);
-		if (!response.ok) throw new Error(`Could not load demo audio (${response.status})`);
-		const bytes = await response.arrayBuffer();
-		const AudioCtor: typeof AudioContext =
-			window.AudioContext ??
-			(window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-		const context = new AudioCtor();
-		try {
-			const buffer = await context.decodeAudioData(bytes);
-			const channels: Float32Array[] = [];
-			for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-				channels.push(buffer.getChannelData(channel));
-			}
-			return analyzeAudio(
-				{ sampleRate: buffer.sampleRate, channels },
-				{ peaksPerSecond: [16, 128] }
-			);
-		} finally {
-			void context.close().catch(() => undefined);
+const preAnalysisCache = new Map<string, PreAnalysisEntry>();
+
+function abortReason(signal: AbortSignal | undefined): Error {
+	const reason: unknown = signal?.reason;
+	if (reason instanceof Error) return reason;
+	const message =
+		typeof reason === 'string'
+			? `Pre-analysis was aborted: ${reason}`
+			: 'Pre-analysis was aborted.';
+	const error = new Error(message);
+	error.name = 'AbortError';
+	return error;
+}
+
+function toError(cause: unknown): Error {
+	return cause instanceof Error ? cause : new Error(String(cause));
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+	if (signal.aborted) throw abortReason(signal);
+}
+
+async function decodeAndAnalyze(
+	url: string,
+	signal: AbortSignal,
+	onProgress: (progress: AnalysisProgress) => void
+): Promise<PreAnalysis> {
+	const response = await fetch(url, { signal });
+	if (!response.ok) throw new Error(`Could not load demo audio (${response.status})`);
+	const bytes = await response.arrayBuffer();
+	throwIfAborted(signal);
+	const AudioCtor: typeof AudioContext =
+		window.AudioContext ??
+		(window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+	const context = new AudioCtor();
+	try {
+		const buffer = await context.decodeAudioData(bytes);
+		throwIfAborted(signal);
+		const channels: Float32Array[] = [];
+		for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+			channels.push(buffer.getChannelData(channel));
 		}
-	})().catch((cause: unknown) => {
-		preAnalysisCache.delete(url);
-		throw cause;
-	});
+		return await analyzeAudioAsync(
+			{ sampleRate: buffer.sampleRate, channels },
+			{ peaksPerSecond: [16, 128], signal, onProgress }
+		);
+	} finally {
+		void context.close().catch(() => undefined);
+	}
+}
 
-	preAnalysisCache.set(url, pending);
-	return pending;
+function createEntry(url: string): PreAnalysisEntry {
+	const controller = new AbortController();
+	const listeners = new Set<(progress: AnalysisProgress) => void>();
+	let resolvePromise!: (value: PreAnalysis) => void;
+	let rejectPromise!: (reason?: unknown) => void;
+	const promise = new Promise<PreAnalysis>((resolve, reject) => {
+		resolvePromise = resolve;
+		rejectPromise = reject;
+	});
+	const entry: PreAnalysisEntry = {
+		url,
+		promise,
+		progress: null,
+		listeners,
+		controller,
+		subscribers: 0,
+		settled: false
+	};
+	void (async () => {
+		try {
+			const result = await decodeAndAnalyze(url, controller.signal, (progress) => {
+				entry.progress = progress;
+				for (const listener of listeners) listener(progress);
+			});
+			entry.settled = true;
+			resolvePromise(result);
+		} catch (cause) {
+			entry.settled = true;
+			if (preAnalysisCache.get(url) === entry) preAnalysisCache.delete(url);
+			rejectPromise(cause);
+		} finally {
+			listeners.clear();
+		}
+	})();
+	return entry;
+}
+
+function subscribe(
+	entry: PreAnalysisEntry,
+	options: LoadDemoPreAnalysisOptions | undefined
+): Promise<PreAnalysis> {
+	const signal = options?.signal;
+	if (signal?.aborted) return Promise.reject(abortReason(signal));
+	const onProgress = options?.onProgress;
+	entry.subscribers++;
+	if (onProgress) {
+		entry.listeners.add(onProgress);
+		if (entry.progress) onProgress(entry.progress);
+	}
+	return new Promise<PreAnalysis>((resolve, reject) => {
+		let active = true;
+		const release = () => {
+			if (!active) return;
+			active = false;
+			entry.subscribers = Math.max(0, entry.subscribers - 1);
+			if (onProgress) entry.listeners.delete(onProgress);
+			signal?.removeEventListener('abort', handleAbort);
+		};
+		const handleAbort = () => {
+			release();
+			if (!entry.settled && entry.subscribers === 0) {
+				if (preAnalysisCache.get(entry.url) === entry) preAnalysisCache.delete(entry.url);
+				entry.controller.abort(signal?.reason);
+			}
+			reject(abortReason(signal));
+		};
+		signal?.addEventListener('abort', handleAbort, { once: true });
+		entry.promise.then(
+			(result) => {
+				release();
+				resolve(result);
+			},
+			(cause) => {
+				release();
+				reject(toError(cause));
+			}
+		);
+	});
+}
+
+/**
+ * Decode the supplied demo track once per URL in the browser and run cooperative Kymo pre-analysis.
+ * The shared analysis yields to the event loop between slices; progress listeners receive `AnalysisProgress`
+ * updates and `signal` can cancel the request when no subscribers remain.
+ */
+export function loadDemoPreAnalysis(
+	url = DEMO_AUDIO_URL,
+	options?: LoadDemoPreAnalysisOptions
+): Promise<PreAnalysis> {
+	let entry = preAnalysisCache.get(url);
+	if (!entry) {
+		entry = createEntry(url);
+		preAnalysisCache.set(url, entry);
+	}
+	return subscribe(entry, options);
 }
 
 /** Load pre-analysis for a track, rejecting local files above the size guard without fetching or decoding them. */
-export function loadDemoPreAnalysisForTrack(track: DemoTrack): Promise<PreAnalysis> {
+export function loadDemoPreAnalysisForTrack(
+	track: DemoTrack,
+	options?: LoadDemoPreAnalysisOptions
+): Promise<PreAnalysis> {
 	if (track.local && track.size !== undefined && track.size > PREANALYSIS_MAX_LOCAL_BYTES) {
 		return Promise.reject(
 			new Error(
@@ -102,12 +234,15 @@ export function loadDemoPreAnalysisForTrack(track: DemoTrack): Promise<PreAnalys
 			)
 		);
 	}
-	return loadDemoPreAnalysis(track.url);
+	return loadDemoPreAnalysis(track.url, options);
 }
 
 /** Drop a cached pre-analysis entry, for example after revoking a local file's object URL. */
 export function forgetDemoPreAnalysis(url: string): void {
+	const entry = preAnalysisCache.get(url);
+	if (!entry) return;
 	preAnalysisCache.delete(url);
+	if (!entry.settled) entry.controller.abort();
 }
 
 /** Turn the low-resolution pre-analysis peak tier into normalized waveform-seeker amplitudes. */

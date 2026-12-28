@@ -1,3 +1,4 @@
+import { type ProgressSteps } from './steps.js';
 /**
  * Short-window STFT features used for onset and tempo detection.
  */
@@ -48,11 +49,20 @@ export type ChromaOptions = SpectrumOptions & {
  */
 export declare function resolveHarmonicAttenuation(value: boolean | number | undefined): number;
 /**
+ * Incremental onset STFT pass: positive spectral flux and flux-weighted spectral centroid per frame, yielding stage
+ * progress in `0..1`.
+ */
+export declare function computeOnsetFeaturesSteps(samples: Float32Array, sampleRate: number, options: SpectrumOptions): ProgressSteps<OnsetFeatures>;
+/**
  * Short-window STFT pass for onset detection: positive spectral flux and flux-weighted spectral centroid per frame.
  * Frames are centered at `t * hopSize`, with one pre-roll frame to soften the file-start boundary; out-of-range
  * samples are zero-padded and the returned `odf`/`centroid` arrays have length `frameCount`.
  */
 export declare function computeOnsetFeatures(samples: Float32Array, sampleRate: number, options: SpectrumOptions): OnsetFeatures;
+/**
+ * Incremental longer-window chroma/key STFT pass, yielding stage progress in `0..1`.
+ */
+export declare function computeChromaFeaturesSteps(samples: Float32Array, sampleRate: number, options: ChromaOptions): ProgressSteps<ChromaFeatures>;
 /**
  * Longer-window STFT pass for chroma/key: locally maximal harmonic peaks between 55 and 2100 Hz are parabolic-
  * interpolated in log magnitude, accumulated into a 120-bin pitch histogram (10 bins per semitone) and a weight-

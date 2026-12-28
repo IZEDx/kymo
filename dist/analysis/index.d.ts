@@ -1,8 +1,8 @@
-import type { AnalysisInput, AnalysisOptions, PreAnalysis } from './types.js';
+import type { AnalysisInput, AnalysisOptions, AnalyzeAudioAsyncOptions, PreAnalysis } from './types.js';
 import { KEY_PROFILES } from './key-profiles.js';
 import { parsePreAnalysis, serializePreAnalysis } from './validate.js';
 import { openKeyOf } from './open-key.js';
-export type { AnalysisInput, AnalysisOptions, BeatGrid, KeyEstimate, Onset, PeakTier, PreAnalysis } from './types.js';
+export type { AnalysisInput, AnalysisOptions, AnalysisProgress, AnalysisStage, AnalyzeAudioAsyncOptions, BeatGrid, KeyEstimate, Onset, PeakTier, PreAnalysis } from './types.js';
 export type { KeyProfile, KeyProfileId } from './key-profiles.js';
 export { parsePreAnalysis, serializePreAnalysis, openKeyOf };
 export { KEY_PROFILES };
@@ -31,5 +31,24 @@ export { KEY_PROFILES };
  * `keyHarmonicAttenuation` opts into peak-matched harmonic attenuation (`true` -> `0.5`, positive finite numbers
  * clamp to `0..1`); temporal median/HPSS, frequency-range restriction and per-frame L2 normalization are intentionally
  * not implemented. The returned value is pure data with finite numbers and passes `parsePreAnalysis`.
+ *
+ * This synchronous call blocks the calling thread for the full analysis. On browser main threads or latency-sensitive
+ * servers use `analyzeAudioAsync`, which computes the identical result cooperatively across event-loop slices.
  */
 export declare function analyzeAudio(input: AnalysisInput, options?: AnalysisOptions): PreAnalysis;
+/**
+ * Cooperative non-blocking counterpart to `analyzeAudio`.
+ *
+ * Resolves with the exact same `PreAnalysis` value as `analyzeAudio(input, options)` for the same input and options,
+ * but advances the pipeline in incremental slices (mix, peaks, resample, onset STFT/detection, tempo, chroma STFT,
+ * key) and yields to the host event loop whenever `yieldEveryMs` (default `8` ms) is exhausted. Invalid input rejects
+ * with the same `TypeError`/`Error` as `analyzeAudio`. Works in Node and browsers with no browser globals or runtime
+ * dependencies: the default yield uses `globalThis.scheduler.yield()` when available and `setTimeout(0)` otherwise.
+ *
+ * Optional `AnalyzeAudioAsyncOptions` add `yieldEveryMs` (slice budget; `0` yields after every incremental work
+ * unit), `yieldTo` (custom yield hook), `onProgress` (monotone `{ stage, stageProgress, fraction }` snapshots,
+ * ending with `stage: 'complete'`) and `signal` (`AbortSignal` cooperative cancellation). On servers, limit
+ * concurrent analyses with a queue/semaphore and/or abort signals: slices are cooperative on one thread rather than
+ * separate worker threads, so concurrent calls share that thread's CPU.
+ */
+export declare function analyzeAudioAsync(input: AnalysisInput, options?: AnalyzeAudioAsyncOptions): Promise<PreAnalysis>;

@@ -44,8 +44,8 @@ video-only `src` URL and validation/fallback, the image layer's `src`/`fit` cont
 in-place `Scene` resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 a buffered background region included, typed layer wrappers including `<Text>`), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
-seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, async
-top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
+seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, cooperative
+`analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted; no specification is active. The demo is also built as a static
 GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
@@ -73,20 +73,24 @@ peaks remain backlog extensions via the documented seams.
 
 ## Pitfalls
 
-- SvelteKit 3 uses `vite.config.ts`; do not add `svelte.config.js`. The demo enables Svelte's
-  `experimental: { async: true }` compiler option for top-level `await` in route components, and
-  `src/routes/+layout.ts` sets `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are
-  client-only. Keep them together with the demo's `loadDemoPreAnalysis()` path.
+- SvelteKit 3 uses `vite.config.ts`; do not add `svelte.config.js`. `src/routes/+layout.ts` sets
+  `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are client-only. Keep demo loading on
+  the layout's cooperative `analyzeAudioAsync` path (`loadDemoPreAnalysisForTrack` with `AbortController` and
+  `onProgress`); pages render immediately without route top-level `await` and read pre-analysis/progress from the
+  shared context. Do not reintroduce synchronous `analyzeAudio` on the browser main thread or Svelte's experimental
+  async compiler flag only for route loading.
 - The demo shell layout owns the sidebar and the single persistent hidden `<audio preload="auto">` in the sticky player
   at the bottom of the sidebar, passed to pages via the live context getter in `src/routes/demo-audio-context.ts`.
   `src/routes/DemoPlayer.svelte` owns the selectable four-track list plus `Open local file…` picker,
   `WaveformSeeker`, transport buttons and volume/mute controls; `src/routes/demo-player-context.ts` exposes the
-  current track and reactive pre-analysis status/data. Local files play through the same shared audio element and
-  use an object URL revoked on replacement/unmount; pre-analysis is skipped above 64 MiB with fallback UI. Pages must read both context getters synchronously before any top-level `await`, call
-  `useMediaAnalyzer` themselves with the shared demo `AudioContext` from `src/routes/demo-audio-source.ts` (one
-  cached `MediaElementAudioSourceNode` per element) and `preAnalysis: () => player.preAnalysis`, show a visible alert
-  on `binding.error`, and mount `<Scene>` only once the analyzer is ready. Switching tracks reuses the same element
-  and source node, refreshes metadata/duration/waveform/pre-analysis, and preserves play intent. The fullscreen demo
+  current track and reactive pre-analysis status/progress/data/error. Local files play through the same shared audio
+  element and use an object URL revoked on replacement/unmount; pre-analysis is skipped above 64 MiB with fallback
+  UI. Pages render immediately, read both context getters synchronously, call `useMediaAnalyzer` themselves with the
+  shared demo `AudioContext` from `src/routes/demo-audio-source.ts` (one cached `MediaElementAudioSourceNode` per
+  element) and `preAnalysis: () => player.preAnalysis`, show a visible alert on `binding.error`, and mount `<Scene>`
+  once the analyzer is ready (waveform/psyscope also wait for ready-or-unavailable pre-analysis and show
+  progress/loading UI). Switching tracks reuses the same element and source node, aborts the previous pre-analysis
+  request, refreshes metadata/duration/waveform/pre-analysis/progress, and preserves play intent. The fullscreen demo
   stays inside the layout content area beside the sidebar (no fixed viewport overlay). Do not reintroduce per-page
   audio elements, a bottom player bar, a back button, or an element-owning analyzer wrapper component; the library
   exposes `useMediaAnalyzer` only.
@@ -113,7 +117,11 @@ peaks remain backlog extensions via the documented seams.
   commit demo output (`build-pages/`, `.svelte-kit/`) to `main` or write credentials into `.git/config`. The library
   package output `dist/` is the intentional exception tracked on `main` for GitHub installs.
 - `three` and `svelte` are optional-metadata peers; the core and analysis folders must stay free of three.js/Svelte and
-  the analysis folder must stay free of browser globals. The ESLint overrides enforce this.
+  the analysis folder must stay free of browser globals. The ESLint overrides enforce this. `analyzeAudioAsync` shares
+  the incremental generator pipeline with `analyzeAudio` so both return exact equal results; its default yield uses
+  `globalThis.scheduler.yield()` or `setTimeout(0)` (Node/browser-safe) with `yieldTo` override, `onProgress` and
+  `AbortSignal` cancellation. Keep `kymo/analysis` dependency-free and test async equivalence/progress/cancellation in
+  Node/Bun plus browser demo responsiveness.
 - Demo chrome uses direct per-icon imports from `@lucide/svelte` as a dev dependency per
   [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md); keep Lucide out of `src/lib/**` and the
   published `dist/` bundle and do not add shadcn or another icon package.

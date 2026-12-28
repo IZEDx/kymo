@@ -177,3 +177,52 @@ export type AnalysisOptions = {
      */
     keyHarmonicAttenuation?: boolean | number;
 };
+/**
+ * Progress stage reported by `analyzeAudioAsync` and its `onProgress` callback. Stages run in pipeline order
+ * (`mix` → `peaks` → `resample` → `onsets` → `tempo` → `chroma` → `key`) and end with one `'complete'` event;
+ * silent input skips the tonal/resampling stages and jumps from `peaks` to `key`/`complete`.
+ */
+export type AnalysisStage = 'mix' | 'peaks' | 'resample' | 'onsets' | 'tempo' | 'chroma' | 'key' | 'complete';
+/**
+ * Progress snapshot passed to `analyzeAudioAsync`'s `onProgress` callback. Progress is reported at stage changes and
+ * when the analysis yields to the event loop, not for every internal work unit.
+ */
+export type AnalysisProgress = {
+    /** Pipeline stage being executed, or `'complete'` for the final 100% notification. */
+    stage: AnalysisStage;
+    /** Progress within the current stage in `0..1`. */
+    stageProgress: number;
+    /** Approximate weighted overall progress in `0..1`; monotonic and reaches `1` on the `'complete'` event. */
+    fraction: number;
+};
+/**
+ * Options for `analyzeAudioAsync`: every synchronous `AnalysisOptions` tuning knob plus cooperative scheduling,
+ * progress and cancellation controls. The async function returns the same JSON-serialisable `PreAnalysis` value as
+ * `analyzeAudio` for the same input and options.
+ */
+export type AnalyzeAudioAsyncOptions = AnalysisOptions & {
+    /**
+     * Time budget for one synchronous analysis slice in milliseconds before yielding to the event loop. Default `8`;
+     * `0` yields after every incremental work unit (useful for tests or aggressively cooperative servers). Invalid,
+     * negative or non-finite values fall back to the default. Keep this comfortably below 50 ms to avoid long tasks.
+     */
+    yieldEveryMs?: number;
+    /**
+     * Custom cooperative yield hook, e.g. `() => new Promise((resolve) => setImmediate(resolve))` on Node or an
+     * animation-frame yield in a browser. Defaults to `globalThis.scheduler.yield()` when available, otherwise
+     * `setTimeout(0)`. The hook must return (or resolve to) a promise-like value; the analysis checks for cancellation
+     * after each yield.
+     */
+    yieldTo?: () => void | Promise<void>;
+    /**
+     * Optional progress callback invoked at stage changes and before each yield, finishing with
+     * `{ stage: 'complete', stageProgress: 1, fraction: 1 }`. Exceptions thrown by the callback reject the analysis.
+     */
+    onProgress?: (progress: AnalysisProgress) => void;
+    /**
+     * Optional standard `AbortSignal` for cooperative cancellation. Aborting stops at the next incremental checkpoint
+     * and rejects with `signal.reason` (or an `AbortError` when no reason is supplied). Decoding and reading the input
+     * are caller-owned and are not cancelled by this signal.
+     */
+    signal?: AbortSignal;
+};

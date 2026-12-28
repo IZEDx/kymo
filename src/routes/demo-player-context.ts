@@ -1,5 +1,5 @@
 import { createContext } from 'svelte';
-import type { PreAnalysis } from '#lib/analysis/index.js';
+import type { AnalysisProgress, PreAnalysis } from '#lib/analysis/index.js';
 import type { DemoTrack } from './demo-audio.js';
 
 /** Loading status of the current demo track's pre-analysis. */
@@ -13,6 +13,8 @@ export type DemoPlayerContextValue = {
 	readonly preAnalysis: PreAnalysis | null;
 	/** Lifecycle state of the current track's pre-analysis request. */
 	readonly preAnalysisStatus: DemoPreAnalysisStatus;
+	/** Latest cooperative progress snapshot while pre-analysis is loading, or `null` when idle/ready/error. */
+	readonly preAnalysisProgress: AnalysisProgress | null;
 	/** Failure from the latest pre-analysis request for the current track, or `null`. */
 	readonly preAnalysisError: Error | null;
 };

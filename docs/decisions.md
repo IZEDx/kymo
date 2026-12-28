@@ -274,29 +274,20 @@ reactions uniformly cover nested fields without engine special cases.
 string palette names/`accent` were rejected because they preserve collisions and global coupling. Layers must resolve
 color inputs in their paint resolver and dispose their own resources; shared render/color helpers stay opt-in.
 
-## Svelte media-analyzer wrapper and async demo pre-analysis
+## Svelte media-analyzer wrapper and SSR opt-out
 
 - **Date:** 2026-12-20
 - **Status:** accepted
 
-**Context.** Every demo repeated `createMediaAnalyzer` lifecycle state, `onMount` cleanup and promise `.then`/`.catch`
-pre-analysis plumbing; browser-only pre-analysis ran only inside mount effects.
-
+**Context.** Demo pages repeated `createMediaAnalyzer` lifecycle state, `onMount` cleanup and promise pre-analysis plumbing.
 **Decision.** Provide `useMediaAnalyzer` in `src/lib/svelte/media-analyzer.svelte.ts` using a local `MaybeGetter<T>`
-getter convention (no `runed` dependency). Demo pages enable Svelte's `experimental: { async: true }` compiler flag,
-await the cached `loadDemoPreAnalysis()` at component top level, and disable SSR for the demo app
-(`src/routes/+layout.ts` `ssr = false`). Media element ownership lives in the demo layout shell; the library exposes
-`useMediaAnalyzer` without an element-owning wrapper component.
-
-**Why.** Getter inputs read inside effects preserve Svelte reactivity while owning creation/disposal once. Top-level
-await matches component-local pre-analysis without duplicating promise state, and SSR opt-out keeps WebGL/Web Audio/
-browser decode off the server.
-
+getter convention (no `runed` dependency), keep media ownership in the demo shell with no element-owning wrapper, and
+disable SSR in the demo (`src/routes/+layout.ts` `ssr = false`); cooperative pre-analysis loading is recorded below.
+**Why.** Getter inputs read inside effects preserve Svelte reactivity while owning creation/disposal once, and SSR
+opt-out keeps WebGL/Web Audio/browser decode off the server.
 **Alternatives and consequences.** Adding `runed`, keeping `onMount` per page, using SvelteKit `load`, and keeping SSR
-with server-side guards were rejected as extra dependency or duplicated plumbing. Consumers must read binding getters
-reactively (not destructure once), and demo routes stay client-only. An element-owning analyzer wrapper component was
-retired because it duplicated media lifecycle ownership once the demo shell owned the audio element (see the demo shell
-decision below).
+with server-side guards were rejected as extra dependency or duplicated plumbing. Read binding getters reactively;
+routes stay client-only. The element-owning wrapper was retired when the demo shell took audio ownership.
 
 ## Demo sidebar player, context audio getter and waveform seeker
 
@@ -315,7 +306,7 @@ volume icon button toggling mute plus a slider expanded on hover/focus and visib
 the last volume. Demo icons are direct per-icon `@lucide/svelte` imports as a dev-only dependency
 (`docs/conventions/lucide-svelte.md`). The layout exposes the audio element via
 `src/routes/demo-audio-context.ts` and reactive current track/pre-analysis/status/error via
-`src/routes/demo-player-context.ts`; pages read both getters synchronously before top-level await, call
+`src/routes/demo-player-context.ts`; pages read both getters synchronously, call
 `useMediaAnalyzer` with their own `fftSize`, shared demo `AudioContext` and `preAnalysis: () => player.preAnalysis`,
 alert on `binding.error` and mount `<Scene>` only when ready. `loadDemoPreAnalysis(url)` caches per track URL; track
 switching reuses the same element and source node, resets metadata/position/buffered, preserves play intent and
@@ -332,8 +323,8 @@ component to media elements. Reactive context getters and per-URL pre-analysis l
 
 **Alternatives and consequences.** Per-page audio elements, module-level audio state, keeping a native-controls bottom
 bar, element-owning analyzer wrappers, renderer-owned waveforms, and fixed fullscreen overlays were rejected for
-remounting playback, hidden state, duplicated lifecycle, coupling or scope. Pages must read context before top-level
-await because context lookup only works during synchronous initialisation. `WaveformSeeker` takes precomputed peaks
+remounting playback, hidden state, duplicated lifecycle, coupling or scope. Pages must read context synchronously
+because context lookup only works during synchronous initialisation. `WaveformSeeker` takes precomputed peaks
 and buckets long lists; the demo shows a bar fallback until pre-analysis is available, and volume/mute reset on reload.
 
 ## Radial spectrum cover image
@@ -791,8 +782,17 @@ temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and force
 **Why.** Directory-index routes plus a 404 fallback make direct deep links and reloads work without a server while
 keeping library output and base-less dev/e2e isolated; the base path is a build mode and an orphan branch keeps `main` clean.
 
-**Alternatives and consequences.** GitHub Actions Pages deployment was rejected for CI-only configuration and
-build-type settings; `adapter-auto` would not produce a deployable static build without environment selection. SSR
-was rejected because WebGL, Web Audio and browser decode are client-only (`ssr = false`). Runtime base-path detection
-and hardcoded `/kymo/` links break local dev/e2e or root deployments; force-updating `main` or committing
-`build-pages/` there was rejected (only `refs/heads/gh-pages`).
+**Alternatives and consequences.** GitHub Actions Pages deployment was rejected for CI-only configuration and build-type settings; `adapter-auto` would not produce a deployable static build without environment selection. SSR was rejected because WebGL, Web Audio and browser decode are client-only (`ssr = false`). Runtime base-path detection and hardcoded `/kymo/` links break local dev/e2e or root deployments; force-updating `main` or committing `build-pages/` there was rejected (only `refs/heads/gh-pages`).
+
+## Cooperative async pre-analysis and responsive demo loading
+
+- **Date:** 2026-12-28
+- **Status:** accepted
+
+**Context.** Demo pre-analysis of the 394 s track blocked the browser main thread for ~5.9 s after decode, freezing the UI before the waveform appeared; server ingestion also needs non-blocking analysis.
+
+**Decision.** Add `analyzeAudioAsync` beside synchronous `analyzeAudio` over one shared incremental generator pipeline, yielding after `yieldEveryMs` (default 8 ms; 0 per work unit) through `yieldTo` (default `scheduler.yield()` or `setTimeout(0)`), with monotonic `onProgress` stage snapshots, `AbortSignal` cancellation and exact result/error equivalence. The demo loads pre-analysis in the layout with progress/abort, renders immediately without route top-level await, shows loading/progress before mounting pre-analysis scenes, and drops the experimental async compiler flag.
+
+**Why.** Shared generators keep sync and async bit-identical and `kymo/analysis` Node-safe and dependency-free; time-sliced yields keep timers, input and rendering responsive in Node and Chromium.
+
+**Alternatives and consequences.** Library-internal workers were rejected because decoding/inputs vary by host and copies add weight; fixed frame-count slicing was rejected for a time budget. Slices share one thread: servers should bound concurrency or use workers for parallel CPU, and main-thread callers should not use `analyzeAudio`.

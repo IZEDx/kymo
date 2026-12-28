@@ -7,7 +7,9 @@
 	import VolumeX from '@lucide/svelte/icons/volume-x';
 	import { RainbowGradient } from '#lib/index.js';
 	import { WaveformSeeker } from '#lib/svelte/index.js';
+	import type { AnalysisProgress } from '#lib/analysis/index.js';
 	import { DEMO_TRACKS, type DemoTrack } from './demo-audio.js';
+	import type { DemoPreAnalysisStatus } from './demo-player-context.js';
 
 	type ComponentProps = {
 		/** Track currently loaded in the shared audio element. */
@@ -26,6 +28,10 @@
 		volume: number;
 		/** Whether the shared audio element is muted. */
 		muted: boolean;
+		/** Lifecycle state of the current track's cooperative pre-analysis. */
+		preAnalysisStatus: DemoPreAnalysisStatus;
+		/** Latest pre-analysis progress snapshot while loading, or `null` when idle. */
+		preAnalysisProgress: AnalysisProgress | null;
 		onselecttrack: (trackId: string) => void;
 		onlocalfile: (file: File) => void;
 		onseek: (seconds: number) => void;
@@ -47,6 +53,8 @@
 		playing,
 		volume,
 		muted,
+		preAnalysisStatus,
+		preAnalysisProgress,
 		onselecttrack,
 		onlocalfile,
 		onseek,
@@ -58,6 +66,9 @@
 	}: ComponentProps = $props();
 
 	let fileInput = $state<HTMLInputElement | null>(null);
+	const analysisPercent = $derived(
+		Math.round(Math.min(1, Math.max(0, preAnalysisProgress?.fraction ?? 0)) * 100)
+	);
 
 	function handleTrackChange(event: Event & { currentTarget: HTMLSelectElement }): void {
 		const value = event.currentTarget.value;
@@ -91,6 +102,16 @@
 		{/each}
 		<option value={LOCAL_FILE_VALUE}>Open local file…</option>
 	</select>
+	{#if preAnalysisStatus === 'loading'}
+		<div class="analysis-progress" role="status" aria-live="polite">
+			<span>Analyzing {track.title}… {analysisPercent}%</span>
+			<progress
+				max="1"
+				value={preAnalysisProgress?.fraction ?? 0}
+				aria-label="Pre-analysis progress"
+			></progress>
+		</div>
+	{/if}
 	<input
 		bind:this={fileInput}
 		class="local-file-input"
@@ -226,6 +247,28 @@
 
 	.local-file-input {
 		display: none;
+	}
+
+	.analysis-progress {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		color: #9da3bf;
+		font-size: 0.72rem;
+	}
+
+	.analysis-progress progress {
+		width: 100%;
+		height: 4px;
+		overflow: hidden;
+		border: 0;
+		border-radius: 999px;
+		accent-color: #7c8cf8;
+		background: rgba(255, 255, 255, 0.08);
+	}
+
+	.analysis-progress progress::-webkit-progress-bar {
+		background: rgba(255, 255, 255, 0.08);
 	}
 
 	.controls {

@@ -11,7 +11,7 @@ It is a single package with four public entries:
 
 | Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                |
 | --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
+| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, cooperative `analyzeAudioAsync`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`, `AnalysisProgress` and `AnalyzeAudioAsyncOptions`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                            |
 | `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
 | `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Image>`, `<Level>`, `<Shape>`, `<Text>`.                                               |
@@ -124,6 +124,37 @@ const custom = analyzeAudio(input, {
 });
 const json = serializePreAnalysis(pre);
 ```
+
+`analyzeAudio` runs the whole pipeline synchronously and blocks its calling thread. On a browser main thread or a
+latency-sensitive Node server, use the cooperative `analyzeAudioAsync` instead. It returns the exact same
+`PreAnalysis` value for the same input and options, while advancing mix, peaks, resampling, onset STFT/detection,
+tempo, chroma STFT and key estimation in incremental slices and yielding to the host event loop between slices:
+
+```ts
+import { analyzeAudioAsync } from 'kymo/analysis';
+
+const controller = new AbortController();
+const pre = await analyzeAudioAsync(input, {
+	peaksPerSecond: [16, 128],
+	// Optional: slice budget in ms before yielding (default 8; 0 yields after every work unit).
+	yieldEveryMs: 8,
+	// Optional: progress snapshots with stage + stageProgress + monotonic overall fraction (ends at 'complete').
+	onProgress: ({ stage, stageProgress, fraction }) => {
+		console.log(stage, Math.round(stageProgress * 100), Math.round(fraction * 100));
+	},
+	// Optional: cooperative cancellation between slices; rejects with signal.reason or AbortError.
+	signal: controller.signal
+});
+```
+
+The default yield works in both Node and browsers without runtime dependencies or browser globals: it uses
+`globalThis.scheduler.yield()` when the host provides it (Chromium) and otherwise a `setTimeout(0)` macrotask. Pass
+`yieldTo` to customize the yield (for example `() => new Promise<void>((resolve) => setImmediate(resolve))` in Node
+or a browser animation-frame yield). Analysis runs cooperatively on one thread, so on a Node server limit concurrent
+analyses with a queue/semaphore and abort stale requests; for true parallel CPU isolation run `analyzeAudio` or
+`analyzeAudioAsync` inside `worker_threads` workers. The synchronous `analyzeAudio` remains available and unchanged
+for CLI tools, build scripts, workers and callers already off the main thread. Invalid input rejects/throws with the
+same `TypeError`/`Error` messages in both APIs.
 
 Key detection uses selectable profiles (`AnalysisOptions.keyProfile`): the default is `'shaath'`; built-ins are the frozen
 `KEY_PROFILES` entries `'krumhansl-kessler'`, `'temperley'` (1999), `'temperley-kostka-payne'` (2007 / MIREX 2005),
@@ -624,24 +655,28 @@ status. Player icons are direct per-icon imports from `@lucide/svelte` per
 of the library output.
 
 The layout passes the audio element to pages through a typed Svelte context getter
-(`src/routes/demo-audio-context.ts`) and exposes the reactive current track, pre-analysis, status and error through
-`src/routes/demo-player-context.ts`. Each page reads the getters synchronously before any top-level await, calls
-`useMediaAnalyzer` with its own `fftSize` and reactive `preAnalysis: () => player.preAnalysis` plus the shared demo
-`AudioContext` from `src/routes/demo-audio-source.ts` (browsers allow only one `MediaElementAudioSourceNode` per
-element, so the demo context caches it and keeps the element routed to the speakers), reads `analyzer`/`error`
-reactively, shows a visible alert if `binding.error` is set, and mounts `<Scene>` once the derived analyzer is ready.
-Switching tracks updates the shared audio source and metadata/duration/position/buffered state on the same element,
-preserves play intent when playing, clears stale pre-analysis and loads the new track's cached pre-analysis (pages
-show loading/unavailable status and keep working if it fails). The fullscreen demo fills the layout content area beside
-the sidebar with no fixed viewport overlay; its video layer uses `static/backdrop.mp4` and the radial cover uses
-`static/pentransgram.png`. The `/image` demo uses the same artwork for a rounded, bordered, shadowed album cover with
-a beat reaction and a `contain` fit sample.
+(`src/routes/demo-audio-context.ts`) and exposes the reactive current track, pre-analysis, status, progress and error
+through `src/routes/demo-player-context.ts`. Each page renders immediately (no route top-level await), reads the
+getters synchronously, calls `useMediaAnalyzer` with its own `fftSize` and reactive `preAnalysis:
+() => player.preAnalysis` plus the shared demo `AudioContext` from `src/routes/demo-audio-source.ts` (browsers allow
+only one `MediaElementAudioSourceNode` per element, so the demo context caches it and keeps the element routed to the
+speakers), reads `analyzer`/`error` reactively, shows a visible alert if `binding.error` is set, and mounts `<Scene>`
+once the derived analyzer is ready. Pages that need pre-analysis data before drawing (waveform, psyscope) show a
+loading/progress panel and mount `<Scene>` once pre-analysis is ready or unavailable; fullscreen and image mount as
+soon as the analyzer is ready and reactions inherit the pre-analysis reactively. Switching tracks updates the shared
+audio source and metadata/duration/position/buffered state on the same element, preserves play intent when playing,
+aborts the previous cooperative analysis, clears stale pre-analysis and loads the new track's cached pre-analysis
+(pages and the sidebar player show loading progress and keep working if it fails). The fullscreen demo fills the
+layout content area beside the sidebar with no fixed viewport overlay; its video layer uses `static/backdrop.mp4` and
+the radial cover uses `static/pentransgram.png`. The `/image` demo uses the same artwork for a rounded, bordered,
+shadowed album cover with a beat reaction and a `contain` fit sample.
 
-Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts`; pages that need
-it await `loadDemoPreAnalysis(player.track.url)` at component top level (after reading the context getters) with
-Svelte's experimental async flag configured in `vite.config.ts` (`experimental: { async: true }`). The demo root
-layout (`src/routes/+layout.ts`) sets `export const ssr = false` because WebGL, Web Audio and browser pre-analysis are
-client-only.
+Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts` using
+`analyzeAudioAsync`, so the demo shell and sidebar player keep rendering and reacting to input while slices yield. The
+layout owns the current track's cancellable request (`AbortController` + `onProgress`); the shared cache supports
+progress listeners and aborting an in-flight decode/analysis when no subscribers remain. The sidebar player shows the
+current analysis percentage and bar while loading. The demo root layout (`src/routes/+layout.ts`) sets `export const
+ssr = false` because WebGL, Web Audio and browser pre-analysis are client-only.
 
 ## Package layout
 
@@ -679,9 +714,11 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
 
 ## Pitfalls
 
-- SvelteKit 3 config lives in `vite.config.ts`; there is no `svelte.config.js`. The demo's `experimental: { async: true }`
-  option enables top-level `await` in route components, and `src/routes/+layout.ts` sets `ssr = false` for browser-only
-  WebGL/Web Audio/pre-analysis; do not remove either without replacing the browser-only loading path.
+- SvelteKit 3 config lives in `vite.config.ts`; there is no `svelte.config.js`. `src/routes/+layout.ts` sets
+  `ssr = false` for browser-only WebGL/Web Audio/pre-analysis; do not remove it without replacing the browser-only
+  loading path. Demo pages must not block on top-level `await` for pre-analysis: the layout loads the current track
+  cooperatively with `loadDemoPreAnalysisForTrack`/`analyzeAudioAsync`, publishes reactive progress/status/error, and
+  pages render immediately from the shared context.
 - `.agents/`, `skills-lock.json` and `scripts/check-docs.ts` are tool-owned/copied metadata; keep them out of
   formatters, linters and the document map.
 - The engine owns transform/effects/visibility/z ordering, lifecycle and reaction runtime. Layers own their `params`,
@@ -692,11 +729,17 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   view and use `frame.waveformSnapshot`, `frame.waveformRaw` or `frame.waveformWindow` directly. Custom layers must
   dispose their own GPU resources and should not implement transform/opacity/fps loops themselves.
 - Read `useMediaAnalyzer` binding getters reactively (template, `$derived` or effect), not by destructuring once.
+- `kymo/analysis` stays Node-safe and dependency-free: `analyzeAudioAsync` must not reference browser globals, and
+  its default yield uses `scheduler.yield()` when present or `setTimeout(0)` otherwise (customizable through
+  `yieldTo`). Keep sync and async pipelines sharing the same incremental generators so their results stay identical;
+  run async tests in Node/Bun and browser/demo coverage.
 - `WaveformSeeker` is controlled and decoupled from audio/analyzer state (`peaks`/`duration`/`position`/`buffered`/
   `playedGradient`/`paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling) in
   `src/lib/svelte/waveform.ts`
   and do not add media or icon dependencies to the library component. The demo's local-file track uses an object URL that must be revoked on replacement/unmount, and
-  skips pre-analysis above 64 MiB so large files still play with fallback UI.
+  skips pre-analysis above 64 MiB so large files still play with fallback UI. The library's cooperative pre-analysis
+  API is `analyzeAudioAsync`; keep the demo loading path on it rather than reintroducing synchronous `analyzeAudio`
+  on the browser main thread.
 - Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a
   demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.
 - `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build-pages/`,

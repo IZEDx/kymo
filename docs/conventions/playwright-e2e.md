@@ -24,8 +24,9 @@ Do not install a second conflicting Playwright skill.
 - Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, a sticky
   `Audio player` region at the bottom of the sidebar containing the single hidden layout-owned `<audio>` (no native
   controls), track selector, accessible waveform seeker slider, previous/play-pause/next buttons and mute/volume
-  controls, plus a rendered WebGL canvas (async top-level pre-analysis means status text may appear after a longer
-  timeout). Smoke tests should verify sidebar links and active state, navigation between demos and the index, that the
+  controls, plus a rendered WebGL canvas (cooperative pre-analysis shows loading/progress status before the waveform
+  scene mounts, and the demo responsiveness test checks main-thread heartbeat/long tasks and UI interaction during
+  loading). Smoke tests should verify sidebar links and active state, navigation between demos and the index, that the
   same audio element persists across client-side navigation and track switching, track labels/artists/sources update,
   waveform pointer/keyboard seeking updates playback position, local-file selection via the `Open local file…`
   picker uses a generated in-memory WAV fixture and revokes its object URL on replacement, transport and volume/mute

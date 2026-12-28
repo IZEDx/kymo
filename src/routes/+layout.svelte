@@ -2,7 +2,7 @@
 	import { onDestroy, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { PreAnalysis } from '#lib/analysis/index.js';
+	import type { AnalysisProgress, PreAnalysis } from '#lib/analysis/index.js';
 	import favicon from '#lib/assets/favicon.svg';
 	import { setDemoAudio } from './demo-audio-context.js';
 	import {
@@ -35,6 +35,7 @@
 
 	let preAnalysis = $state<PreAnalysis | null>(null);
 	let preAnalysisStatus = $state<DemoPreAnalysisStatus>('loading');
+	let preAnalysisProgress = $state<AnalysisProgress | null>(null);
 	let preAnalysisError = $state<Error | null>(null);
 	let preAnalysisRequest = 0;
 
@@ -47,6 +48,9 @@
 		},
 		get preAnalysisStatus() {
 			return preAnalysisStatus;
+		},
+		get preAnalysisProgress() {
+			return preAnalysisProgress;
 		},
 		get preAnalysisError() {
 			return preAnalysisError;
@@ -208,21 +212,31 @@
 	$effect(() => {
 		const track = currentTrack;
 		const request = ++preAnalysisRequest;
+		const controller = new AbortController();
 		preAnalysis = null;
+		preAnalysisProgress = null;
 		preAnalysisStatus = 'loading';
 		preAnalysisError = null;
-		void loadDemoPreAnalysisForTrack(track).then(
+		void loadDemoPreAnalysisForTrack(track, {
+			signal: controller.signal,
+			onProgress: (progress) => {
+				if (request !== preAnalysisRequest) return;
+				preAnalysisProgress = progress;
+			}
+		}).then(
 			(analysis) => {
 				if (request !== preAnalysisRequest) return;
 				preAnalysis = analysis;
 				preAnalysisStatus = 'ready';
 			},
 			(cause: unknown) => {
-				if (request !== preAnalysisRequest) return;
+				if (request !== preAnalysisRequest || controller.signal.aborted) return;
 				preAnalysisError = cause instanceof Error ? cause : new Error(String(cause));
+				preAnalysisProgress = null;
 				preAnalysisStatus = 'error';
 			}
 		);
+		return () => controller.abort();
 	});
 
 	$effect(() => {
@@ -304,6 +318,8 @@
 				{playing}
 				{volume}
 				{muted}
+				{preAnalysisStatus}
+				{preAnalysisProgress}
 				onselecttrack={selectTrack}
 				onlocalfile={selectLocalFile}
 				onseek={seek}
