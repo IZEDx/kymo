@@ -446,7 +446,7 @@ which reuses Kymo's color model and accepts presets directly; it takes precedenc
 
 ```svelte
 <script lang="ts">
-	import { color, RainbowGradient } from 'kymo';
+	import { color, DefaultPalette, RainbowGradient } from 'kymo';
 	import { WaveformSeeker } from 'kymo/svelte';
 </script>
 
@@ -573,7 +573,8 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   dispose their own GPU resources and should not implement transform/opacity/fps loops themselves.
 - Read `useMediaAnalyzer` binding getters reactively (template, `$derived` or effect), not by destructuring once.
 - `WaveformSeeker` is controlled and decoupled from audio/analyzer state (`peaks`/`duration`/`position`/`buffered`/
-  `paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling) in `src/lib/svelte/waveform.ts`
+  `playedGradient`/`paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling) in
+  `src/lib/svelte/waveform.ts`
   and do not add media or icon dependencies to the library component. The demo's local-file track uses an object URL that must be revoked on replacement/unmount, and
   skips pre-analysis above 64 MiB so large files still play with fallback UI.
 - Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a

@@ -39,9 +39,11 @@ their metadata registry with a Node-safe `kymo/presets` subpath for server-side 
 reactions and multi-signal reactions with reaction-level `mode`/`compose` and
 merged `energy` optional bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`,
 `radial-spectrum`,
-`oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), composable Svelte components
-(`Reaction` with `signals` arrays and child `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker`
-included), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
+`oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), a discoverable layer catalogue with
+flat `params` UI metadata (including the backdrop video-only `src` URL and validation/fallback), in-place `Scene`
+resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
+`<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
+a buffered background region included), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
 seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, async
 top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
