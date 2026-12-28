@@ -217,18 +217,18 @@ exact canvas-fraction box of each preset.
 `LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eight built-ins, `types()` returns type
 keys in registration order, `get(type)` returns one `LayerDefinition` (or `undefined`), `has(type)` checks
 registration and `list()` returns all definitions. Definitions are also importable individually (for example
-`backdropDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
+`videoDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
 `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params` metadata. `params`
 metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls, boolean `default`
 describes a toggle, and string `default` (including `default: ''`) describes an editable text/URL input. The
 validated schema remains authoritative when applying config.
 
-The built-in `backdrop` definition (`type: 'backdrop'`) exposes `src` in its metadata as
+The built-in `video` definition (`type: 'video'`, name `Video`) exposes `src` in its metadata as
 `{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
 optional video URL (video media only, trimmed; omitted/blank/non-string becomes `''`); when empty or on a load error
 the layer renders the procedural gradient from its `gradient`/`tint` paint. Add it with
-`scene.addLayer({ type: 'backdrop', params: { src, ripple, speed, strength } })` or `<Backdrop src={...}>`. See
-`README.md` for the consumer-facing backdrop example and semantics.
+`scene.addLayer({ type: 'video', params: { src, ripple, speed, strength } })` or `<Video src={...}>`. See
+`README.md` for the consumer-facing video example and semantics.
 
 ### Layer schemas and frame
 
@@ -270,8 +270,9 @@ the layer renders the procedural gradient from its `gradient`/`tint` paint. Add 
   `src/lib/render/layers/spatial-helpers.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
-apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer is sorted below data
-layers and replaces any existing backdrop.
+apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer (the generic background
+slot role used by the built-in `video` layer) is sorted below data layers and replaces any existing backdrop-role
+layer.
 
 ## Use and customize color presets
 

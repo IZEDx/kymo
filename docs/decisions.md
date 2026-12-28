@@ -115,7 +115,7 @@ schema and color roles rather than a global paint vocabulary.
 **Why.** Global post-processing cannot target one layer; per-layer targets every frame are too expensive; DOM/SVG
 overlays break the single-canvas contract. Lazy targets keep the simple path cheap while remaining generic.
 
-**Alternatives and consequences.** A future 3D layer can use the same scene/transform contract. Backdrop uses a
+**Alternatives and consequences.** A future 3D layer can use the same scene/transform contract. The video layer uses a
 `VideoTexture` and shader plane rather than a DOM video with CSS filters.
 
 ## Multiple scenes share CPU data, not GPU resources
@@ -574,25 +574,24 @@ defers visual differentiation decisions.
 **Alternatives and consequences.** Differentiating shaders, adding an `auto` heuristic or rendering resting rings in
 bar modes needs product/visual decisions and browser coverage. Nested metadata would expand the public metadata type.
 
-## Backdrop failure reporting, frame-synced uploads and wrapper src precedence
+## Video layer rename, failure handling and wrapper src precedence
 
-- **Date:** 2026-12-22
+- **Date:** 2026-12-22 (renamed 2026-12-28)
 - **Status:** accepted
 
-**Context.** Backdrop video load failures silently fell back, uploads polled `readyState`, `src` was missing from
-params metadata, and the wrapper's default `src` overwrote `params.src`.
+**Context.** The built-in video background layer was named `backdrop`, describing its generic background role instead
+of the layer; video load failures fell back silently, uploads polled `readyState`, `src` was missing from metadata,
+and the wrapper default `src` overwrote `params.src`.
 
-**Decision.** Report each failed video load once through the layer create context's `onError` (falling back to
-`console.error`) while keeping the procedural gradient fallback rendering. Include `src` in backdrop params metadata,
-synchronize texture uploads with `requestVideoFrameCallback` when available with a per-frame `readyState >= 2`
-fallback, and make the `<Backdrop>` wrapper's `src` prop override `params.src` only when explicitly provided
-(including explicit `''` to clear); omitted `src` leaves `params.src` intact.
+**Decision.** Rename it cleanly to type `'video'`, name `Video`, `videoDefinition`, `VideoParams`/`VideoPaint`/
+`ResolvedVideoPaint` and `<Video>` (`mergeVideoParams`), removing the `backdrop` type, exports and wrapper with no
+alias; keep the generic `role: 'backdrop'` background-slot role, sorting and replacement unchanged. Report failed
+loads once through `onError` while keeping the gradient fallback, include `src` in metadata, use
+`requestVideoFrameCallback` with a `readyState >= 2` fallback, and let explicit `<Video src>` override `params.src`.
 
-**Why.** Applications need diagnostics without losing visuals, `src` is a real configurable param, rVFC avoids stale
-uploads, and conditional override makes the wrapper prop predictable.
-
-**Alternatives and consequences.** Silent fallback hides bad URLs; forcing `src: ''` whenever the prop is omitted
-breaks `params.src`. Wrapper `src` precedence is covered by focused tests and the param stays in one source of truth.
+**Why and consequences.** `Video` names the layer while `backdrop` stays the generic role; an alias was rejected for
+a clean break, silent fallback hides bad URLs, forcing `src: ''` breaks `params.src`, and focused tests cover
+wrapper `src` precedence.
 
 ## Media analyzer one-source constraint and failure cleanup
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { customSignal, parseReactionTarget } from '../core/reactions.js';
 import { ANCHORS } from '../core/transform.js';
-import { color, gradient } from '../core/paint.js';
+import { color, gradient, resolveColor } from '../core/paint.js';
 const snippet = (() => { });
 describe('Transform layer prop anchors', () => {
     test('accepts every exported Anchor preset including the edge-centre anchors', () => {
@@ -16,6 +16,22 @@ describe('Transform layer prop anchors', () => {
         // @ts-expect-error -- unknown anchor names are rejected by the public Transform type.
         const invalid = { anchor: 'topMiddle' };
         expect(invalid.anchor).toBe('topMiddle');
+    });
+});
+describe('Video layer types', () => {
+    test('exports Video params, paint and resolved paint types', () => {
+        const params = { ripple: 0.5, speed: 1, strength: 1, src: '/clip.mp4' };
+        const paint = {
+            gradient: gradient(['#8f9df9', '#5b70f0']),
+            tint: color('#0d121f')
+        };
+        const resolved = {
+            gradient: resolveColor(paint.gradient),
+            tint: resolveColor(paint.tint)
+        };
+        expect(params.src).toBe('/clip.mp4');
+        expect(resolved.gradient.gradient).toBe(true);
+        expect(resolved.tint.color).toBe('#0d121f');
     });
 });
 describe('ReactionProps', () => {

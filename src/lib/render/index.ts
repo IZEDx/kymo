@@ -58,4 +58,4 @@ export type {
 	ResolvedSpatialMetersPaint,
 	SpatialMetersParams
 } from './layers/spatial-meters.js';
-export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';
+export type { VideoPaint, ResolvedVideoPaint, VideoParams } from './layers/video.js';

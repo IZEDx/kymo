@@ -112,7 +112,7 @@ async function waitForApp(page: Page, route: (typeof DEMO_ROUTES)[number]) {
 		const video = page.locator('body > video');
 		await video.waitFor({ state: 'attached', timeout: 60_000 });
 		const src = await video.getAttribute('src');
-		if (src !== `${BASE}/backdrop.mp4`) fail(`Fullscreen backdrop src: ${src}`);
+		if (src !== `${BASE}/backdrop.mp4`) fail(`Fullscreen video src: ${src}`);
 	}
 	await assertBaseAttributes(page);
 }

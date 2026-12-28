@@ -86,11 +86,11 @@ const FRAGMENT = /* glsl */ `
 `;
 
 /**
- * Input paint for the `backdrop` layer: a color ramp for the procedural fallback and a tint for ripple shimmering.
+ * Input paint for the `video` layer: a color ramp for the procedural fallback and a tint for ripple shimmering.
  * An optional `palette` supplies role fallbacks (`gradient` ← `gradient`/`background`/`foreground`, `tint` ←
  * `tint`); explicit fields override palette roles.
  */
-export type BackdropPaint = {
+export type VideoPaint = {
 	/**
 	 * Color or gradient ramp used by the procedural fallback when no video `src` is loaded (stops are sampled around
 	 * 0.15 and 0.85 and mixed with an animated coordinate). Defaults to a blue-violet gradient (`#8f9df9` →
@@ -107,11 +107,11 @@ export type BackdropPaint = {
 };
 
 /**
- * Resolved paint for the `backdrop` layer produced by its paint resolver: both roles are normalized to
+ * Resolved paint for the `video` layer produced by its paint resolver: both roles are normalized to
  * {@link ResolvedColor} ramps with numeric `hue`/`opacity` leaves and LUT keys for path reactions and ramp textures.
  * The convenience `palette` field is consumed during validation and is absent here.
  */
-export type ResolvedBackdropPaint = {
+export type ResolvedVideoPaint = {
 	/** Resolved ramp for the procedural fallback gradient. */
 	gradient: ResolvedColor;
 	/** Resolved ramp for the ripple shimmer tint (sampled at `t = 0`). */
@@ -119,10 +119,10 @@ export type ResolvedBackdropPaint = {
 };
 
 /**
- * Validated parameters for the `backdrop` layer, which renders either a looping muted video as a shader plane or a
+ * Validated parameters for the `video` layer, which renders either a looping muted video as a shader plane or a
  * procedural gradient fallback, with concentric ripple distortion and shimmer added on top.
  */
-export type BackdropParams = {
+export type VideoParams = {
 	/**
 	 * Ripple amount in `0..2` (default `0.5`). Scales the radial sinusoidal UV displacement
 	 * (`dist * 34 - time * 2.4 * speed`) and a small horizontal swirl, and together with `strength` drives the
@@ -160,12 +160,12 @@ function normalizeSrc(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : '';
 }
 
-const DEFAULT_PAINT: BackdropPaint = {
+const DEFAULT_PAINT: VideoPaint = {
 	gradient: gradient(['#8f9df9', '#5b70f0']),
 	tint: color('#0d121f')
 };
 
-function validatePaint(input: unknown): Partial<BackdropPaint> {
+function validatePaint(input: unknown): Partial<VideoPaint> {
 	const raw = asRecord(input);
 	const palette = paletteFrom(raw);
 	return {
@@ -179,7 +179,7 @@ function validatePaint(input: unknown): Partial<BackdropPaint> {
 	};
 }
 
-function resolvePaint(paint: BackdropPaint): ResolvedBackdropPaint {
+function resolvePaint(paint: VideoPaint): ResolvedVideoPaint {
 	return {
 		gradient: resolveColor(paint.gradient, DEFAULT_PAINT.gradient),
 		tint: resolveColor(paint.tint, DEFAULT_PAINT.tint)
@@ -187,23 +187,24 @@ function resolvePaint(paint: BackdropPaint): ResolvedBackdropPaint {
 }
 
 /**
- * Built-in `backdrop` layer definition (type `'backdrop'`, role `'backdrop'`, cost `'medium'`, anchor `fill`).
- * Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple distortion,
- * always sorted below data layers; adding a backdrop removes any existing backdrop layer. `src` is an optional
- * editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the gradient);
- * video load failures are reported once through the create context's `onError` while the procedural gradient
- * fallback keeps rendering. Discoverable from `createDefaultRegistry().get('backdrop')` / `registry.list()`; owns
- * `BackdropParams`, `BackdropPaint` and no view options.
+ * Built-in `video` layer definition (type `'video'`, name `Video`, role `'backdrop'`, cost `'medium'`, anchor
+ * `fill`). Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple
+ * distortion, always sorted below data layers; adding a backdrop-role layer removes any existing one. `src` is an
+ * optional editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the
+ * gradient); video load failures are reported once through the create context's `onError` while the procedural
+ * gradient fallback keeps rendering. Discoverable from `createDefaultRegistry().get('video')` / `registry.list()`;
+ * owns `VideoParams`, `VideoPaint` and no view options.
  */
-export const backdropDefinition = defineLayer<
-	BackdropParams,
-	BackdropPaint,
+export const videoDefinition = defineLayer<
+	VideoParams,
+	VideoPaint,
 	Record<string, never>,
-	ResolvedBackdropPaint
+	ResolvedVideoPaint
 >({
-	type: 'backdrop',
-	name: 'Backdrop',
-	description: 'Video backdrop with a shader ripple, falling back to a procedural gradient.',
+	type: 'video',
+	name: 'Video',
+	description:
+		'Video background layer with an optional video src, shader ripple and procedural gradient fallback.',
 	role: 'backdrop',
 	defaults: { ripple: 0.5, speed: 1, strength: 1, src: '' },
 	validate(input) {
@@ -232,19 +233,15 @@ export const backdropDefinition = defineLayer<
 		const reportError = (error: unknown): void => {
 			if (typeof context.onError === 'function') context.onError(error);
 			else if (typeof console !== 'undefined') {
-				console.error('[kymo] backdrop video error', error);
+				console.error('[kymo] video layer error', error);
 			}
 		};
 		const gradientTexture = createRampTexture(
 			resolveColor(DEFAULT_PAINT.gradient),
 			64,
-			'backdrop-gradient'
+			'video-gradient'
 		);
-		const tintTexture = createRampTexture(
-			resolveColor(DEFAULT_PAINT.tint),
-			64,
-			'backdrop-tint'
-		);
+		const tintTexture = createRampTexture(resolveColor(DEFAULT_PAINT.tint), 64, 'video-tint');
 		const placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
 		placeholder.needsUpdate = true;
 		const material = createShaderMaterial(FRAGMENT, {
@@ -345,7 +342,7 @@ export const backdropDefinition = defineLayer<
 				if (videoErrorReported) return;
 				videoErrorReported = true;
 				cancelVideoFrameUpload();
-				reportError(new Error(`Backdrop video failed to load: "${src}"`));
+				reportError(new Error(`Video failed to load: "${src}"`));
 			};
 			videoErrorListener = onError;
 			element.addEventListener('error', onError);

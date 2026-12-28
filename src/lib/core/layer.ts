@@ -215,7 +215,7 @@ export type LayerDefinition<
 	data?: LayerDataRequest<View>;
 	/**
 	 * Optional per-param UI metadata keyed by param name; descriptive only, not validation. String defaults (such as
-	 * backdrop `src`) mark optional editable text/URL controls, numeric metadata carries range hints and boolean
+	 * video `src`) mark optional editable text/URL controls, numeric metadata carries range hints and boolean
 	 * defaults mark toggles.
 	 */
 	params?: Record<string, LayerParamMeta>;
@@ -223,7 +223,7 @@ export type LayerDefinition<
 	anchors?: readonly Anchor[];
 	/** Relative cost hint (`low`/`medium`/`high`) for hosts/UI; not enforced by the engine. */
 	cost?: LayerCost;
-	/** Backdrop layers render in the background slot and always sit below data layers. */
+	/** Generic background-slot role: backdrop-role layers render below data layers and only one is kept per scene. */
 	role?: 'layer' | 'backdrop';
 	/** Create the layer's runtime instance; called once when the layer is added to a scene. */
 	create(context: LayerCreateContext): LayerInstance<P, ResolvedPaint, View>;

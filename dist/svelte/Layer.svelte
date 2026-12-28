@@ -22,7 +22,7 @@
 		children
 	}: {
 		/**
-		 * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'backdrop'`,
+		 * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'video'`,
 		 * `'spectrum'`, `'radial-spectrum'`, `'oscilloscope'`, `'lookahead-waveform'`, `'psyscope'`,
 		 * `'goniometer'`, `'spatial-meters'`, or a custom registered type). Required; changing it removes and
 		 * recreates the layer.

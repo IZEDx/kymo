@@ -1,4 +1,4 @@
-export { default as Backdrop } from './Backdrop.svelte';
+export { default as Video } from './Video.svelte';
 export { default as Goniometer } from './Goniometer.svelte';
 export { default as LookaheadWaveform } from './LookaheadWaveform.svelte';
 export { default as Oscilloscope } from './Oscilloscope.svelte';

@@ -5,7 +5,7 @@ export { default as Reaction } from './Reaction.svelte';
 export { default as Signal } from './Signal.svelte';
 export { default as WaveformSeeker } from './WaveformSeeker.svelte';
 export {
-	Backdrop,
+	Video,
 	Goniometer,
 	LookaheadWaveform,
 	Oscilloscope,

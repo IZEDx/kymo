@@ -37,10 +37,10 @@ All v1 and follow-up work is implemented: in-house pre-analysis, the shared anal
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
 their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
 reactions and multi-signal reactions with reaction-level `mode`/`compose` and
-merged `energy` optional bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`,
+merged `energy` optional bounds), three.js rendering with the eight built-in layers (`video`, `spectrum`,
 `radial-spectrum`,
 `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), a discoverable layer catalogue with
-flat `params` UI metadata (including the backdrop video-only `src` URL and validation/fallback), in-place `Scene`
+flat `params` UI metadata (including the video layer's video-only `src` URL and validation/fallback), in-place `Scene`
 resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 a buffered background region included), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
@@ -141,7 +141,7 @@ peaks remain backlog extensions via the documented seams.
   `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), neither emits DOM, and any
   reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
   optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
-- Built-in layer types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
+- Built-in layer types are `video`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
   `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial` layer or `SpatialAnalyzer` wrapper.
 - The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
   documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
