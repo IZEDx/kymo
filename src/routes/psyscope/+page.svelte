@@ -2,14 +2,12 @@
 	import { EmberGradient, TransGradient } from '#lib/index.js';
 	import { Psyscope, Reaction, Scene, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
-	import { loadDemoPreAnalysisForTrack } from '../demo-audio.js';
 	import { getDemoPlayer } from '../demo-player-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
 	const audio = getDemoAudio();
 	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
-	await loadDemoPreAnalysisForTrack(player.track).catch(() => null);
 	const binding = useMediaAnalyzer(audio, {
 		fftSize: 16384,
 		preAnalysis: () => player.preAnalysis,
@@ -18,11 +16,14 @@
 	const analyzer = $derived(binding.analyzer);
 	const error = $derived(binding.error);
 	const preAnalysis = $derived(player.preAnalysis);
+	const progressPercent = $derived(
+		Math.round(Math.min(1, Math.max(0, player.preAnalysisProgress?.fraction ?? 0)) * 100)
+	);
 	const status = $derived(
 		preAnalysis
 			? `BPM ${Math.round(preAnalysis.beat.bpm)} - beat-synced rolling window`
 			: player.preAnalysisStatus === 'loading'
-				? `Analyzing ${player.track.title}...`
+				? `Analyzing ${player.track.title}... ${progressPercent}%`
 				: 'Pre-analysis unavailable'
 	);
 </script>
@@ -36,7 +37,7 @@
 	{#if error}
 		<p class="error" role="alert">Analyzer error: {error.message}</p>
 	{/if}
-	{#if analyzer}
+	{#if analyzer && (preAnalysis || player.preAnalysisStatus !== 'loading')}
 		<div class="panel">
 			<Scene {analyzer}>
 				<Psyscope
@@ -61,6 +62,10 @@
 					/>
 				</Psyscope>
 			</Scene>
+		</div>
+	{:else if player.preAnalysisStatus === 'loading'}
+		<div class="panel panel-loading" role="status" aria-live="polite">
+			Analyzing {player.track.title}... {progressPercent}%
 		</div>
 	{/if}
 </section>
@@ -99,6 +104,13 @@
 		border-radius: 10px;
 		background: rgba(127, 29, 29, 0.35);
 		color: #fecaca;
+		font-size: 0.85rem;
+	}
+	.panel-loading {
+		display: grid;
+		place-items: center;
+		color: #9da3bf;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 0.85rem;
 	}
 	.panel {

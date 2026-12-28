@@ -1,12 +1,14 @@
+import { runStepsSync } from './steps.js';
 /** Target analysis sample rate in Hz (~22.05 kHz) used by pre-analysis resampling. */
 export const ANALYSIS_RATE = 22050;
+const CHUNK_SAMPLES = 4096;
 /**
- * Mix channels to a sanitised mono Float32Array.
+ * Mix channels to a sanitised mono Float32Array while reporting incremental progress.
  *
  * Uses the longest channel length, averages active channels (a single channel is copied), treats non-finite samples
  * and missing samples on shorter channels as zero, and never returns NaN/Infinity.
  */
-export function mixToMono(channels) {
+export function* mixToMonoSteps(channels) {
     let length = 0;
     for (let c = 0; c < channels.length; c++) {
         const channel = channels[c];
@@ -16,31 +18,61 @@ export function mixToMono(channels) {
     const mono = new Float32Array(length);
     if (channels.length === 1) {
         const ch = channels[0];
-        for (let i = 0; i < length; i++) {
-            const v = ch[i];
-            mono[i] = Number.isFinite(v) ? v : 0;
+        for (let start = 0; start < length; start += CHUNK_SAMPLES) {
+            const end = Math.min(length, start + CHUNK_SAMPLES);
+            for (let i = start; i < end; i++) {
+                const v = ch[i];
+                mono[i] = Number.isFinite(v) ? v : 0;
+            }
+            yield end / length;
         }
         return mono;
     }
+    let total = length;
+    for (let c = 0; c < channels.length; c++) {
+        const ch = channels[c];
+        if (ch)
+            total += Math.min(length, ch.length);
+    }
+    let processed = 0;
     const inv = 1 / channels.length;
     for (let c = 0; c < channels.length; c++) {
         const ch = channels[c];
         if (!ch)
             continue;
         const n = Math.min(length, ch.length);
-        for (let i = 0; i < n; i++) {
-            const v = ch[i];
-            if (Number.isFinite(v))
-                mono[i] += v * inv;
+        for (let start = 0; start < n; start += CHUNK_SAMPLES) {
+            const end = Math.min(n, start + CHUNK_SAMPLES);
+            for (let i = start; i < end; i++) {
+                const v = ch[i];
+                if (Number.isFinite(v))
+                    mono[i] += v * inv;
+            }
+            processed += end - start;
+            yield processed / total;
         }
     }
     // Non-finite values contributed zero above; clamp exceptional tiny overflow.
-    for (let i = 0; i < length; i++) {
-        const v = mono[i];
-        if (!Number.isFinite(v))
-            mono[i] = 0;
+    for (let start = 0; start < length; start += CHUNK_SAMPLES) {
+        const end = Math.min(length, start + CHUNK_SAMPLES);
+        for (let i = start; i < end; i++) {
+            const v = mono[i];
+            if (!Number.isFinite(v))
+                mono[i] = 0;
+        }
+        processed += end - start;
+        yield processed / total;
     }
     return mono;
+}
+/**
+ * Mix channels to a sanitised mono Float32Array.
+ *
+ * Uses the longest channel length, averages active channels (a single channel is copied), treats non-finite samples
+ * and missing samples on shorter channels as zero, and never returns NaN/Infinity.
+ */
+export function mixToMono(channels) {
+    return runStepsSync(mixToMonoSteps(channels));
 }
 function lowpass(cutoff, sampleRate, q) {
     const w0 = (2 * Math.PI * cutoff) / sampleRate;
@@ -57,16 +89,13 @@ function lowpass(cutoff, sampleRate, q) {
     };
 }
 /**
- * Low-pass and linearly resample mono audio to about 22.05 kHz.
+ * Low-pass and linearly resample mono audio to about 22.05 kHz while reporting incremental progress.
  *
  * Inputs at or below `ANALYSIS_RATE` are returned as the same `samples` array with the original `sampleRate`. Higher
  * rates pass through a fourth-order Butterworth low-pass at `0.42 * ANALYSIS_RATE` (two biquad sections) and linear
  * interpolation to `floor((length - 1) / (inputRate / ANALYSIS_RATE)) + 1` samples, with non-finite outputs zeroed.
- *
- * @returns `{ samples, sampleRate }` where `sampleRate` is the input rate when unchanged or `ANALYSIS_RATE` after
- * downsampling.
  */
-export function resampleForAnalysis(mono, inputRate) {
+export function* resampleForAnalysisSteps(mono, inputRate) {
     if (inputRate <= ANALYSIS_RATE) {
         return { samples: mono, sampleRate: inputRate };
     }
@@ -97,34 +126,60 @@ export function resampleForAnalysis(mono, inputRate) {
     let valA = processSample(mono[0]);
     let valB = inputLength > 1 ? processSample(mono[1]) : valA;
     let nextInput = 2;
-    for (let i = 0; i < outputLength; i++) {
-        const pos = i * ratio;
-        let k = Math.floor(pos);
-        if (k >= inputLength)
-            k = inputLength - 1;
-        const frac = pos - k;
-        while (k > idxA) {
-            idxA++;
-            valA = valB;
-            if (nextInput < inputLength) {
-                valB = processSample(mono[nextInput++]);
+    for (let start = 0; start < outputLength; start += CHUNK_SAMPLES) {
+        const end = Math.min(outputLength, start + CHUNK_SAMPLES);
+        for (let i = start; i < end; i++) {
+            const pos = i * ratio;
+            let k = Math.floor(pos);
+            if (k >= inputLength)
+                k = inputLength - 1;
+            const frac = pos - k;
+            while (k > idxA) {
+                idxA++;
+                valA = valB;
+                if (nextInput < inputLength) {
+                    valB = processSample(mono[nextInput++]);
+                }
+                else {
+                    valB = valA;
+                }
             }
-            else {
-                valB = valA;
-            }
+            const value = frac > 0 ? valA + (valB - valA) * frac : valA;
+            out[i] = Number.isFinite(value) ? value : 0;
         }
-        const value = frac > 0 ? valA + (valB - valA) * frac : valA;
-        out[i] = Number.isFinite(value) ? value : 0;
+        yield end / outputLength;
     }
     return { samples: out, sampleRate: ANALYSIS_RATE };
 }
-/** Largest absolute sample value in `values`, or `0` for an empty array. */
-export function peakAbs(values) {
+/**
+ * Low-pass and linearly resample mono audio to about 22.05 kHz.
+ *
+ * Inputs at or below `ANALYSIS_RATE` are returned as the same `samples` array with the original `sampleRate`. Higher
+ * rates pass through a fourth-order Butterworth low-pass at `0.42 * ANALYSIS_RATE` (two biquad sections) and linear
+ * interpolation to `floor((length - 1) / (inputRate / ANALYSIS_RATE)) + 1` samples, with non-finite outputs zeroed.
+ *
+ * @returns `{ samples, sampleRate }` where `sampleRate` is the input rate when unchanged or `ANALYSIS_RATE` after
+ * downsampling.
+ */
+export function resampleForAnalysis(mono, inputRate) {
+    return runStepsSync(resampleForAnalysisSteps(mono, inputRate));
+}
+/** Largest absolute sample value in `values`, reporting incremental progress; `0` for an empty array. */
+export function* peakAbsSteps(values) {
     let max = 0;
-    for (let i = 0; i < values.length; i++) {
-        const a = Math.abs(values[i]);
-        if (a > max)
-            max = a;
+    const length = values.length;
+    for (let start = 0; start < length; start += CHUNK_SAMPLES) {
+        const end = Math.min(length, start + CHUNK_SAMPLES);
+        for (let i = start; i < end; i++) {
+            const a = Math.abs(values[i]);
+            if (a > max)
+                max = a;
+        }
+        yield end / length;
     }
     return max;
+}
+/** Largest absolute sample value in `values`, or `0` for an empty array. */
+export function peakAbs(values) {
+    return runStepsSync(peakAbsSteps(values));
 }

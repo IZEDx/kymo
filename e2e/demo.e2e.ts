@@ -310,7 +310,6 @@ test('sidebar navigation keeps one layout audio element and releases scenes', as
 				timeout: 45_000
 			});
 		} else {
-			// Async pre-analysis keeps the previous page visible until the fullscreen route resolves.
 			await expect(page.locator('.stage')).toBeVisible({ timeout: 60_000 });
 		}
 		await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
@@ -759,6 +758,101 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 		.toBe(true);
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible();
 	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
+test('demo stays responsive while pre-analysis runs and renders the waveform', async ({ page }) => {
+	const errors = collectErrors(page);
+	await page.addInitScript(() => {
+		const hb = {
+			frames: 0,
+			ticks: 0,
+			maxFrameGap: 0,
+			maxTickGap: 0,
+			longTasks: [] as number[]
+		};
+		(window as unknown as { __kymoHeartbeat: typeof hb }).__kymoHeartbeat = hb;
+		let lastFrame = 0;
+		let lastTick = 0;
+		const frame = (time: number) => {
+			if (lastFrame > 0) hb.maxFrameGap = Math.max(hb.maxFrameGap, time - lastFrame);
+			lastFrame = time;
+			hb.frames += 1;
+			requestAnimationFrame(frame);
+		};
+		requestAnimationFrame(frame);
+		setInterval(() => {
+			const now = performance.now();
+			if (lastTick > 0) hb.maxTickGap = Math.max(hb.maxTickGap, now - lastTick);
+			lastTick = now;
+			hb.ticks += 1;
+		}, 10);
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) hb.longTasks.push(entry.duration);
+		}).observe({ entryTypes: ['longtask'] });
+	});
+
+	await page.goto('/waveform', { waitUntil: 'domcontentloaded' });
+	await expect(page.getByRole('navigation', { name: 'Demos' })).toBeVisible({ timeout: 30_000 });
+	const status = page.locator('p.status');
+	await expect(status).toHaveText(/Analyzing .+\.\.\. \d+%/, { timeout: 30_000 });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const loadingStatus = player.getByRole('status');
+	await expect(loadingStatus).toContainText(/Analyzing .+ \d+%/);
+	await expect(player.getByRole('progressbar', { name: 'Pre-analysis progress' })).toBeVisible();
+
+	// The shell and loading state are interactive while analysis slices run.
+	const heartbeatBefore = await page.evaluate(() => {
+		const hb = (window as unknown as { __kymoHeartbeat: { frames: number; ticks: number } })
+			.__kymoHeartbeat;
+		return { frames: hb.frames, ticks: hb.ticks };
+	});
+	const mute = player.getByRole('button', { name: 'Mute' });
+	const clickStarted = Date.now();
+	await mute.click({ timeout: 2000 });
+	await expect(player.getByRole('button', { name: 'Unmute' })).toBeVisible({ timeout: 2000 });
+	expect(Date.now() - clickStarted).toBeLessThan(1500);
+	await player.getByRole('button', { name: 'Unmute' }).click();
+	const heartbeatAfter = await page.evaluate(() => {
+		const hb = (window as unknown as { __kymoHeartbeat: { frames: number; ticks: number } })
+			.__kymoHeartbeat;
+		return { frames: hb.frames, ticks: hb.ticks };
+	});
+	expect(heartbeatAfter.frames).toBeGreaterThan(heartbeatBefore.frames + 1);
+	expect(heartbeatAfter.ticks).toBeGreaterThan(heartbeatBefore.ticks + 1);
+	const waitBefore = heartbeatAfter;
+	await page.waitForTimeout(300);
+	const waitAfter = await page.evaluate(() => {
+		const hb = (window as unknown as { __kymoHeartbeat: { frames: number; ticks: number } })
+			.__kymoHeartbeat;
+		return { frames: hb.frames, ticks: hb.ticks };
+	});
+	expect(waitAfter.frames).toBeGreaterThan(waitBefore.frames + 3);
+	expect(waitAfter.ticks).toBeGreaterThan(waitBefore.ticks + 5);
+
+	await expect(status).toHaveText(/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/, {
+		timeout: 60_000
+	});
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 30_000 });
+	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 30_000 });
+	const finalMetrics = await page.evaluate(() => {
+		const hb = (
+			window as unknown as {
+				__kymoHeartbeat: {
+					frames: number;
+					ticks: number;
+					maxFrameGap: number;
+					maxTickGap: number;
+					longTasks: number[];
+				};
+			}
+		).__kymoHeartbeat;
+		return { ...hb, longestTask: Math.max(0, ...hb.longTasks) };
+	});
+	expect(finalMetrics.frames).toBeGreaterThan(20);
+	expect(finalMetrics.ticks).toBeGreaterThan(20);
+	// Old synchronous analysis blocked in one ~6 s task; cooperative slices keep long tasks far below that.
+	expect(finalMetrics.longestTask).toBeLessThan(1500);
 	expect(errors).toEqual([]);
 });
 

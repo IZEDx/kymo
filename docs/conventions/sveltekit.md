@@ -14,11 +14,16 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
 - SvelteKit 3 uses `vite.config.ts`; do not add a `svelte.config.js`. The scaffold enables runes mode for project files
   in `vite.config.ts`. Use runes only: `$state`, `$derived`, `$props`, `$bindable`, `{@render children()}`; no
   `export let`, `$:` or `<slot />`.
-- The demo sets `experimental: { async: true }` in `vite.config.ts` to allow component top-level `await` (currently
-  used for `loadDemoPreAnalysis()`), with `export const ssr = false` in `src/routes/+layout.ts` because the routes rely
-  on WebGL, Web Audio and browser decode. Do not use `onMount`, manual `.then`/`.catch`/`alive` flags or duplicated
-  loading state for demo pre-analysis; await the cached promise at component top level and render status from the
-  resolved value. Keep the async flag/SSR opt-out documented as removable if a future Svelte version changes it.
+- `src/routes/+layout.ts` sets `export const ssr = false` because the routes rely on WebGL, Web Audio and browser
+  decode; do not remove it without replacing that browser-only path. Demo pages do not await pre-analysis at top
+  level: the root layout owns one cancellable `loadDemoPreAnalysisForTrack` (`analyzeAudioAsync`) request per current
+  track with `AbortController` + `onProgress`, updates reactive status/progress/data (and the sidebar player's
+  percentage/bar), and pages render the shell immediately and consume the shared context. Pages that draw from
+  pre-analysis show a loading/progress panel and mount `<Scene>` once pre-analysis is ready or unavailable.
+  `demo-audio.ts` caches one decode/analyze task per track URL, supports progress listeners and aborts the shared task
+  when its last subscriber cancels; keep the shared `<audio>`/`MediaElementAudioSourceNode` context wiring intact.
+  Do not reintroduce synchronous `analyzeAudio` on the browser main thread, duplicated loading state, or
+  `onMount`/manual alive flags.
 - The demo root layout is the shared shell: a sidebar with the brand, accessible `<nav aria-label="Demos">` links to
   `/` (Overview) and every demo (`Spectrum`, `Fullscreen`, `Text`, `Image`, `Waveform`, `Psyscope`, `Spatial`,
   `Level`) using SvelteKit
@@ -33,8 +38,8 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
 - The layout owns the single hidden `<audio preload="auto">` element (no native controls) and passes it to pages
   through a typed Svelte `createContext<() => HTMLAudioElement | null>()` getter
   (`src/routes/demo-audio-context.ts`), set from reactive state bound with `bind:this`. It also exposes reactive
-  current-track/pre-analysis/status/error getters through `src/routes/demo-player-context.ts`; pages read both getters
-  synchronously during initialisation before any top-level `await`. Each page calls `useMediaAnalyzer(audio, options)`
+  current-track/pre-analysis/status/progress/error getters through `src/routes/demo-player-context.ts`; pages read
+  both getters synchronously during initialisation. Each page calls `useMediaAnalyzer(audio, options)`
   itself with its `fftSize`, reactive `preAnalysis: () => player.preAnalysis` and the shared demo `AudioContext` from
   `src/routes/demo-audio-source.ts`, reads `binding.analyzer`/`binding.error` reactively (for example with `$derived`),
   shows a visible alert when `binding.error` is set, and conditionally mounts `<Scene>` once the analyzer is ready.

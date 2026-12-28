@@ -22,9 +22,7 @@ export default defineConfig(({ mode }) => {
 				compilerOptions: {
 					// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 					runes: ({ filename }) =>
-						filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
-					// Allow top-level await in demo route components. Can be removed in svelte 6.
-					experimental: { async: true }
+						filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 				},
 				paths: { base: pages ? PAGES_BASE : '', relative: false },
 				adapter: pages

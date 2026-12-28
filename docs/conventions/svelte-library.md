@@ -15,7 +15,11 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   standalone module, the module file directly):
     - `kymo` (`src/lib/index.ts`) is the framework-agnostic analyzer, scene and three.js rendering entry.
     - `kymo/analysis` (`src/lib/analysis/index.ts`) is the Node-safe pre-analysis entry. It exports `types` then
-      `default` and must have no DOM, three.js, Svelte or detection-library imports outside its allowed folder.
+      `default` and must have no DOM, three.js, Svelte or detection-library imports outside its allowed folder. Keep
+      both synchronous `analyzeAudio` and cooperative `analyzeAudioAsync` (shared incremental generator pipeline,
+      `yieldEveryMs`/`yieldTo`/`onProgress`/`signal` options, exact equal results, same validation errors); the
+      async path must stay Node/browser-safe without browser globals or runtime dependencies (default yield
+      `globalThis.scheduler.yield()` fallback `setTimeout(0)`).
     - `kymo/presets` (`src/lib/core/presets.ts`) is the Node-safe preset catalogue and registry entry for server-side
       validation/catalogues. It exports `types` then `default`, is backed directly by the pure core preset module
       (whose only import is the pure paint value model) and must have no DOM, three.js or Svelte imports or side

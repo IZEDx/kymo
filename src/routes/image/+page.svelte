@@ -2,14 +2,12 @@
 	import { asset } from '$app/paths';
 	import { Image, Reaction, Scene, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
-	import { loadDemoPreAnalysisForTrack } from '../demo-audio.js';
 	import { getDemoPlayer } from '../demo-player-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
 	const audio = getDemoAudio();
 	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
-	await loadDemoPreAnalysisForTrack(player.track).catch(() => null);
 	const binding = useMediaAnalyzer(audio, {
 		fftSize: 8192,
 		preAnalysis: () => player.preAnalysis,

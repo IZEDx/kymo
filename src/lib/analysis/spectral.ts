@@ -1,4 +1,5 @@
 import { getFFT } from './fft.js';
+import { runStepsSync, type ProgressSteps } from './steps.js';
 
 /**
  * Short-window STFT features used for onset and tempo detection.
@@ -89,16 +90,17 @@ function fillFrame(
 	for (let j = 0; j < size; j++) im[j] = 0;
 }
 
+const FRAME_CHUNK = 8;
+
 /**
- * Short-window STFT pass for onset detection: positive spectral flux and flux-weighted spectral centroid per frame.
- * Frames are centered at `t * hopSize`, with one pre-roll frame to soften the file-start boundary; out-of-range
- * samples are zero-padded and the returned `odf`/`centroid` arrays have length `frameCount`.
+ * Incremental onset STFT pass: positive spectral flux and flux-weighted spectral centroid per frame, yielding stage
+ * progress in `0..1`.
  */
-export function computeOnsetFeatures(
+export function* computeOnsetFeaturesSteps(
 	samples: Float32Array,
 	sampleRate: number,
 	options: SpectrumOptions
-): OnsetFeatures {
+): ProgressSteps<OnsetFeatures> {
 	const windowSize = options.windowSize;
 	const hopSize = options.hopSize;
 	const n = samples.length;
@@ -115,6 +117,8 @@ export function computeOnsetFeatures(
 	const binHz = sampleRate / windowSize;
 	const magScale = 4 / windowSize;
 	const halfWindow = windowSize >> 1;
+	const totalFrames = frameCount + 1;
+	let processed = 0;
 
 	for (let t = -1; t < frameCount; t++) {
 		const start = t * hopSize - halfWindow;
@@ -139,6 +143,10 @@ export function computeOnsetFeatures(
 			centroid[t] = flux > 0 ? (freqWeighted / flux) * binHz : 0;
 		}
 		prevMag.set(mag);
+		processed++;
+		if (processed % FRAME_CHUNK === 0 || processed === totalFrames) {
+			yield processed / totalFrames;
+		}
 	}
 
 	return {
@@ -150,22 +158,26 @@ export function computeOnsetFeatures(
 }
 
 /**
- * Longer-window STFT pass for chroma/key: locally maximal harmonic peaks between 55 and 2100 Hz are parabolic-
- * interpolated in log magnitude, accumulated into a 120-bin pitch histogram (10 bins per semitone) and a weight-
- * summed circular tuning vector (`tuningCos`, `tuningSin`). Stereo/multi-channel input is already mixed to mono by
- * the caller.
- *
- * When `options.harmonicAttenuation` resolves above `0`, local-maximum peaks are collected down to
- * `max(20, 55 / 5)` Hz so sub-55 Hz fundamentals can suppress their harmonics, and each 55..2100 Hz peak's weight is
- * multiplied by `max(0, 1 - alpha * min(1, lower / peak))` for matching lower local maxima at ratios `2`, `3` and `5`
- * within `0.35` semitones. The disabled path is unchanged. Temporal median/HPSS, frequency-range restriction and
- * per-frame L2 normalization are intentionally not implemented.
+ * Short-window STFT pass for onset detection: positive spectral flux and flux-weighted spectral centroid per frame.
+ * Frames are centered at `t * hopSize`, with one pre-roll frame to soften the file-start boundary; out-of-range
+ * samples are zero-padded and the returned `odf`/`centroid` arrays have length `frameCount`.
  */
-export function computeChromaFeatures(
+export function computeOnsetFeatures(
+	samples: Float32Array,
+	sampleRate: number,
+	options: SpectrumOptions
+): OnsetFeatures {
+	return runStepsSync(computeOnsetFeaturesSteps(samples, sampleRate, options));
+}
+
+/**
+ * Incremental longer-window chroma/key STFT pass, yielding stage progress in `0..1`.
+ */
+export function* computeChromaFeaturesSteps(
 	samples: Float32Array,
 	sampleRate: number,
 	options: ChromaOptions
-): ChromaFeatures {
+): ProgressSteps<ChromaFeatures> {
 	const windowSize = options.windowSize;
 	const hopSize = options.hopSize;
 	const harmonicAlpha = resolveHarmonicAttenuation(options.harmonicAttenuation);
@@ -231,81 +243,104 @@ export function computeChromaFeatures(
 				pitchHistogram[idx0] += weight * (1 - frac);
 				pitchHistogram[idx1] += weight * frac;
 			}
-			continue;
-		}
-
-		let peakCount = 0;
-		for (let k = kLookupMin; k <= kMaxPitch; k++) {
-			const mk = mag[k];
-			if (mk <= 0 || mk <= mag[k - 1] || mk < mag[k + 1]) continue;
-			const y0 = Math.log(mag[k - 1] + 1e-12);
-			const y1 = Math.log(mk + 1e-12);
-			const y2 = Math.log(mag[k + 1] + 1e-12);
-			const denom = y0 - 2 * y1 + y2;
-			let delta = 0;
-			if (denom < 0) {
-				delta = (0.5 * (y0 - y2)) / denom;
-				if (delta > 0.5) delta = 0.5;
-				else if (delta < -0.5) delta = -0.5;
-			}
-			peakFrequency[peakCount] = (k + delta) * binHz;
-			peakMagnitude[peakCount] = mk;
-			peakCount++;
-		}
-
-		for (let p = 0; p < peakCount; p++) {
-			const freq = peakFrequency[p];
-			if (freq < MIN_PITCH_HZ || freq > MAX_PITCH_HZ) continue;
-			const mk = peakMagnitude[p];
-			let weight = mk;
-			for (let ri = 0; ri < HARMONIC_RATIOS.length; ri++) {
-				const expected = freq / HARMONIC_RATIOS[ri];
-				if (expected < LOOKUP_MIN_HZ) continue;
-				let lo = 0;
-				let hi = peakCount;
-				while (lo < hi) {
-					const mid = (lo + hi) >> 1;
-					if (peakFrequency[mid] < expected) lo = mid + 1;
-					else hi = mid;
+		} else {
+			let peakCount = 0;
+			for (let k = kLookupMin; k <= kMaxPitch; k++) {
+				const mk = mag[k];
+				if (mk <= 0 || mk <= mag[k - 1] || mk < mag[k + 1]) continue;
+				const y0 = Math.log(mag[k - 1] + 1e-12);
+				const y1 = Math.log(mk + 1e-12);
+				const y2 = Math.log(mag[k + 1] + 1e-12);
+				const denom = y0 - 2 * y1 + y2;
+				let delta = 0;
+				if (denom < 0) {
+					delta = (0.5 * (y0 - y2)) / denom;
+					if (delta > 0.5) delta = 0.5;
+					else if (delta < -0.5) delta = -0.5;
 				}
-				let bestErr = Infinity;
-				let bestMag = 0;
-				const lowerLimit = expected / 1.5;
-				const upperLimit = expected * 1.5;
-				for (let idx = lo - 1; idx <= lo; idx++) {
-					if (idx < 0 || idx >= peakCount) continue;
-					const qf = peakFrequency[idx];
-					if (qf >= freq || qf > upperLimit || qf < lowerLimit) continue;
-					const err = Math.abs(12 * Math.log2(qf / expected));
-					if (err < bestErr) {
-						bestErr = err;
-						bestMag = peakMagnitude[idx];
+				peakFrequency[peakCount] = (k + delta) * binHz;
+				peakMagnitude[peakCount] = mk;
+				peakCount++;
+			}
+
+			for (let p = 0; p < peakCount; p++) {
+				const freq = peakFrequency[p];
+				if (freq < MIN_PITCH_HZ || freq > MAX_PITCH_HZ) continue;
+				const mk = peakMagnitude[p];
+				let weight = mk;
+				for (let ri = 0; ri < HARMONIC_RATIOS.length; ri++) {
+					const expected = freq / HARMONIC_RATIOS[ri];
+					if (expected < LOOKUP_MIN_HZ) continue;
+					let lo = 0;
+					let hi = peakCount;
+					while (lo < hi) {
+						const mid = (lo + hi) >> 1;
+						if (peakFrequency[mid] < expected) lo = mid + 1;
+						else hi = mid;
+					}
+					let bestErr = Infinity;
+					let bestMag = 0;
+					const lowerLimit = expected / 1.5;
+					const upperLimit = expected * 1.5;
+					for (let idx = lo - 1; idx <= lo; idx++) {
+						if (idx < 0 || idx >= peakCount) continue;
+						const qf = peakFrequency[idx];
+						if (qf >= freq || qf > upperLimit || qf < lowerLimit) continue;
+						const err = Math.abs(12 * Math.log2(qf / expected));
+						if (err < bestErr) {
+							bestErr = err;
+							bestMag = peakMagnitude[idx];
+						}
+					}
+					if (bestErr <= HARMONIC_TOLERANCE_SEMITONES) {
+						const relative = bestMag / mk;
+						const factor = 1 - harmonicAlpha * (relative > 1 ? 1 : relative);
+						weight *= factor > 0 ? factor : 0;
 					}
 				}
-				if (bestErr <= HARMONIC_TOLERANCE_SEMITONES) {
-					const relative = bestMag / mk;
-					const factor = 1 - harmonicAlpha * (relative > 1 ? 1 : relative);
-					weight *= factor > 0 ? factor : 0;
-				}
+				if (weight <= 0) continue;
+
+				const midi = 69 + 12 * (Math.log(freq / 440) * lsInv);
+				const angle = 2 * Math.PI * midi;
+				tuningCos += weight * Math.cos(angle);
+				tuningSin += weight * Math.sin(angle);
+
+				let pc = midi % 12;
+				if (pc < 0) pc += 12;
+				const pos = pc * 10;
+				const i0 = Math.floor(pos);
+				const frac = pos - i0;
+				const idx0 = ((i0 % 120) + 120) % 120;
+				const idx1 = (idx0 + 1) % 120;
+				pitchHistogram[idx0] += weight * (1 - frac);
+				pitchHistogram[idx1] += weight * frac;
 			}
-			if (weight <= 0) continue;
+		}
 
-			const midi = 69 + 12 * (Math.log(freq / 440) * lsInv);
-			const angle = 2 * Math.PI * midi;
-			tuningCos += weight * Math.cos(angle);
-			tuningSin += weight * Math.sin(angle);
-
-			let pc = midi % 12;
-			if (pc < 0) pc += 12;
-			const pos = pc * 10;
-			const i0 = Math.floor(pos);
-			const frac = pos - i0;
-			const idx0 = ((i0 % 120) + 120) % 120;
-			const idx1 = (idx0 + 1) % 120;
-			pitchHistogram[idx0] += weight * (1 - frac);
-			pitchHistogram[idx1] += weight * frac;
+		if ((t + 1) % FRAME_CHUNK === 0 || t + 1 === frameCount) {
+			yield (t + 1) / frameCount;
 		}
 	}
 
 	return { pitchHistogram, tuningCos, tuningSin };
+}
+
+/**
+ * Longer-window STFT pass for chroma/key: locally maximal harmonic peaks between 55 and 2100 Hz are parabolic-
+ * interpolated in log magnitude, accumulated into a 120-bin pitch histogram (10 bins per semitone) and a weight-
+ * summed circular tuning vector (`tuningCos`, `tuningSin`). Stereo/multi-channel input is already mixed to mono by
+ * the caller.
+ *
+ * When `options.harmonicAttenuation` resolves above `0`, local-maximum peaks are collected down to
+ * `max(20, 55 / 5)` Hz so sub-55 Hz fundamentals can suppress their harmonics, and each 55..2100 Hz peak's weight is
+ * multiplied by `max(0, 1 - alpha * min(1, lower / peak))` for matching lower local maxima at ratios `2`, `3` and `5`
+ * within `0.35` semitones. The disabled path is unchanged. Temporal median/HPSS, frequency-range restriction and
+ * per-frame L2 normalization are intentionally not implemented.
+ */
+export function computeChromaFeatures(
+	samples: Float32Array,
+	sampleRate: number,
+	options: ChromaOptions
+): ChromaFeatures {
+	return runStepsSync(computeChromaFeaturesSteps(samples, sampleRate, options));
 }

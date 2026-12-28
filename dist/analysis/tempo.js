@@ -1,3 +1,4 @@
+import { mapProgress, runStepsSync } from './steps.js';
 const EMPTY_BEAT = {
     bpm: 0,
     offset: 0,
@@ -15,11 +16,11 @@ function mod(v, m) {
     return r < 0 ? r + m : r;
 }
 /**
- * Mean-removed, variance-normalised autocorrelation of the onset detection function at integer lags. Returns an
- * array indexed by lag (length `maxLag + 2`); lags outside `[minLag - 1, maxLag + 1]` and inputs with fewer than 4
- * frames or no variance stay `0`.
+ * Incremental mean-removed, variance-normalised autocorrelation of the onset detection function at integer lags.
+ * Returns an array indexed by lag (length `maxLag + 2`); lags outside `[minLag - 1, maxLag + 1]` and inputs with
+ * fewer than 4 frames or no variance stay `0`.
  */
-export function autocorrelation(odf, minLag, maxLag) {
+export function* autocorrelationSteps(odf, minLag, maxLag) {
     const n = odf.length;
     const result = new Float64Array(maxLag + 2);
     if (n < 4)
@@ -40,14 +41,26 @@ export function autocorrelation(odf, minLag, maxLag) {
     variance /= n;
     const lo = Math.max(1, minLag - 1);
     const hi = Math.min(n - 2, maxLag + 1);
+    const lagSpan = Math.max(1, hi - lo + 1);
     for (let lag = lo; lag <= hi; lag++) {
         let sum = 0;
         const limit = n - lag;
         for (let i = 0; i < limit; i++)
             sum += x[i] * x[i + lag];
         result[lag] = sum / (limit * variance);
+        if ((lag - lo + 1) % 4 === 0 || lag === hi) {
+            yield (lag - lo + 1) / lagSpan;
+        }
     }
     return result;
+}
+/**
+ * Mean-removed, variance-normalised autocorrelation of the onset detection function at integer lags. Returns an
+ * array indexed by lag (length `maxLag + 2`); lags outside `[minLag - 1, maxLag + 1]` and inputs with fewer than 4
+ * frames or no variance stay `0`.
+ */
+export function autocorrelation(odf, minLag, maxLag) {
+    return runStepsSync(autocorrelationSteps(odf, minLag, maxLag));
 }
 /** Weighted circular concentration of onset times modulo a beat period. */
 function phaseConcentration(onsets, period) {
@@ -216,7 +229,7 @@ function evaluateGridWithPhase(onsets, duration, bpm, phase) {
         matched
     };
 }
-function refineCandidate(onsets, duration, initialBpm, acfStrength, minBpm, maxBpm) {
+function* refineCandidateSteps(onsets, duration, initialBpm, acfStrength, minBpm, maxBpm) {
     if (!(initialBpm > 0) || !Number.isFinite(initialBpm))
         return null;
     const center = Math.min(maxBpm, Math.max(minBpm, initialBpm));
@@ -239,6 +252,9 @@ function refineCandidate(onsets, duration, initialBpm, acfStrength, minBpm, maxB
         lo = hi = center;
     }
     const coarseSteps = 80;
+    const fineSteps = 30;
+    const totalChecks = coarseSteps + 1 + fineSteps + 1 + 4;
+    let checks = 0;
     let bestBpm = center;
     let bestR = -Infinity;
     for (let i = 0; i <= coarseSteps; i++) {
@@ -248,13 +264,15 @@ function refineCandidate(onsets, duration, initialBpm, acfStrength, minBpm, maxB
             bestR = r;
             bestBpm = bpm;
         }
+        checks++;
+        if (checks % 4 === 0)
+            yield checks / totalChecks;
     }
     const coarseHalf = (hi - lo) / coarseSteps;
     const fineLo = Math.max(minBpm, bestBpm - coarseHalf);
     const fineHi = Math.min(maxBpm, bestBpm + coarseHalf);
     let fineBest = bestBpm;
     let fineBestR = bestR;
-    const fineSteps = 30;
     for (let i = 0; i <= fineSteps; i++) {
         const bpm = fineLo + ((fineHi - fineLo) * i) / fineSteps;
         const r = concentrationAt(bpm);
@@ -262,10 +280,18 @@ function refineCandidate(onsets, duration, initialBpm, acfStrength, minBpm, maxB
             fineBestR = r;
             fineBest = bpm;
         }
+        checks++;
+        if (checks % 4 === 0)
+            yield checks / totalChecks;
     }
+    yield checks / totalChecks;
     let evaluation = evaluateGrid(onsets, duration, fineBest);
+    checks++;
+    yield checks / totalChecks;
     for (let iter = 0; iter < 3; iter++) {
         const next = refinePeriodByRegression(onsets, duration, evaluation, minBpm, maxBpm);
+        checks++;
+        yield checks / totalChecks;
         if (next === evaluation || Math.abs(next.bpm - evaluation.bpm) < 1e-9) {
             evaluation = next;
             break;
@@ -283,12 +309,10 @@ function refineCandidate(onsets, duration, initialBpm, acfStrength, minBpm, maxB
     };
 }
 /**
- * Estimate tempo, phase and a beat grid from ODF autocorrelation peaks, inter-onset intervals and phase
- * concentration, refined by weighted linear regression over matched onsets. Returns the zeroed `BeatGrid` when
- * there are fewer than two onsets, no ODF energy or no candidate passes the `minBpm`/`maxBpm` bounds. `candidates`
- * lists the primary BPM first followed by half/double-time and strong alternates.
+ * Incremental tempo, phase and beat-grid estimation yielding progress in `0..1`. The synchronous `estimateBeat`
+ * wrapper returns the same result.
  */
-export function estimateBeat(odf, onsets, options) {
+export function* estimateBeatSteps(odf, onsets, options) {
     const { hopSeconds, duration } = options;
     const minBpm = options.minBpm;
     const maxBpm = options.maxBpm;
@@ -306,7 +330,7 @@ export function estimateBeat(odf, onsets, options) {
         return { ...EMPTY_BEAT, beats: [], candidates: [] };
     const lagMin = Math.max(1, Math.floor(60 / (maxBpm * hopSeconds)));
     const lagMax = Math.max(lagMin, Math.min(n - 2, Math.ceil(60 / (minBpm * hopSeconds))));
-    const acf = autocorrelation(odf, lagMin, lagMax);
+    const acf = yield* mapProgress(autocorrelationSteps(odf, lagMin, lagMax), 0.02, 0.35);
     let maxAcf = 0;
     for (let lag = lagMin; lag <= lagMax; lag++) {
         if (acf[lag] > maxAcf)
@@ -356,6 +380,7 @@ export function estimateBeat(odf, onsets, options) {
             initial.push({ bpm, strength: Math.max(maxAcf * 0.8, 1e-6) });
         }
     }
+    yield 0.36;
     if (initial.length === 0)
         return { ...EMPTY_BEAT, beats: [], candidates: [] };
     // Deduplicate close initial candidates and keep the strongest handful.
@@ -367,9 +392,14 @@ export function estimateBeat(odf, onsets, options) {
         if (uniqueInitial.length >= 8)
             break;
     }
+    yield 0.38;
     const refined = [];
-    for (const cand of uniqueInitial) {
-        const result = refineCandidate(onsets, duration, cand.bpm, cand.strength, minBpm, maxBpm);
+    const refineCount = Math.max(1, uniqueInitial.length);
+    for (let index = 0; index < uniqueInitial.length; index++) {
+        const cand = uniqueInitial[index];
+        const from = 0.4 + (0.55 * index) / refineCount;
+        const to = 0.4 + (0.55 * (index + 1)) / refineCount;
+        const result = yield* mapProgress(refineCandidateSteps(onsets, duration, cand.bpm, cand.strength, minBpm, maxBpm), from, to);
         if (!result)
             continue;
         const duplicate = refined.findIndex((r) => Math.abs(r.bpm - result.bpm) / result.bpm < 0.002);
@@ -404,6 +434,7 @@ export function estimateBeat(odf, onsets, options) {
     }
     if (beats.length === 0)
         return { ...EMPTY_BEAT, beats: [], candidates: [] };
+    yield 0.96;
     const candidates = [];
     const pushCandidate = (bpm) => {
         if (!Number.isFinite(bpm) || bpm <= 0)
@@ -433,6 +464,7 @@ export function estimateBeat(odf, onsets, options) {
         return (rb ? rb.score : 0) - (ra ? ra.score : 0);
     });
     const confidence = clamp01(0.7 * best.score + 0.3 * best.concentration);
+    yield 1;
     return {
         bpm: best.bpm,
         offset: phase,
@@ -440,4 +472,13 @@ export function estimateBeat(odf, onsets, options) {
         beats,
         candidates
     };
+}
+/**
+ * Estimate tempo, phase and a beat grid from ODF autocorrelation peaks, inter-onset intervals and phase
+ * concentration, refined by weighted linear regression over matched onsets. Returns the zeroed `BeatGrid` when
+ * there are fewer than two onsets, no ODF energy or no candidate passes the `minBpm`/`maxBpm` bounds. `candidates`
+ * lists the primary BPM first followed by half/double-time and strong alternates.
+ */
+export function estimateBeat(odf, onsets, options) {
+    return runStepsSync(estimateBeatSteps(odf, onsets, options));
 }

@@ -551,6 +551,52 @@ Browser media sources follow the one-source-per-element constraint: `createMedia
 on disposal, and never closes a caller-supplied context. Reuse the analyzer or pass an existing source node to
 `createAnalyzer(source)` rather than rebuilding a media analyzer for the same element.
 
+## Cooperative pre-analysis (sync vs async)
+
+`kymo/analysis` exposes two equivalent entry points over one shared incremental pipeline:
+
+- `analyzeAudio(input, options?)` runs synchronously and returns `PreAnalysis`; use it in CLI tools, build scripts,
+  workers or callers already off a browser/server main thread.
+- `analyzeAudioAsync(input, options?)` returns a `Promise<PreAnalysis>` with the exact same value and validation
+  errors. It advances the pipeline in time-sliced chunks and yields to the host event loop (default `8` ms budget,
+  configurable with `yieldEveryMs`; `0` yields after every incremental unit).
+
+Both APIs are Node-safe, browser-safe and dependency-free; `kymo/analysis` must stay free of browser globals. The
+incremental generators live in `src/lib/analysis/steps.ts` (`reportStage`, `mapProgress`, `runStepsSync`) and in each
+stage module (`mixToMonoSteps`, `computePeakTiersSteps`, `resampleForAnalysisSteps`, `computeOnsetFeaturesSteps`,
+`detectOnsetsSteps`, `estimateBeatSteps`, `computeChromaFeaturesSteps`). Sync wrappers drive those generators to
+completion, which keeps the sync and async results numerically identical; add new heavy work as a progress-yielding
+generator and wrap it in `reportStage` rather than duplicating algorithms.
+
+```ts
+import { analyzeAudioAsync } from 'kymo/analysis';
+
+const pre = await analyzeAudioAsync(
+	{ sampleRate, channels },
+	{
+		peaksPerSecond: [16, 128],
+		yieldEveryMs: 8, // default; lower for tighter interactivity, 0 for one yield per work unit
+		onProgress: ({ stage, stageProgress, fraction }) => updateProgress(stage, fraction),
+		signal: abortController.signal
+	}
+);
+```
+
+`onProgress` reports `{ stage, stageProgress, fraction }` at stage changes and before each yield, with stage order
+`mix` → `peaks` → `resample` → `onsets` → `tempo` → `chroma` → `key` and a final
+`{ stage: 'complete', stageProgress: 1, fraction: 1 }`. Silent input skips tonal stages (`mix` → `peaks` → `key` →
+`complete`). `signal` is a standard `AbortSignal`: cancellation stops at the next checkpoint and rejects with
+`signal.reason` (or an `AbortError`). A throwing `onProgress` callback rejects the analysis.
+
+The default yield uses `globalThis.scheduler.yield()` when present (Chromium) and `setTimeout(0)` otherwise, so the
+same code works in browsers, Bun and Node. Pass `yieldTo` to choose another host yield, for example
+`() => new Promise<void>((resolve) => setImmediate(resolve))` on Node or an animation-frame callback in a browser.
+On servers, analysis slices still execute on the calling thread: bound concurrency with a queue/semaphore, abort
+superseded requests, and use `worker_threads` when you need parallel CPU. The browser demo (`src/routes/demo-audio.ts`
+and the root layout) runs `analyzeAudioAsync` with `AbortController` + `onProgress`, caches per track URL, publishes
+progress through `demo-player-context.ts`, and keeps the shared audio element/context wiring intact; pages render
+immediately instead of awaiting pre-analysis at top level.
+
 ## Summary of built-in extension points
 
 - `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for
