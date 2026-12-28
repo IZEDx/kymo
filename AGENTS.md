@@ -1,9 +1,10 @@
 # AGENTS.md
 
-Kymo is a standalone audio analysis and visualization library presented as a single package with three entries:
-Node-safe pre-analysis (`kymo/analysis`), a framework-agnostic analyzer/scene/three.js rendering engine (`kymo`) and
-composable Svelte 5 components (`kymo/svelte`). It serves both detailed embedded analysis displays and fullscreen
-stylistic visualizers, and must stay extensible for future layers and 3D visualizers. See
+Kymo is a standalone audio analysis and visualization library presented as a single package with four entries:
+Node-safe pre-analysis (`kymo/analysis`), Node-safe preset catalogue (`kymo/presets`), a framework-agnostic
+analyzer/scene/three.js rendering engine (`kymo`) and composable Svelte 5 components (`kymo/svelte`). It serves both
+detailed embedded analysis displays and fullscreen stylistic visualizers, and must stay extensible for future layers
+and 3D visualizers. See
 [docs/architecture.md](docs/architecture.md) for the current system shape.
 
 ## Start here
@@ -34,7 +35,8 @@ stylistic visualizers, and must stay extensible for future layers and 3D visuali
 
 All v1 and follow-up work is implemented: in-house pre-analysis, the shared analyzer/views/signals/reactions engine
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
-their metadata registry, path-based reactions and multi-signal reactions with reaction-level `mode`/`compose` and
+their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
+reactions and multi-signal reactions with reaction-level `mode`/`compose` and
 merged `energy` optional bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`,
 `radial-spectrum`,
 `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), composable Svelte components

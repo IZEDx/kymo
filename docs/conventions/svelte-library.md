@@ -11,10 +11,15 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
 
 - The scaffold was created with the official `sv create` library template and the demo routes stay in `src/routes`.
   Library code stays in `src/lib`. Use `sv add` for official add-ons; do not build a custom demo framework.
-- Public entries are explicit subpaths in `package.json` `exports`, each backed by `src/lib/**/index.ts`:
+- Public entries are explicit subpaths in `package.json` `exports`, backed by `src/lib/**/index.ts` (or, for a pure
+  standalone module, the module file directly):
     - `kymo` (`src/lib/index.ts`) is the framework-agnostic analyzer, scene and three.js rendering entry.
     - `kymo/analysis` (`src/lib/analysis/index.ts`) is the Node-safe pre-analysis entry. It exports `types` then
       `default` and must have no DOM, three.js, Svelte or detection-library imports outside its allowed folder.
+    - `kymo/presets` (`src/lib/core/presets.ts`) is the Node-safe preset catalogue and registry entry for server-side
+      validation/catalogues. It exports `types` then `default`, is backed directly by the pure core preset module
+      (whose only import is the pure paint value model) and must have no DOM, three.js or Svelte imports or side
+      effects.
     - `kymo/svelte` (`src/lib/svelte/index.ts`) is the Svelte component entry. It exports `types`, `svelte` and
       `default`.
       Keep the root `types` and `svelte` fallback fields, `"sideEffects": false`, and the `dist` `files` whitelist
@@ -33,9 +38,9 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   publishing path; see `README.md` for install, local `bun link`, and switching back commands without committing
   linked dependency paths.
 - `three` and `svelte` are peer dependencies, not bundled dependencies. Both are marked optional in
-  `peerDependenciesMeta` so `kymo/analysis` can be installed and imported in Node without them; the README and the API
-  docs state that `kymo` and `kymo/svelte` require `three`, and `kymo/svelte` requires `svelte`. Matching dev
-  dependencies (`three`, `@types/three`, `svelte`) are installed for local checks.
+  `peerDependenciesMeta` so `kymo/analysis` and `kymo/presets` can be installed and imported in Node without them; the
+  README and the API docs state that `kymo` and `kymo/svelte` require `three`, and `kymo/svelte` requires `svelte`.
+  Matching dev dependencies (`three`, `@types/three`, `svelte`) are installed for local checks.
 - Boundary layout: `src/lib/analysis` and `src/lib/core` are Node-safe/framework-agnostic (no three.js, no Svelte, no
   browser globals); `src/lib/render` may import three.js but not Svelte; `src/lib/svelte` may import Svelte, core and
   render. Built-in layer wrapper components live in `src/lib/svelte/layers/`; core Svelte primitives and helpers
@@ -70,11 +75,11 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
 - Layer-owned config types flow into wrappers: component props type `params`, `paint` and `view` from each layer
   definition using `PartialConfig`, which keeps `Color`, `Gradient` and `Palette` values whole; wrappers for layers
   without view options omit the `view` prop. Color inputs accept `string | Color | Gradient`; presets are frozen
-  importable objects from `kymo` (`TransGradient`, `RainbowGradient`, `EmberGradient`, `TransPalette`,
-  `RainbowPalette`, `EmberPalette`, `DefaultPalette` and the extended built-in set), not implicit palette-name
-  strings in paint fields. Consumers may enumerate or look up metadata with `listGradientPresets`/
-  `listPalettePresets` and `resolveGradientPreset`/`resolvePalettePreset`, or create custom/overriding registries
-  with `PresetRegistry`/`createDefaultPresetRegistry`.
+  importable objects from `kymo` or the Node-safe `kymo/presets` subpath (`TransGradient`, `RainbowGradient`,
+  `EmberGradient`, `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette` and the extended built-in set),
+  not implicit palette-name strings in paint fields. Consumers may enumerate or look up metadata with
+  `listGradientPresets`/`listPalettePresets` and `getGradientPreset`/`getPalettePreset`/`resolveGradientPreset`/
+  `resolvePalettePreset`, or create custom/overriding registries with `PresetRegistry`/`createDefaultPresetRegistry`.
 - Reactive layer config props have uniform semantics: omitted/`undefined` props use defaults (or inherit analyzer
   pre-analysis for an omitted `preAnalysis`) on creation and leave the current value unchanged on updates; `{}` for
   `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override;
@@ -130,7 +135,7 @@ build`). Layer-owned schema types keep their JSDoc at their source declaration a
   `svelte-package` runs. `svelte-package` transpiles per file and does not bundle.
 - The `svelte` condition is for the Svelte component entry; plain JS entries use `types` and `default`.
 - `svelte-package` transpiles per file; write relative imports with their `.js` extension in source (especially
-  Node-safe entries such as `kymo/analysis`) so the built `dist` imports directly in Node ESM.
+  Node-safe entries such as `kymo/analysis` and `kymo/presets`) so the built `dist` imports directly in Node ESM.
 - Peer metadata is package-wide, not per export. Optional peers still have to be documented as required for the
   entries that import them.
 - `dist/` is tracked generated output: never hand-edit it, and do not add other generated directories (`build-pages/`,

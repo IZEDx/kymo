@@ -160,15 +160,15 @@ Playwright against demo routes rather than a DOM shim for pure logic.
 - **Date:** 2026-12-19
 - **Status:** accepted
 
-**Context.** Kymo ships three entry points from one `svelte-package` build and must keep analysis Node-safe.
+**Context.** Kymo ships four entry points from one `svelte-package` build and must keep analysis and presets Node-safe.
 
-**Decision.** Use explicit `exports` for the root, analysis and svelte subpaths with `types` first, `"sideEffects": false`,
-`three` and `svelte` as optional-metadata peers, and `publint` in `prepack`. Split `analysis`, `core`, `render` and
-`svelte` folders and enforce boundaries with ESLint `no-restricted-imports`/`no-restricted-globals`.
+**Decision.** Use explicit `exports` for the root, analysis, presets and svelte subpaths with `types` first,
+`"sideEffects": false`, `three`/`svelte` optional-metadata peers and `publint` in `prepack`. Point `kymo/presets`
+directly at the pure core preset module so server validation/catalogues avoid the browser root. Split `analysis`,
+`core`, `render` and `svelte` folders and enforce boundaries with ESLint `no-restricted-imports`/`no-restricted-globals`.
 
 **Why.** The official scaffold plus multi-entry check produced all JS/type files cleanly and `publint` passed. Optional
-peer metadata lets analysis-only Node installs omit three/Svelte while docs state they are required for the other
-entries. Folder-level lint rules stop accidental imports before bundling.
+peers let analysis/preset-only Node installs omit three/Svelte; docs state entry requirements; folder-level lint rules stop accidental imports.
 
 **Alternatives and consequences.** Peer metadata is package-wide, so README/API docs must name entry requirements.
 Alternative `attw` is optional because `.svelte` internal imports confuse its resolver.

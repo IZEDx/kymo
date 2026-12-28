@@ -7,11 +7,12 @@ layers and reactions, including 3D ones, without changing the engine.
 
 **Live demo:** [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/)
 
-It is a single package with three public entries:
+It is a single package with four public entries:
 
 | Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                |
 | --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
+| `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
 | `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                       |
 
@@ -29,8 +30,8 @@ bun add github:IZEDx/kymo
 # or: bun add git+https://github.com/IZEDx/kymo.git
 ```
 
-`kymo/analysis` has no runtime dependencies. Add `three` for `kymo`, and `three` plus `svelte` for `kymo/svelte`
-(they are optional peer dependencies).
+`kymo/analysis` and `kymo/presets` have no runtime dependencies and work in Node or the browser. Add `three` for `kymo`,
+and `three` plus `svelte` for `kymo/svelte` (they are optional peer dependencies).
 
 The built package output in `dist/` is committed on `main` for now so Git installs work without running a build or
 installing Kymo's dev dependencies (`prepare` does not fail the install when `svelte-kit` is unavailable; Bun blocks
@@ -234,6 +235,29 @@ Built-in presets are frozen importable values with discoverable metadata. They a
 kebab-case id (`GRADIENT_PRESETS`/`PALETTE_PRESETS`); lookup by id or display name returns metadata plus the resolved
 value. Paint fields still accept only `ColorInput` values, not preset id strings: resolve a preset first and pass the
 returned `Gradient`/`Palette` (or use the direct named export).
+
+For server-side validation or preset catalogues without a DOM, import the preset catalogue from `kymo/presets`; it is a
+Node-safe subpath with no three.js, Svelte or browser imports and provides `GRADIENT_PRESETS`, `PALETTE_PRESETS`,
+`listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`,
+`resolveGradientPreset`/`resolvePalettePreset`, the direct preset values, `PresetRegistry`/`createDefaultPresetRegistry`
+and the preset metadata types:
+
+```ts
+import {
+	GRADIENT_PRESETS,
+	PALETTE_PRESETS,
+	getGradientPreset,
+	getPalettePreset,
+	listGradientPresets,
+	listPalettePresets,
+	resolveGradientPreset,
+	resolvePalettePreset
+} from 'kymo/presets';
+
+const ids = new Set(listGradientPresets().map((preset) => preset.id));
+const isValidPreset = (id: string) => ids.has(id) || getPalettePreset(id) !== undefined;
+const viridis = resolveGradientPreset('viridis'); // Gradient | undefined
+```
 
 ```ts
 import {
@@ -501,26 +525,27 @@ client-only.
 
 ## Package layout
 
-| Path               | Contents                                                                                                                                                                                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/analysis` | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
-| `src/lib/core`     | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
-| `src/lib/render`   | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                                                                            |
-| `src/lib/svelte`   | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
-| `src/lib/index.ts` | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
-| `src/routes`       | Demo routes, shared shell layout (sidebar with sticky player, content area), `DemoPlayer.svelte`, `demo-audio.ts`, `demo-player-context.ts`, `demo-audio-context.ts`, `demo-audio-source.ts` and browser-only `+layout.ts`.                                       |
-| `docs`             | Architecture, decisions, conventions, operations, extending guide and templates (`.gitkeep` keeps `docs/specs/` present when no specification is active).                                                                                                         |
-| `dist`             | Generated library package output for `kymo`, `kymo/analysis` and `kymo/svelte`; tracked on `main` for direct GitHub installs (rebuilt by `bun run build`).                                                                                                        |
-| `build-pages`      | Generated static GitHub Pages demo (`bun run build:pages`); ignored and deployed only to the `gh-pages` branch.                                                                                                                                                   |
-| `scripts`          | Documentation checker, Pages artifact/preview/check/deploy helpers and benchmarks.                                                                                                                                                                                |
-| `e2e`              | Playwright demo smoke tests.                                                                                                                                                                                                                                      |
+| Path                      | Contents                                                                                                                                                                                                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
+| `src/lib/core`            | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
+| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                                                                            |
+| `src/lib/svelte`          | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
+| `src/lib/index.ts`        | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
+| `src/lib/core/presets.ts` | `kymo/presets`: Node-safe preset values, metadata registry and lookup/resolve helpers backed directly by the pure core preset module.                                                                                                                             |
+| `src/routes`              | Demo routes, shared shell layout (sidebar with sticky player, content area), `DemoPlayer.svelte`, `demo-audio.ts`, `demo-player-context.ts`, `demo-audio-context.ts`, `demo-audio-source.ts` and browser-only `+layout.ts`.                                       |
+| `docs`                    | Architecture, decisions, conventions, operations, extending guide and templates (`.gitkeep` keeps `docs/specs/` present when no specification is active).                                                                                                         |
+| `dist`                    | Generated library package output for `kymo`, `kymo/analysis`, `kymo/presets` and `kymo/svelte`; tracked on `main` for direct GitHub installs (rebuilt by `bun run build`).                                                                                        |
+| `build-pages`             | Generated static GitHub Pages demo (`bun run build:pages`); ignored and deployed only to the `gh-pages` branch.                                                                                                                                                   |
+| `scripts`                 | Documentation checker, Pages artifact/preview/check/deploy helpers and benchmarks.                                                                                                                                                                                |
+| `e2e`                     | Playwright demo smoke tests.                                                                                                                                                                                                                                      |
 
 ## Peer dependencies
 
 `three` and `svelte` are peer dependencies marked optional in `peerDependenciesMeta` because npm peer metadata is
 package-wide:
 
-- `kymo/analysis` needs neither and has no runtime dependencies.
+- `kymo/analysis` and `kymo/presets` need neither and have no runtime dependencies.
 - `kymo` requires `three` (`^0.187.0`, not bundled).
 - `kymo/svelte` requires `three` and `svelte` (`^5`).
 

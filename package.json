@@ -30,6 +30,10 @@
 			"types": "./dist/analysis/index.d.ts",
 			"default": "./dist/analysis/index.js"
 		},
+		"./presets": {
+			"types": "./dist/core/presets.d.ts",
+			"default": "./dist/core/presets.js"
+		},
 		"./svelte": {
 			"types": "./dist/svelte/index.d.ts",
 			"svelte": "./dist/svelte/index.js",
