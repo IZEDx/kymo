@@ -1,3 +1,4 @@
+import type { ColorInput } from '../core/paint.js';
 import type { WaveformSeekerPaint } from './types.js';
 type ComponentProps = {
     /**
@@ -25,6 +26,15 @@ type ComponentProps = {
      * emit immediately. Required so the seeker stays controlled by the caller's playback state.
      */
     onseek: (seconds: number) => void;
+    /**
+     * Optional played-waveform and fallback-bar progress color or gradient (`ColorInput = string | Color |
+     * Gradient`). Gradients resolve through Kymo's OKLCh ramp honouring stop `at` positions, `hue` and `opacity`,
+     * rendering an SVG `<linearGradient>` for waveform paths (clipped to the active fraction) and a CSS
+     * `linear-gradient` for the fallback bar, mapped left-to-right across the full seeker width. Omitted (or
+     * invalid) falls back to `paint.played` when supplied, otherwise the existing `--kymo-waveform-played` CSS
+     * custom property default (solid colour) stays active. Takes precedence over `paint.played`.
+     */
+    playedGradient?: ColorInput;
     /**
      * Optional color and gradient paint for the waveform and fallback bar regions; see `WaveformSeekerPaint`.
      * Fields accept `ColorInput` (`string | Color | Gradient`) and resolve through Kymo's OKLCh ramp. Gradients

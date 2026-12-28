@@ -385,35 +385,43 @@ and keyboard seeks (Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, H
 `role="slider"` with `aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a hover time tooltip
 and responsive SVG peaks (or a fallback bar).
 
-Paint the waveform and bar regions with the optional typed `paint` prop (`WaveformSeekerPaint`), which reuses the
-core `ColorInput = string | Color | Gradient` model and accepts presets directly:
+Paint the played waveform with the optional `playedGradient?: ColorInput` prop (`string | Color | Gradient`),
+which reuses Kymo's color model and accepts presets directly; it takes precedence over `paint.played`:
 
 ```svelte
+<script lang="ts">
+	import { color, RainbowGradient } from 'kymo';
+	import { WaveformSeeker } from 'kymo/svelte';
+</script>
+
 <WaveformSeeker
 	peaks={normalizedPeaks}
 	{duration}
 	{position}
 	{buffered}
 	onseek={seek}
+	playedGradient={RainbowGradient}
 	paint={{
 		wave: '#8b93b5',
-		played: RainbowGradient,
 		buffered: color('#ffffff', { opacity: 0.12 }),
 		track: DefaultPalette.background
 	}}
 />
 ```
 
-`paint` fields are `wave` (unplayed waveform), `played` (played waveform and fallback-bar progress), `buffered`
-(waveform background region and fallback-bar buffered segment), `track` (fallback-bar background) and optional
-`palette` role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`,
-`buffered` ← `buffered`). Each field is a `ColorInput`: solid strings/`Color` values render flat, while `Gradient`
-stops are interpolated in OKLCh through Kymo's color ramp and sampled into SVG `<linearGradient>` stops (or CSS
-`linear-gradient` for bar/background regions), mapped left-to-right across the full seeker width and clipped to the
-played/buffered fraction. Omitted fields and an omitted `paint` prop keep the existing CSS-variable theming
-(`class`, `style` or `--kymo-waveform-wave`, `--kymo-waveform-played`, `--kymo-waveform-buffered`,
-`--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`, `--kymo-waveform-focus` and
-`--kymo-waveform-tooltip-bg`/`text`/`border`), so existing solid-color usage stays backward compatible. Pure
+`playedGradient` renders an SVG `<linearGradient>` for the played waveform path (clipped to the active fraction) and a
+CSS `linear-gradient` for the fallback-bar played segment; stops honour `at` positions plus ramp/stop `hue` and
+`opacity`, sampled in OKLCH through Kymo's color ramp and mapped left-to-right across the full seeker width. Omitted
+`playedGradient` (or invalid/non-color input) falls back to `paint.played`, then to the existing
+`--kymo-waveform-played` CSS custom property, so solid-color usage stays backward compatible. The optional typed
+`paint` prop (`WaveformSeekerPaint`) covers the other regions: `wave` (unplayed waveform), `played` (played waveform
+and fallback-bar progress), `buffered` (waveform background region and fallback-bar buffered segment), `track`
+(fallback-bar background) and optional `palette` role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ←
+`track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`). Each field accepts `ColorInput`: solid
+strings/`Color` values render flat, while `Gradient` stops are sampled into SVG/CSS gradients. Omitted fields keep the
+existing CSS-variable theming (`class`, `style` or `--kymo-waveform-wave`, `--kymo-waveform-played`,
+`--kymo-waveform-buffered`, `--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`,
+`--kymo-waveform-focus` and `--kymo-waveform-tooltip-bg`/`text`/`border`). Pure
 peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/svelte/waveform.ts`.
 
 ### Demo routes
@@ -429,7 +437,7 @@ The sidebar player (`src/routes/DemoPlayer.svelte`) owns the controls for the si
 element (no native controls), so playback and layout persist across client-side demo navigation. It has a track
 selector for all four bundled tracks under `static/tracks/` (`demo-audio.ts` maps titles and artists from
 [CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a `WaveformSeeker` fed by the low-resolution
-pre-analysis peak tier and painted with `RainbowPalette` for a gradient played waveform, previous/play-pause/next
+pre-analysis peak tier and painted with `playedGradient={RainbowGradient}` for a gradient played waveform, previous/play-pause/next
 buttons (wrapping at the ends), and a volume icon button that toggles
 mute plus a slider that expands on hover/focus and stays visible on coarse pointers; mute preserves the previous
 volume. The selector also offers `Open local file…`, opening a hidden `audio/*` file input; the selected file

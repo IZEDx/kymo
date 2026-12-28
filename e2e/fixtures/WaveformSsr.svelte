@@ -4,15 +4,8 @@
 
 	let { empty = false, gradientPaint = false }: { empty?: boolean; gradientPaint?: boolean } =
 		$props();
-	const playedGradient = gradient(['#ff0000', '#0000ff']);
-	const paint = $derived(
-		gradientPaint
-			? {
-					wave: '#8b93b5',
-					played: playedGradient
-				}
-			: undefined
-	);
+	const played = gradient(['#ff0000', '#0000ff']);
+	const paint = $derived(gradientPaint ? { wave: '#8b93b5' } : undefined);
 </script>
 
 <WaveformSeeker
@@ -22,5 +15,6 @@
 	buffered={60}
 	label="SSR waveform"
 	onseek={() => undefined}
+	playedGradient={gradientPaint ? played : undefined}
 	{paint}
 />

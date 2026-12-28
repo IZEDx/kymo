@@ -44,8 +44,10 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   `src/lib/svelte/`. ESLint flat-config overrides in `eslint.config.js` enforce this with `no-restricted-imports` and
   `no-restricted-globals`; detection libraries are forbidden outside `src/lib/analysis`.
 - `WaveformSeeker` is a standalone controlled seeker exported from `kymo/svelte` with props `peaks`, `duration`,
-  `position`, `buffered`, `disabled`, `label`, required `onseek`, optional `paint` (`WaveformSeekerPaint`: `wave`,
-  `played`, `buffered`, `track` `ColorInput` fields and optional `palette` role fallbacks), `class` and `style`. Keep
+  `position`, `buffered`, `disabled`, `label`, required `onseek`, optional `playedGradient?: ColorInput` and `paint`
+  (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `track` `ColorInput` fields and optional `palette` role
+  fallbacks), `class` and `style`; `playedGradient` takes precedence over `paint.played` and omitted fields fall back
+  to `--kymo-waveform-*` CSS custom properties. Keep
   its pure peak normalization/bucketing, SVG path, paint input selection, OKLCH-ramp gradient sampling (SVG stop/CSS
   helpers), fraction/time, keyboard target, drag throttle and clock helpers in `src/lib/svelte/waveform.ts`, test them
   with `bun test`, and test rendered accessibility/pointer/keyboard/disabled/gradient/SSR behavior through Playwright

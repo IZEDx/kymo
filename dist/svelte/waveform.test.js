@@ -125,6 +125,18 @@ describe('resolveWaveformPaintInput', () => {
         expect(resolveWaveformPaintInput({ palette: { wave: '#888888', buffered: '#444444' } }, 'wave')).toBe('#888888');
         expect(resolveWaveformPaintInput({ palette: { wave: '#888888', buffered: '#444444' } }, 'buffered')).toBe('#444444');
     });
+    test('top-level explicit playedGradient override takes precedence over paint and palette', () => {
+        const override = gradient(['#fb923c', '#f43f5e']);
+        const paint = {
+            played: '#00ff00',
+            palette: { played: '#0000ff', foreground: '#ffffff' }
+        };
+        expect(resolveWaveformPaintInput(paint, 'played', override)).toBe(override);
+        expect(resolveWaveformPaintInput(undefined, 'played', '#112233')).toBe('#112233');
+        // An invalid override is ignored and the paint/palette chain still resolves.
+        expect(resolveWaveformPaintInput(paint, 'played', 'not-a-color')).toBe('#00ff00');
+        expect(resolveWaveformPaintInput({ palette: { foreground: gradient(['#22d3ee', '#a78bfa']) } }, 'played', 'not-a-color')).toEqual(gradient(['#22d3ee', '#a78bfa']));
+    });
     test('ignores invalid explicit and palette values', () => {
         expect(resolveWaveformPaintInput({ played: 'not-a-color', palette: { foreground: paletteGradient } }, 'played')).toBe(paletteGradient);
         expect(resolveWaveformPaintInput({ palette: { wave: 42, buffered: null } }, 'wave')).toBeUndefined();
@@ -169,6 +181,32 @@ describe('resolveWaveformPaint', () => {
         expect(resolved.background).toContain('%');
         expect(resolved.background).toContain('rgba(');
         expect(resolved.css).toBe('rgba(255, 0, 0, 0.800)');
+    });
+    test('honours gradient stop positions, hue rotations and stop/ramp opacity', () => {
+        const input = gradient([
+            { color: color('#ff0000', { hue: 35, opacity: 0.5 }), at: 0.2 },
+            { color: '#0000ff', at: 0.7 }
+        ], { hue: -20, opacity: 0.8 });
+        const ramp = resolveColor(input);
+        const resolved = resolveWaveformPaint(input, 8);
+        expect(resolved.stops).toHaveLength(8);
+        expect(resolved.stops[0]?.opacity).toBeCloseTo(0.4, 3);
+        expect(resolved.stops.at(-1)?.opacity).toBeCloseTo(0.8, 3);
+        for (const stop of resolved.stops) {
+            const expected = sampleColor(ramp, stop.offset);
+            const rgb = [expected[0], expected[1], expected[2]];
+            expect(stop.color).toBe(toHex(rgb));
+            expect(stop.opacity).toBeCloseTo(expected[3], 3);
+        }
+        const shifted = resolveWaveformPaint(gradient([
+            { color: '#ff0000', at: 0 },
+            { color: '#0000ff', at: 0.2 }
+        ]), 8);
+        const unshifted = resolveWaveformPaint(gradient([
+            { color: '#ff0000', at: 0 },
+            { color: '#0000ff', at: 0.8 }
+        ]), 8);
+        expect(shifted.stops[2]?.color).not.toBe(unshifted.stops[2]?.color);
     });
     test('honors custom steps and clamps them to 2..64', () => {
         const rainbow = gradient([

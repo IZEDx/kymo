@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { gradient } from '../../src/lib/core/paint.js';
+	import type { ColorInput } from '../../src/lib/core/paint.js';
 	import type { WaveformSeekerPaint } from '../../src/lib/svelte/types.js';
 	import WaveformSeeker from '../../src/lib/svelte/WaveformSeeker.svelte';
 
@@ -8,11 +9,12 @@
 	let buffered = $state(60);
 	let peaks = $state<readonly number[] | null>([0.1, 0.8, 0.4, 0.9, 0.2, 0.6]);
 	let disabled = $state(false);
+	let playedGradient = $state<ColorInput | undefined>(undefined);
 	let paint = $state<WaveformSeekerPaint | undefined>(undefined);
 
-	const gradientPaint: WaveformSeekerPaint = {
+	const playedGradientPaint = gradient(['#fb923c', '#f43f5e']);
+	const otherRegionPaint: WaveformSeekerPaint = {
 		wave: gradient(['#22d3ee', '#a78bfa']),
-		played: gradient(['#fb923c', '#f43f5e']),
 		buffered: gradient(['#111111', '#333333']),
 		track: gradient(['#050505', '#101010'])
 	};
@@ -47,7 +49,8 @@
 			disabled = value;
 		},
 		setGradientPaint(value) {
-			paint = value ? gradientPaint : undefined;
+			playedGradient = value ? playedGradientPaint : undefined;
+			paint = value ? otherRegionPaint : undefined;
 		}
 	};
 
@@ -63,6 +66,7 @@
 	{position}
 	{buffered}
 	{disabled}
+	{playedGradient}
 	{paint}
 	label="Test waveform"
 	onseek={handleSeek}

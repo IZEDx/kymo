@@ -87,10 +87,10 @@ peaks remain backlog extensions via the documented seams.
   audio elements, a bottom player bar, a back button, or an element-owning analyzer wrapper component; the library
   exposes `useMediaAnalyzer` only.
 - `#lib` is the only library alias (declared in `package.json` `imports`); do not use `$lib` or add another alias.
-- `WaveformSeeker` is a public controlled component (`peaks`/`duration`/`position`/`buffered`/`paint`/`onseek`) with
-  pure helpers in `src/lib/svelte/waveform.ts` (including OKLCH gradient-paint sampling into SVG/CSS stops and the
-  `WaveformSeekerPaint` roles `wave`/`played`/`buffered`/`track` plus `palette` fallbacks, with CSS custom properties
-  as the omitted-paint fallback); keep it independent of audio elements, analyzers and icons, keep buffered as a
+- `WaveformSeeker` is a public controlled component (`peaks`/`duration`/`position`/`buffered`/`playedGradient`/`paint`/`onseek`) with
+  pure helpers in `src/lib/svelte/waveform.ts` (including OKLCH gradient-paint sampling into SVG/CSS stops, top-level
+  `playedGradient?: ColorInput` taking precedence over `paint.played`, and the `WaveformSeekerPaint` roles
+  `wave`/`played`/`buffered`/`track` plus `palette` fallbacks, with CSS custom properties as the omitted-paint fallback); keep it independent of audio elements, analyzers and icons, keep buffered as a
   background region rather than a bottom border line, and test both the helpers and its component harness/SSR. Demo controls use direct per-icon `@lucide/svelte` imports as a dev
   dependency per `docs/conventions/lucide-svelte.md`; never import Lucide or another icon package from `src/lib/**`
   or bundle it into `dist`.

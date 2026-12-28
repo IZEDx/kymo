@@ -5,7 +5,7 @@
 	import SkipForward from '@lucide/svelte/icons/skip-forward';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
 	import VolumeX from '@lucide/svelte/icons/volume-x';
-	import { RainbowPalette } from '#lib/index.js';
+	import { RainbowGradient } from '#lib/index.js';
 	import { WaveformSeeker } from '#lib/svelte/index.js';
 	import { DEMO_TRACKS, type DemoTrack } from './demo-audio.js';
 
@@ -107,7 +107,7 @@
 		{buffered}
 		{onseek}
 		label="Playback position"
-		paint={{ palette: RainbowPalette }}
+		playedGradient={RainbowGradient}
 	/>
 
 	<div class="controls">

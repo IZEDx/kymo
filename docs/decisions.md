@@ -321,7 +321,7 @@ alert on `binding.error` and mount `<Scene>` only when ready. `loadDemoPreAnalys
 switching reuses the same element and source node, resets metadata/position/buffered, preserves play intent and
 refreshes or clears pre-analysis for graceful fallback. `Open local file…` feeds a selected `audio/*` file through
 the same player as a blob object URL (title = filename, artist `Local file`), revoked with its cached pre-analysis on replacement/unmount; local files above 64 MiB skip pre-analysis and show the fallback bar/status. `WaveformSeeker.svelte` is a standalone controlled
-`kymo/svelte` component (`peaks`, `duration`, `position`, `buffered`, `disabled`, `label`, `onseek`, `paint`, `class`, `style`)
+`kymo/svelte` component (`peaks`, `duration`, `position`, `buffered`, `disabled`, `label`, `onseek`, `playedGradient`, `paint`, `class`, `style`)
 with pure helpers in `src/lib/svelte/waveform.ts` (including OKLCH-sampled gradient paint stops/CSS and a buffered background region): SVG peaks or bar fallback, accessible `role="slider"`, pointer click/drag with throttled seeks and final release, keyboard seeking, hover time, readouts and
 `--kymo-waveform-*` theme variables (omitted-paint fallback); no audio, analyzer or icon dependency. The fullscreen demo fills the content area
 beside the sidebar with no fixed viewport overlay.

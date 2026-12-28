@@ -255,10 +255,19 @@ describe('WaveformSeekerProps', () => {
 			buffered: 60,
 			disabled: false,
 			label: 'Playback position',
+			playedGradient: gradient(['#22d3ee', '#a78bfa']),
 			paint,
 			onseek: (seconds) => void seconds,
 			class: 'custom',
 			style: '--kymo-waveform-played: #fff'
+		};
+		const solidPlayed: WaveformSeekerProps = {
+			onseek: () => undefined,
+			playedGradient: '#ff0000'
+		};
+		const colorPlayed: WaveformSeekerProps = {
+			onseek: () => undefined,
+			playedGradient: color('#ff0000', { hue: 15, opacity: 0.5 })
 		};
 		const minimal: WaveformSeekerProps = {
 			onseek: (seconds) => void seconds
@@ -266,6 +275,9 @@ describe('WaveformSeekerProps', () => {
 		const emptyPaint: WaveformSeekerProps = { onseek: () => undefined, paint: {} };
 		expect(full.peaks).toHaveLength(3);
 		expect(full.paint?.played).toBe(paint.played);
+		expect(full.playedGradient).toBeDefined();
+		expect(solidPlayed.playedGradient).toBe('#ff0000');
+		expect(colorPlayed.playedGradient).toEqual(color('#ff0000', { hue: 15, opacity: 0.5 }));
 		expect(emptyPaint.paint).toEqual({});
 		expect(minimal.duration).toBeUndefined();
 	});
@@ -291,6 +303,11 @@ describe('WaveformSeekerProps', () => {
 			// @ts-expect-error -- unknown paint fields are rejected.
 			paint: { accent: '#fff' }
 		};
+		const badPlayedGradient: WaveformSeekerProps = {
+			onseek: () => undefined,
+			// @ts-expect-error -- playedGradient must be a ColorInput.
+			playedGradient: 2
+		};
 		expect([
 			missingSeek,
 			badPeaks,
@@ -298,7 +315,8 @@ describe('WaveformSeekerProps', () => {
 			unknown,
 			badPaint,
 			badPaintColor,
-			badPaintField
-		]).toHaveLength(7);
+			badPaintField,
+			badPlayedGradient
+		]).toHaveLength(8);
 	});
 });

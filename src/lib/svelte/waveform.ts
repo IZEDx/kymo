@@ -228,18 +228,21 @@ function clampGradientSteps(steps: number): number {
 }
 
 /**
- * Select the `ColorInput` for one `WaveformSeeker` paint region. Explicit `paint[role]` values win when they are
- * color-shaped (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`,
- * `foreground`, `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns
- * `undefined` when neither is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
+ * Select the `ColorInput` for one `WaveformSeeker` paint region. A color-shaped `explicit` override (for example
+ * the top-level `playedGradient` prop) wins first, then explicit `paint[role]` values when color-shaped
+ * (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`, `foreground`,
+ * `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns `undefined` when none
+ * is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
  */
 export function resolveWaveformPaintInput(
 	paint: WaveformSeekerPaint | null | undefined,
-	role: WaveformPaintRole
+	role: WaveformPaintRole,
+	explicit: ColorInput | undefined = undefined
 ): ColorInput | undefined {
-	if (!paint) return undefined;
-	const explicit = paint[role];
 	if (explicit !== undefined && isColorValue(explicit)) return explicit;
+	if (!paint) return undefined;
+	const field = paint[role];
+	if (field !== undefined && isColorValue(field)) return field;
 	if (!paint.palette) return undefined;
 	for (const paletteRole of WAVEFORM_PAINT_ROLE_FALLBACKS[role]) {
 		const value = paletteColor(paint.palette, paletteRole);

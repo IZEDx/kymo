@@ -67,12 +67,13 @@ export type ResolvedWaveformPaint = {
     key: string;
 };
 /**
- * Select the `ColorInput` for one `WaveformSeeker` paint region. Explicit `paint[role]` values win when they are
- * color-shaped (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`,
- * `foreground`, `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns
- * `undefined` when neither is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
+ * Select the `ColorInput` for one `WaveformSeeker` paint region. A color-shaped `explicit` override (for example
+ * the top-level `playedGradient` prop) wins first, then explicit `paint[role]` values when color-shaped
+ * (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`, `foreground`,
+ * `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns `undefined` when none
+ * is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
  */
-export declare function resolveWaveformPaintInput(paint: WaveformSeekerPaint | null | undefined, role: WaveformPaintRole): ColorInput | undefined;
+export declare function resolveWaveformPaintInput(paint: WaveformSeekerPaint | null | undefined, role: WaveformPaintRole, explicit?: ColorInput | undefined): ColorInput | undefined;
 /**
  * Resolve a `ColorInput` paint value through the core OKLCh ramp into stops and CSS strings. Solid inputs
  * (strings, `Color`, single-stop or non-gradient ramps) produce one stop and a flat `rgba(...)` color; gradients

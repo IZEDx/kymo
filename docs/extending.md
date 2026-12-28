@@ -289,10 +289,10 @@ sets (`listGradientPresets()` returns `GRADIENT_PRESETS`, `listPalettePresets()`
 `docs/architecture.md`, while registry registration throws on empty metadata, invalid ids, duplicate ids or
 display-name collisions.
 
-The same color model reaches Svelte components: `<WaveformSeeker paint={{ played: RainbowGradient }}>`
-(or `paint={{ palette: RainbowPalette }}`) resolves `ColorInput`/`Palette` values through the core OKLCH ramp in
-`src/lib/svelte/waveform.ts` and renders solid colors or sampled gradient stops, while omitted paint fields keep the
-component's `--kymo-waveform-*` CSS custom-property defaults.
+The same color model reaches Svelte components: `<WaveformSeeker playedGradient={RainbowGradient}>` (or
+`paint={{ palette: RainbowPalette }}`) resolves `ColorInput`/`Palette` values through the core OKLCH ramp in
+`src/lib/svelte/waveform.ts` and renders solid colors or sampled gradient stops, while omitted `playedGradient`/paint
+fields keep the component's `--kymo-waveform-*` CSS custom-property defaults.
 
 For a custom registry, start from the built-ins and register additional presets or explicitly override an existing id:
 
