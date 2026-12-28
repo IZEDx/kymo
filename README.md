@@ -14,7 +14,7 @@ It is a single package with four public entries:
 | `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
 | `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                       |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`.                                                                                          |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -175,7 +175,7 @@ layer.addReaction({
 ```
 
 `Scene` requires an explicit registry (`createDefaultRegistry()` registers the eight built-in types). The built-in
-types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`
+types are `video`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`
 and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
 (transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
@@ -188,30 +188,30 @@ Discover the layer catalogue from an explicit registry: `types()` lists register
 definition and `list()` returns all definitions. Each definition carries metadata (`type`, `name`, `description`,
 `role`, `cost`, `anchors`), `defaults`/`validate`, optional `paint`/`view` schemas and flat `params` UI metadata
 (numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults).
-For example, add and reconfigure the built-in `backdrop` layer:
+For example, add and reconfigure the built-in `video` layer:
 
 ```ts
 import { createDefaultRegistry, Scene } from 'kymo';
 
 const registry = createDefaultRegistry();
-const backdrop = registry.get('backdrop');
-// backdrop.params.src is { label: 'Video URL', default: '' } (editable video-only URL);
+const video = registry.get('video');
+// video.params.src is { label: 'Video URL', default: '' } (editable video-only URL);
 
 const scene = new Scene({ canvas, analyzer, registry });
 const layer = scene.addLayer({
-	type: 'backdrop',
+	type: 'video',
 	params: { src: '/media/backdrop.mp4', ripple: 0.5, speed: 1, strength: 1 }
 });
 // setConfig re-resolves the provided params over defaults, so pass all params you want to keep:
 layer.setConfig({ params: { src: '/media/other.webm', ripple: 0.5, speed: 1, strength: 1 } });
 ```
 
-`backdrop` is video-only (MP4/WebM or `blob:`/`data:` URLs accepted by `<video>`; images are not rendered). `src` is
+`video` is video-only (MP4/WebM or `blob:`/`data:` URLs accepted by `<video>`; images are not rendered). `src` is
 optional: omitted, empty, whitespace-only or non-string values resolve to `''`, which renders the procedural
-gradient backdrop from the paint `gradient`/`tint` ramp. A failed video load (malformed URL, unsupported media,
+gradient fallback from the paint `gradient`/`tint` ramp. A failed video load (malformed URL, unsupported media,
 network or CORS) keeps that gradient fallback and reports once through `Scene` `onError` (or `console.error`). Adding
-a backdrop replaces any existing backdrop. In Svelte, `<Backdrop src={...} params={...}>` uses the same layer; an
-explicit `src` prop overrides `params.src` (including `''` to clear it), while an omitted prop leaves `params.src`
+a video layer replaces any existing backdrop-role layer. In Svelte, `<Video src={...} params={...}>` uses the same
+layer; an explicit `src` prop overrides `params.src` (including `''` to clear it), while an omitted prop leaves `params.src`
 untouched.
 
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
@@ -514,7 +514,7 @@ reactively, shows a visible alert if `binding.error` is set, and mounts `<Scene>
 Switching tracks updates the shared audio source and metadata/duration/position/buffered state on the same element,
 preserves play intent when playing, clears stale pre-analysis and loads the new track's cached pre-analysis (pages
 show loading/unavailable status and keep working if it fails). The fullscreen demo fills the layout content area beside
-the sidebar with no fixed viewport overlay; its backdrop uses `static/backdrop.mp4` and the radial cover uses
+the sidebar with no fixed viewport overlay; its video layer uses `static/backdrop.mp4` and the radial cover uses
 `static/pentransgram.png`.
 
 Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts`; pages that need

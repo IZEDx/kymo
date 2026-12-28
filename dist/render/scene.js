@@ -97,7 +97,7 @@ function clipAlpha(value) {
  * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
  * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
  * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
- * layers (backdrops first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
+ * layers (backdrop-role layers first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
  * per-layer blur/hue render-target composites, and renders the main scene once.
  *
  * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
@@ -505,7 +505,7 @@ export class Scene {
      * Render one frame at wall-clock time `now` in seconds (defaults to `performance.now() / 1000`). Public so tests
      * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
      * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
-     * update hook (isolating per-layer errors through `onError`), sorts backdrops below data layers then by resolved
+     * update hook (isolating per-layer errors through `onError`), sorts backdrop-role layers below data layers then by resolved
      * `z` and insertion order, renders active blur/hue layers into lazy per-layer targets and composites them in the
      * main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
      * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
@@ -536,12 +536,12 @@ export class Scene {
             if (solvedLayer)
                 solved.push(solvedLayer);
         }
-        // Sort backdrops first, then by resolved z and insertion order.
+        // Sort backdrop-role layers first, then by resolved z and insertion order.
         solved.sort((a, b) => {
-            const aBackdrop = a.live.definition.role === 'backdrop' ? 1 : 0;
-            const bBackdrop = b.live.definition.role === 'backdrop' ? 1 : 0;
-            if (aBackdrop !== bBackdrop)
-                return bBackdrop - aBackdrop;
+            const aBackdropRole = a.live.definition.role === 'backdrop' ? 1 : 0;
+            const bBackdropRole = b.live.definition.role === 'backdrop' ? 1 : 0;
+            if (aBackdropRole !== bBackdropRole)
+                return bBackdropRole - aBackdropRole;
             const dz = a.live.resolvedTransform.z - b.live.resolvedTransform.z;
             if (Math.abs(dz) > 1e-6)
                 return dz;

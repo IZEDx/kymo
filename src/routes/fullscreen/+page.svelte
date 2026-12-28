@@ -2,7 +2,7 @@
 	import { asset } from '$app/paths';
 	import { RainbowGradient, RainbowPalette } from '#lib/index.js';
 	import {
-		Backdrop,
+		Video,
 		Oscilloscope,
 		RadialSpectrum,
 		Reaction,
@@ -34,7 +34,7 @@
 	{/if}
 	{#if analyzer}
 		<Scene {analyzer}>
-			<Backdrop
+			<Video
 				src={asset('backdrop.mp4')}
 				params={{ ripple: 0, speed: 1, strength: 2 }}
 				paint={{ tint: RainbowGradient }}
@@ -91,7 +91,7 @@
 						smoothing={0.5}
 					/>
 				</Reaction>
-			</Backdrop>
+			</Video>
 			<Oscilloscope
 				view={{
 					channel: 'left',

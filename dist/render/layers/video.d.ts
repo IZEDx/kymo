@@ -1,10 +1,10 @@
 import { type ColorInput, type Palette, type ResolvedColor } from '../../core/paint.js';
 /**
- * Input paint for the `backdrop` layer: a color ramp for the procedural fallback and a tint for ripple shimmering.
+ * Input paint for the `video` layer: a color ramp for the procedural fallback and a tint for ripple shimmering.
  * An optional `palette` supplies role fallbacks (`gradient` ← `gradient`/`background`/`foreground`, `tint` ←
  * `tint`); explicit fields override palette roles.
  */
-export type BackdropPaint = {
+export type VideoPaint = {
     /**
      * Color or gradient ramp used by the procedural fallback when no video `src` is loaded (stops are sampled around
      * 0.15 and 0.85 and mixed with an animated coordinate). Defaults to a blue-violet gradient (`#8f9df9` →
@@ -20,21 +20,21 @@ export type BackdropPaint = {
     palette?: Palette;
 };
 /**
- * Resolved paint for the `backdrop` layer produced by its paint resolver: both roles are normalized to
+ * Resolved paint for the `video` layer produced by its paint resolver: both roles are normalized to
  * {@link ResolvedColor} ramps with numeric `hue`/`opacity` leaves and LUT keys for path reactions and ramp textures.
  * The convenience `palette` field is consumed during validation and is absent here.
  */
-export type ResolvedBackdropPaint = {
+export type ResolvedVideoPaint = {
     /** Resolved ramp for the procedural fallback gradient. */
     gradient: ResolvedColor;
     /** Resolved ramp for the ripple shimmer tint (sampled at `t = 0`). */
     tint: ResolvedColor;
 };
 /**
- * Validated parameters for the `backdrop` layer, which renders either a looping muted video as a shader plane or a
+ * Validated parameters for the `video` layer, which renders either a looping muted video as a shader plane or a
  * procedural gradient fallback, with concentric ripple distortion and shimmer added on top.
  */
-export type BackdropParams = {
+export type VideoParams = {
     /**
      * Ripple amount in `0..2` (default `0.5`). Scales the radial sinusoidal UV displacement
      * (`dist * 34 - time * 2.4 * speed`) and a small horizontal swirl, and together with `strength` drives the
@@ -68,12 +68,12 @@ export type BackdropParams = {
     src: string;
 };
 /**
- * Built-in `backdrop` layer definition (type `'backdrop'`, role `'backdrop'`, cost `'medium'`, anchor `fill`).
- * Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple distortion,
- * always sorted below data layers; adding a backdrop removes any existing backdrop layer. `src` is an optional
- * editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the gradient);
- * video load failures are reported once through the create context's `onError` while the procedural gradient
- * fallback keeps rendering. Discoverable from `createDefaultRegistry().get('backdrop')` / `registry.list()`; owns
- * `BackdropParams`, `BackdropPaint` and no view options.
+ * Built-in `video` layer definition (type `'video'`, name `Video`, role `'backdrop'`, cost `'medium'`, anchor
+ * `fill`). Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple
+ * distortion, always sorted below data layers; adding a backdrop-role layer removes any existing one. `src` is an
+ * optional editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the
+ * gradient); video load failures are reported once through the create context's `onError` while the procedural
+ * gradient fallback keeps rendering. Discoverable from `createDefaultRegistry().get('video')` / `registry.list()`;
+ * owns `VideoParams`, `VideoPaint` and no view options.
  */
-export declare const backdropDefinition: import("../../index.js").LayerDefinition<BackdropParams, BackdropPaint, Record<string, never>, ResolvedBackdropPaint>;
+export declare const videoDefinition: import("../../index.js").LayerDefinition<VideoParams, VideoPaint, Record<string, never>, ResolvedVideoPaint>;

@@ -36,7 +36,9 @@ Do not install a second conflicting Playwright skill.
 - `e2e/waveform.e2e.ts` mounts `WaveformSeeker` in a Vite fixture to cover its props, accessible slider attributes,
   SVG/fallback rendering, gradient paint in SVG/CSS regions, buffered background region and absence of a bottom border
   line, pointer drag and hover time, keyboard seeking, disabled/empty states and SSR output. Demo routes only need to
-  cover integration with the shared player.
+  cover integration with the shared player. `e2e/video.e2e.ts` mounts the `<Video>` wrapper with a mock scene
+  context to cover its `type: 'video'` registration, `src`/params/paint/transform precedence and reactive updates,
+  no DOM output and SSR output.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

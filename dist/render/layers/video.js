@@ -92,18 +92,18 @@ function resolvePaint(paint) {
     };
 }
 /**
- * Built-in `backdrop` layer definition (type `'backdrop'`, role `'backdrop'`, cost `'medium'`, anchor `fill`).
- * Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple distortion,
- * always sorted below data layers; adding a backdrop removes any existing backdrop layer. `src` is an optional
- * editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the gradient);
- * video load failures are reported once through the create context's `onError` while the procedural gradient
- * fallback keeps rendering. Discoverable from `createDefaultRegistry().get('backdrop')` / `registry.list()`; owns
- * `BackdropParams`, `BackdropPaint` and no view options.
+ * Built-in `video` layer definition (type `'video'`, name `Video`, role `'backdrop'`, cost `'medium'`, anchor
+ * `fill`). Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple
+ * distortion, always sorted below data layers; adding a backdrop-role layer removes any existing one. `src` is an
+ * optional editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the
+ * gradient); video load failures are reported once through the create context's `onError` while the procedural
+ * gradient fallback keeps rendering. Discoverable from `createDefaultRegistry().get('video')` / `registry.list()`;
+ * owns `VideoParams`, `VideoPaint` and no view options.
  */
-export const backdropDefinition = defineLayer({
-    type: 'backdrop',
-    name: 'Backdrop',
-    description: 'Video backdrop with a shader ripple, falling back to a procedural gradient.',
+export const videoDefinition = defineLayer({
+    type: 'video',
+    name: 'Video',
+    description: 'Video background layer with an optional video src, shader ripple and procedural gradient fallback.',
     role: 'backdrop',
     defaults: { ripple: 0.5, speed: 1, strength: 1, src: '' },
     validate(input) {
@@ -133,11 +133,11 @@ export const backdropDefinition = defineLayer({
             if (typeof context.onError === 'function')
                 context.onError(error);
             else if (typeof console !== 'undefined') {
-                console.error('[kymo] backdrop video error', error);
+                console.error('[kymo] video layer error', error);
             }
         };
-        const gradientTexture = createRampTexture(resolveColor(DEFAULT_PAINT.gradient), 64, 'backdrop-gradient');
-        const tintTexture = createRampTexture(resolveColor(DEFAULT_PAINT.tint), 64, 'backdrop-tint');
+        const gradientTexture = createRampTexture(resolveColor(DEFAULT_PAINT.gradient), 64, 'video-gradient');
+        const tintTexture = createRampTexture(resolveColor(DEFAULT_PAINT.tint), 64, 'video-tint');
         const placeholder = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
         placeholder.needsUpdate = true;
         const material = createShaderMaterial(FRAGMENT, {
@@ -242,7 +242,7 @@ export const backdropDefinition = defineLayer({
                     return;
                 videoErrorReported = true;
                 cancelVideoFrameUpload();
-                reportError(new Error(`Backdrop video failed to load: "${src}"`));
+                reportError(new Error(`Video failed to load: "${src}"`));
             };
             videoErrorListener = onError;
             element.addEventListener('error', onError);

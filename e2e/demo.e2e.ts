@@ -185,7 +185,7 @@ for (const { route, label } of demoRoutes) {
 	});
 }
 
-test('fullscreen backdrop video load failure reports once and keeps the scene rendering', async ({
+test('fullscreen video layer load failure reports once and keeps the scene rendering', async ({
 	page
 }) => {
 	const pageErrors: string[] = [];
@@ -206,7 +206,7 @@ test('fullscreen backdrop video load failure reports once and keeps the scene re
 	const kymoErrors = () =>
 		consoleErrors.filter((text) => text.includes('[kymo] scene frame error'));
 	await expect.poll(() => kymoErrors().length, { timeout: 30_000 }).toBe(1);
-	expect(kymoErrors()[0]).toContain('Backdrop video failed to load: "/backdrop.mp4"');
+	expect(kymoErrors()[0]).toContain('Video failed to load: "/backdrop.mp4"');
 	expect(aborted).toBeGreaterThanOrEqual(1);
 	await expect(canvas).toHaveAttribute('width', /\d+/);
 	await expect(canvas).toHaveAttribute('height', /\d+/);
@@ -393,11 +393,11 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	await page.evaluate(() => {
 		const registry = globalThis as {
 			__kymoCanvas?: Element | null;
-			__kymoBackdropVideo?: HTMLVideoElement | null;
+			__kymoVideoElement?: HTMLVideoElement | null;
 			__kymoAudio?: HTMLAudioElement | null;
 		};
 		registry.__kymoCanvas = document.querySelector('canvas.kymo-canvas');
-		registry.__kymoBackdropVideo = document.querySelector('body > video');
+		registry.__kymoVideoElement = document.querySelector('body > video');
 		registry.__kymoAudio = document.querySelector('audio');
 	});
 
@@ -412,7 +412,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 			page.evaluate(() => {
 				const registry = globalThis as {
 					__kymoCanvas?: Element | null;
-					__kymoBackdropVideo?: HTMLVideoElement | null;
+					__kymoVideoElement?: HTMLVideoElement | null;
 					__kymoAudio?: HTMLAudioElement | null;
 				};
 				const currentCanvas = document.querySelector('canvas.kymo-canvas');
@@ -425,9 +425,9 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 						currentCanvas !== registry.__kymoCanvas &&
 						currentCanvas.isConnected,
 					oldVideoDetached:
-						registry.__kymoBackdropVideo != null &&
-						!registry.__kymoBackdropVideo.isConnected,
-					backdropVideos: document.querySelectorAll('body > video').length,
+						registry.__kymoVideoElement != null &&
+						!registry.__kymoVideoElement.isConnected,
+					videoElements: document.querySelectorAll('body > video').length,
 					audioPersists:
 						audio !== null && audio === registry.__kymoAudio && audio.isConnected,
 					alerts: document.querySelectorAll('[role="alert"]').length
@@ -438,7 +438,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 			oldCanvasDetached: true,
 			newCanvasMounted: true,
 			oldVideoDetached: true,
-			backdropVideos: 0,
+			videoElements: 0,
 			audioPersists: true,
 			alerts: 0
 		});
@@ -454,7 +454,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 			page.evaluate(() => {
 				const registry = globalThis as {
 					__kymoCanvas?: Element | null;
-					__kymoBackdropVideo?: HTMLVideoElement | null;
+					__kymoVideoElement?: HTMLVideoElement | null;
 				};
 				const currentCanvas = document.querySelector('canvas.kymo-canvas');
 				const video = document.querySelector('body > video');
@@ -465,7 +465,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 						currentCanvas.isConnected,
 					remountedVideo:
 						video != null &&
-						video !== registry.__kymoBackdropVideo &&
+						video !== registry.__kymoVideoElement &&
 						video.isConnected &&
 						video.getAttribute('src') === '/backdrop.mp4'
 				};

@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { resolveLayerPaint, resolveLayerParams } from '../core/layer.js';
 import { resolveTransform } from '../core/transform.js';
-import { backdropDefinition } from './layers/backdrop.js';
+import { videoDefinition } from './layers/video.js';
 function makeFrame(src) {
-    const params = resolveLayerParams(backdropDefinition, src === undefined ? {} : { src });
-    const paint = resolveLayerPaint(backdropDefinition.paint, {});
+    const params = resolveLayerParams(videoDefinition, src === undefined ? {} : { src });
+    const paint = resolveLayerPaint(videoDefinition.paint, {});
     const frame = {
         spectrum: null,
         view: {},
@@ -18,7 +18,7 @@ function makeFrame(src) {
         time: 0,
         dt: 0.016,
         frame: 0,
-        layerId: 'backdrop',
+        layerId: 'video',
         preAnalysis: null,
         playhead: 0,
         playing: true,
@@ -26,13 +26,13 @@ function makeFrame(src) {
         bpm: 0,
         signal: () => 0,
         waveformSnapshot: () => {
-            throw new Error('backdrop does not use waveformSnapshot');
+            throw new Error('video layer does not use waveformSnapshot');
         },
         waveformRaw: () => {
-            throw new Error('backdrop does not use waveformRaw');
+            throw new Error('video layer does not use waveformRaw');
         },
         waveformWindow: () => {
-            throw new Error('backdrop does not use waveformWindow');
+            throw new Error('video layer does not use waveformWindow');
         }
     };
     return frame;
@@ -159,28 +159,28 @@ function setupContext(onError) {
     };
 }
 function setupLayer(onError) {
-    const instance = backdropDefinition.create(setupContext(onError));
+    const instance = videoDefinition.create(setupContext(onError));
     const mesh = instance.object;
     const material = mesh.material;
     return { instance, material };
 }
-describe('backdrop params validation', () => {
+describe('video params validation', () => {
     test('defaults fill every param and src is an optional trimmed video URL', () => {
         const defaults = { ripple: 0.5, speed: 1, strength: 1, src: '' };
-        expect(resolveLayerParams(backdropDefinition, undefined)).toEqual(defaults);
-        expect(resolveLayerParams(backdropDefinition, {})).toEqual(defaults);
-        expect(resolveLayerParams(backdropDefinition, { src: ' /clips/bg.mp4 ' })).toEqual({
+        expect(resolveLayerParams(videoDefinition, undefined)).toEqual(defaults);
+        expect(resolveLayerParams(videoDefinition, {})).toEqual(defaults);
+        expect(resolveLayerParams(videoDefinition, { src: ' /clips/bg.mp4 ' })).toEqual({
             ...defaults,
             src: '/clips/bg.mp4'
         });
-        expect(resolveLayerParams(backdropDefinition, { src: 'https://cdn.example/bg.webm' }).src).toBe('https://cdn.example/bg.webm');
+        expect(resolveLayerParams(videoDefinition, { src: 'https://cdn.example/bg.webm' }).src).toBe('https://cdn.example/bg.webm');
         for (const blank of ['', '   ', '\n\t', 42, null, undefined, { url: '/x.mp4' }]) {
-            expect(resolveLayerParams(backdropDefinition, { src: blank }).src).toBe('');
+            expect(resolveLayerParams(videoDefinition, { src: blank }).src).toBe('');
         }
-        expect(resolveLayerParams(backdropDefinition, { ripple: -1, speed: 99, strength: 'wide' })).toEqual({ ripple: 0, speed: 4, strength: 1, src: '' });
+        expect(resolveLayerParams(videoDefinition, { ripple: -1, speed: 99, strength: 'wide' })).toEqual({ ripple: 0, speed: 4, strength: 1, src: '' });
     });
 });
-describe('backdrop procedural fallback', () => {
+describe('video procedural fallback', () => {
     test('omitted, blank and cleared src keep or restore the procedural placeholder state', () => {
         const videos = [];
         const restoreDocument = installDocument(videos);
@@ -208,7 +208,7 @@ describe('backdrop procedural fallback', () => {
         }
     });
 });
-describe('backdrop video error handling', () => {
+describe('video error handling', () => {
     test('reports a load failure once through context.onError and falls back to the placeholder', () => {
         const videos = [];
         const restoreDocument = installDocument(videos);
@@ -225,7 +225,7 @@ describe('backdrop video error handling', () => {
             videos[0]?.emitError();
             expect(errors).toHaveLength(1);
             expect(errors[0]).toBeInstanceOf(Error);
-            expect(errors[0].message).toBe('Backdrop video failed to load: "/broken.mp4"');
+            expect(errors[0].message).toBe('Video failed to load: "/broken.mp4"');
             expect(material.uniforms.uHasVideo.value).toBe(0);
             expect(material.uniforms.uVideo.value).toBe(placeholder);
             // A new setup resets the guard but removes the old element's listener.
@@ -235,7 +235,7 @@ describe('backdrop video error handling', () => {
             expect(videos[1]?.errorListenerCount()).toBe(1);
             videos[1]?.emitError();
             expect(errors).toHaveLength(2);
-            expect(errors[1].message).toBe('Backdrop video failed to load: "/next.mp4"');
+            expect(errors[1].message).toBe('Video failed to load: "/next.mp4"');
         }
         finally {
             instance.dispose();
@@ -257,7 +257,7 @@ describe('backdrop video error handling', () => {
             videos[0]?.emitError();
             videos[0]?.emitError();
             expect(logged).toHaveLength(1);
-            expect(logged[0]?.[0]).toBe('[kymo] backdrop video error');
+            expect(logged[0]?.[0]).toBe('[kymo] video layer error');
             expect(logged[0]?.[1]).toBeInstanceOf(Error);
             expect(material.uniforms.uHasVideo.value).toBe(0);
         }
@@ -268,7 +268,7 @@ describe('backdrop video error handling', () => {
         }
     });
 });
-describe('backdrop video frame uploads', () => {
+describe('video frame uploads', () => {
     test('marks uploads from requestVideoFrameCallback and cancels pending callbacks on dispose', () => {
         const videos = [];
         const restoreDocument = installDocument(videos);

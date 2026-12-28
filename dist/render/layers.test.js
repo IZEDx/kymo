@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { backdropDefinition as publicBackdropDefinition, createDefaultRegistry as publicCreateDefaultRegistry } from '../index.js';
+import { videoDefinition as publicVideoDefinition, createDefaultRegistry as publicCreateDefaultRegistry } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
 import { refreshResolvedColors } from '../core/paint.js';
 import { EmberPalette } from '../core/presets.js';
-import { backdropDefinition } from './layers/backdrop.js';
+import { videoDefinition } from './layers/video.js';
 import { lookaheadDefinition } from './layers/lookahead-waveform.js';
 import { oscilloscopeDefinition } from './layers/oscilloscope.js';
 import { psyscopeDefinition } from './layers/psyscope.js';
@@ -81,7 +81,7 @@ describe('built-in layer paint and view schemas', () => {
     });
     test('non-spectral layers declare no spectrum request and own their view/params', () => {
         for (const definition of [
-            backdropDefinition,
+            videoDefinition,
             oscilloscopeDefinition,
             lookaheadDefinition,
             psyscopeDefinition,
@@ -90,7 +90,7 @@ describe('built-in layer paint and view schemas', () => {
         ]) {
             expect(definition.data?.spectrum).toBeUndefined();
         }
-        expect(backdropDefinition.view).toBeUndefined();
+        expect(videoDefinition.view).toBeUndefined();
         const oscilloscopeView = resolveLayerView(oscilloscopeDefinition.view, {
             channel: 'left',
             points: 2048
@@ -193,18 +193,18 @@ describe('built-in layer paint and view schemas', () => {
         expect(metersPaint.labels.color.color).toBe('#abcdef');
         expect(metersPaint.thickness).toBe(64);
         expect(metersPaint.inset).toBe(0.45);
-        const backdropPaint = resolveLayerPaint(backdropDefinition.paint, {});
-        expect(backdropPaint.gradient.gradient).toBe(true);
-        expect(backdropPaint.tint.color).toBe('#0d121f');
-        const backdropPalette = resolveLayerPaint(backdropDefinition.paint, {
+        const videoPaint = resolveLayerPaint(videoDefinition.paint, {});
+        expect(videoPaint.gradient.gradient).toBe(true);
+        expect(videoPaint.tint.color).toBe('#0d121f');
+        const videoPalette = resolveLayerPaint(videoDefinition.paint, {
             palette: EmberPalette
         });
-        expect(backdropPalette.gradient.stops[0].color).toBe('#fb923c');
-        const backdropExplicit = resolveLayerPaint(backdropDefinition.paint, {
+        expect(videoPalette.gradient.stops[0].color).toBe('#fb923c');
+        const videoExplicit = resolveLayerPaint(videoDefinition.paint, {
             palette: EmberPalette,
             gradient: '#123456'
         });
-        expect(backdropExplicit.gradient.color).toBe('#123456');
+        expect(videoExplicit.gradient.color).toBe('#123456');
     });
     test('style aliases validate for oscilloscope and psyscope', () => {
         for (const style of ['fill', 'smooth', 'line', 'ghost']) {
@@ -214,8 +214,8 @@ describe('built-in layer paint and view schemas', () => {
         expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style: 'bogus' }).style).toBe('fill');
         expect(resolveLayerPaint(psyscopeDefinition.paint, { style: 'bogus' }).style).toBe('fill');
     });
-    test('backdrop and oscilloscope params metadata expose flat controls', () => {
-        expect(backdropDefinition.params?.src).toMatchObject({
+    test('video and oscilloscope params metadata expose flat controls', () => {
+        expect(videoDefinition.params?.src).toMatchObject({
             label: 'Video URL',
             default: ''
         });
@@ -236,21 +236,23 @@ describe('built-in layer paint and view schemas', () => {
         // Nested trigger params are schema-owned but intentionally omitted from flat LayerParamMeta.
         expect(oscilloscopeDefinition.params).not.toHaveProperty('trigger');
     });
-    test('default registry exposes backdrop as an addable metadata-rich layer with editable src metadata', () => {
+    test('default registry exposes video as an addable metadata-rich layer with editable src metadata', () => {
         const registry = createDefaultRegistry();
-        expect(registry.types()[0]).toBe('backdrop');
-        const definition = registry.get('backdrop');
-        expect(definition).toBe(backdropDefinition);
+        expect(registry.types()[0]).toBe('video');
+        const definition = registry.get('video');
+        expect(definition).toBe(videoDefinition);
         if (!definition)
-            throw new Error('backdrop definition missing from registry');
+            throw new Error('video definition missing from registry');
         expect(definition).toMatchObject({
-            type: 'backdrop',
-            name: 'Backdrop',
+            type: 'video',
+            name: 'Video',
             role: 'backdrop',
             cost: 'medium',
             anchors: ['fill']
         });
         expect(definition.description).toBeTypeOf('string');
+        expect(definition.description).toContain('video');
+        expect(definition.description).toContain('gradient fallback');
         expect(definition.defaults).toEqual({ ripple: 0.5, speed: 1, strength: 1, src: '' });
         expect(definition.view).toBeUndefined();
         expect(definition.params).toEqual({
@@ -262,22 +264,24 @@ describe('built-in layer paint and view schemas', () => {
         expect(typeof definition.params?.src?.default).toBe('string');
         expect(definition.paint?.defaults).toHaveProperty('gradient');
         expect(definition.paint?.defaults).toHaveProperty('tint');
-        expect(registry.list().map((entry) => entry.type)).toContain('backdrop');
-        const params = resolveLayerParams(backdropDefinition, { src: '/bg.mp4' });
-        const paint = backdropDefinition.paint?.defaults ?? {
+        expect(registry.list().map((entry) => entry.type)).toContain('video');
+        expect(registry.has('backdrop')).toBe(false);
+        expect(registry.get('backdrop')).toBeUndefined();
+        const params = resolveLayerParams(videoDefinition, { src: '/bg.mp4' });
+        const paint = videoDefinition.paint?.defaults ?? {
             gradient: '',
             tint: ''
         };
-        const resolvedPaint = resolveLayerPaint(backdropDefinition.paint, {});
+        const resolvedPaint = resolveLayerPaint(videoDefinition.paint, {});
         expect(params.src).toBe('/bg.mp4');
         expect(paint.tint).toBeDefined();
         expect(resolvedPaint?.gradient.gradient).toBe(true);
     });
-    test('kymo entry re-exports the backdrop definition and default registry catalogue', () => {
-        expect(publicBackdropDefinition).toBe(backdropDefinition);
+    test('kymo entry re-exports the video definition and default registry catalogue', () => {
+        expect(publicVideoDefinition).toBe(videoDefinition);
         const registry = publicCreateDefaultRegistry();
-        expect(registry.get('backdrop')).toBe(publicBackdropDefinition);
-        expect(registry.list().map((definition) => definition.type)).toContain('backdrop');
+        expect(registry.get('video')).toBe(publicVideoDefinition);
+        expect(registry.list().map((definition) => definition.type)).toContain('video');
     });
     test('default registry registers both spatial layers and drops the combined spatial type', () => {
         const registry = createDefaultRegistry();
