@@ -8,3 +8,4 @@ export { default as RadialSpectrum } from './RadialSpectrum.svelte';
 export { default as Shape } from './Shape.svelte';
 export { default as SpatialMeters } from './SpatialMeters.svelte';
 export { default as Spectrum } from './Spectrum.svelte';
+export { default as Text } from './Text.svelte';

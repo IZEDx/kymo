@@ -6,8 +6,13 @@ type $$ComponentProps = {
     /**
      * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'video'`,
      * `'spectrum'`, `'radial-spectrum'`, `'oscilloscope'`, `'lookahead-waveform'`, `'psyscope'`,
+<<<<<<< HEAD
      * `'goniometer'`, `'spatial-meters'`, `'level'`, `'shape'`, or a custom registered type). Required;
      * changing it removes and recreates the layer.
+=======
+     * `'goniometer'`, `'spatial-meters'`, `'text'`, or a custom registered type). Required; changing it removes
+     * and recreates the layer.
+>>>>>>> feat/text-layer
      */
     type: string;
     /**

@@ -7,12 +7,16 @@ import {
 	type ResolvedVideoPaint,
 	levelDefinition as publicLevelDefinition,
 	shapeDefinition as publicShapeDefinition,
+	textDefinition as publicTextDefinition,
 	type LevelParams,
 	type LevelPaint,
 	type ResolvedLevelPaint,
 	type ShapeParams,
 	type ShapePaint,
-	type ResolvedShapePaint
+	type ResolvedShapePaint,
+	type TextParams,
+	type TextPaint,
+	type ResolvedTextPaint
 } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
@@ -27,6 +31,7 @@ import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
 import { levelDefinition } from './layers/level.js';
 import { shapeDefinition } from './layers/shape.js';
+import { textDefinition } from './layers/text.js';
 import { createDefaultRegistry } from './registry.js';
 import { spectrumDefinition } from './layers/spectrum.js';
 
@@ -111,11 +116,15 @@ describe('built-in layer paint and view schemas', () => {
 			goniometerDefinition,
 			spatialMetersDefinition,
 			levelDefinition,
-			shapeDefinition
+			shapeDefinition,
+			textDefinition
 		]) {
 			expect(definition.data?.spectrum).toBeUndefined();
 		}
 		expect(videoDefinition.view).toBeUndefined();
+		expect(levelDefinition.view).toBeUndefined();
+		expect(shapeDefinition.view).toBeUndefined();
+		expect(textDefinition.view).toBeUndefined();
 
 		const oscilloscopeView = resolveLayerView(oscilloscopeDefinition.view, {
 			channel: 'left',
@@ -335,6 +344,22 @@ describe('built-in layer paint and view schemas', () => {
 		expect(shapeParams.cornerRadius).toBe(0);
 		expect(shapePaint.shape).toBe('rect');
 		expect(resolvedShapePaint?.fill.color).toBe('#7c8cf8');
+
+		expect(resolveLayerParams(textDefinition, {})).toMatchObject({
+			text: '',
+			placeholder: 'Text',
+			fontSize: 48,
+			align: 'center',
+			verticalAlign: 'middle'
+		});
+		const textPaint = resolveLayerPaint(textDefinition.paint, {
+			palette: EmberPalette,
+			opacity: 0.5,
+			foreground: '#00ff00'
+		});
+		expect(textPaint.foreground.color).toBe('#00ff00');
+		expect(textPaint.opacity).toBe(0.5);
+		expect(textDefinition.params?.align?.options).toEqual(['left', 'center', 'right']);
 	});
 
 	test('style aliases validate for oscilloscope and psyscope', () => {
@@ -426,16 +451,19 @@ describe('built-in layer paint and view schemas', () => {
 		expect(registry.get('shape') as unknown).toBe(publicShapeDefinition as unknown);
 		expect(registry.list().map((definition) => definition.type)).toEqual([
 			'video',
+			'level',
+			'shape',
+			'text',
 			'spectrum',
 			'radial-spectrum',
 			'oscilloscope',
 			'lookahead-waveform',
-			'goniometer',
-			'spatial-meters',
 			'psyscope',
-			'level',
-			'shape'
+			'goniometer',
+			'spatial-meters'
 		]);
+		expect(publicTextDefinition as unknown).toBe(textDefinition as unknown);
+		expect(registry.get('text') as unknown).toBe(publicTextDefinition as unknown);
 	});
 
 	test('default registry registers both spatial layers and drops the combined spatial type', () => {
@@ -445,6 +473,7 @@ describe('built-in layer paint and view schemas', () => {
 		expect(registry.has('spatial')).toBe(false);
 		expect(registry.has('level')).toBe(true);
 		expect(registry.has('shape')).toBe(true);
-		expect(registry.types()).toHaveLength(10);
+		expect(registry.has('text')).toBe(true);
+		expect(registry.types()).toHaveLength(11);
 	});
 });

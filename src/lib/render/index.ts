@@ -66,3 +66,11 @@ export type {
 	LevelParams
 } from './layers/level.js';
 export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';
+export { TEXT_ALIGNS, TEXT_VERTICAL_ALIGNS } from './layers/text.js';
+export type {
+	TextAlign,
+	TextVerticalAlign,
+	TextPaint,
+	ResolvedTextPaint,
+	TextParams
+} from './layers/text.js';

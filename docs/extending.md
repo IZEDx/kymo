@@ -214,15 +214,16 @@ exact canvas-fraction box of each preset.
 
 ### Discover and drive the layer catalogue
 
-`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the ten built-ins (`video`, `spectrum`,
-`radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level` and
-`shape`), `types()` returns type keys in registration order, `get(type)` returns one `LayerDefinition` (or
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eleven built-ins (`video`, `spectrum`,
+`radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level`, `shape`
+and `text`), `types()` returns type keys in registration order, `get(type)` returns one `LayerDefinition` (or
 `undefined`), `has(type)` checks registration and `list()` returns all definitions. Definitions are also importable
-individually (for example `videoDefinition`, `levelDefinition` or `shapeDefinition` from `kymo`) and include
-metadata (`type`, `name`, `description`, `role`, optional `cost` and `anchors`), `defaults`/`validate`
+individually (for example `videoDefinition`, `textDefinition`, `levelDefinition` or `shapeDefinition` from `kymo`)
+and include metadata (`type`, `name`, `description`, `role`, optional `cost` and `anchors`), `defaults`/`validate`
 (`paint`/`view` schemas where present) and flat `params` metadata. `params` metadata is descriptive UI metadata only:
-finite `min`/`max`/`step` describe numeric controls, boolean `default` describes a toggle, and string `default`
-(including `default: ''`) describes an editable text/URL input. The validated schema remains authoritative when
+finite `min`/`max`/`step` describe numeric controls, boolean `default` describes a toggle, string `default` with
+`options` describes a select/enum control (for example `text` `align`/`verticalAlign`), and other string defaults
+(including `default: ''`) describe editable text/URL inputs. The validated schema remains authoritative when
 applying config.
 
 The built-in `video` definition (`type: 'video'`, name `Video`) exposes `src` in its metadata as
@@ -278,7 +279,7 @@ The built-in `level` definition (`type: 'level'`) exposes flat params metadata f
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
   `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
   `src/lib/render/layers/spatial-helpers.ts`, `src/lib/render/layers/level-helpers.ts`,
-  `src/lib/render/layers/shape-helpers.ts`).
+  `src/lib/render/layers/shape-helpers.ts`, `src/lib/render/layers/text-layout.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer (the generic background

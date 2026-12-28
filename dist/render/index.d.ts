@@ -16,4 +16,9 @@ export type { VideoPaint, ResolvedVideoPaint, VideoParams } from './layers/video
 export type { LevelOrientation, LevelPaint, ResolvedLevelPaint, LevelParams } from './layers/level.js';
 export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';
+<<<<<<< HEAD
 >>>>>>> feat/level-layer
+=======
+export { TEXT_ALIGNS, TEXT_VERTICAL_ALIGNS } from './layers/text.js';
+export type { TextAlign, TextVerticalAlign, TextPaint, ResolvedTextPaint, TextParams } from './layers/text.js';
+>>>>>>> feat/text-layer

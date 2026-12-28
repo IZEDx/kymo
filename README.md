@@ -14,7 +14,7 @@ It is a single package with four public entries:
 | `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
 | `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Level>`, `<Shape>`.                                                                 |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Level>`, `<Shape>`, `<Text>`.                                                       |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -174,10 +174,10 @@ layer.addReaction({
 });
 ```
 
-`Scene` requires an explicit registry (`createDefaultRegistry()` registers the ten built-in types). The built-in
+`Scene` requires an explicit registry (`createDefaultRegistry()` registers the eleven built-in types). The built-in
 types are `video`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
-`spatial-meters`, `level` and `shape`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns
-composition
+`spatial-meters`, `level`, `shape` and `text`. Every layer owns its `params`, `paint` and `view` schemas; the engine
+owns composition
 (transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
 `add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
@@ -188,7 +188,8 @@ order.
 Discover the layer catalogue from an explicit registry: `types()` lists registered type keys, `get(type)` returns one
 definition and `list()` returns all definitions. Each definition carries metadata (`type`, `name`, `description`,
 `role`, `cost`, `anchors`), `defaults`/`validate`, optional `paint`/`view` schemas and flat `params` UI metadata
-(numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults).
+(numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults,
+and enum/select controls via string defaults plus `options`).
 For example, add and reconfigure the built-in `video` layer:
 
 ```ts
@@ -247,6 +248,42 @@ const badge = scene.addLayer({
 	transform: { anchor: 'center', scale: 0.4 }
 });
 ```
+
+The built-in `text` layer renders user-supplied text into a cached high-DPI canvas texture tinted by the paint color
+or gradient (gradients map left-to-right across the layer box). Params cover `text` (default `''`), `placeholder`
+(default `'Text'`, drawn when `text` is blank; blank both to render nothing), `fontFamily`, `fontSize` (4..512 px,
+default 48), `fontWeight` (100..900, default 600), `lineHeight` (0.5..4, default 1.2), `letterSpacing`
+(-20..100 px, default 0), `maxWidth` (wrapping width fraction 0.05..1, default 0.9), horizontal `align`
+(`left`/`center`/`right`, default `center`) and `verticalAlign` (`top`/`middle`/`bottom`, default `middle`). Explicit
+newlines are kept, words wrap (overlong words split between codepoints), and text taller than the box clips to the
+canvas. Paint owns `foreground` (`ColorInput`, default `#f4f6ff`, with palette fallback roles `foreground`/`text`/
+`accent`), `opacity` (0..1 glyph multiplier, default 1, multiplies foreground alpha and transform opacity) and optional
+`palette`. Text parameters update live without recreating the layer:
+
+```ts
+import { createDefaultRegistry, RainbowGradient, Scene } from 'kymo';
+
+const scene = new Scene({ canvas, analyzer, registry: createDefaultRegistry() });
+const title = scene.addLayer({
+	type: 'text',
+	params: {
+		text: 'Now playing',
+		fontSize: 56,
+		fontWeight: 700,
+		maxWidth: 0.8,
+		align: 'center',
+		verticalAlign: 'middle'
+	},
+	paint: { foreground: RainbowGradient, opacity: 0.9 },
+	transform: { anchor: 'bottomCenter', offset: { y: 0.06 } }
+});
+title.setConfig({ params: { text: 'Next track' } });
+```
+
+In Svelte use `<Text text="Now playing" params={{ fontSize: 56 }} paint={{ foreground: RainbowGradient }} />`; the
+wrapper's `text` prop overrides `params.text` only when explicitly provided (including `''` to clear it), and the layer
+is also exported as `textDefinition` with `TextParams`/`TextPaint`/`ResolvedTextPaint`/`TextAlign`/`TextVerticalAlign`
+types. `TEXT_ALIGNS` and `TEXT_VERTICAL_ALIGNS` list the select options used by the catalogue metadata.
 
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
 `energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
@@ -516,7 +553,7 @@ peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/sve
 
 ### Demo routes
 
-The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/waveform`,
+The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/text`, `/waveform`,
 `/psyscope`, `/spatial`, `/level` and an index at `/`. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
 for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell:
@@ -563,7 +600,7 @@ client-only.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
 | `src/lib/core`            | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
-| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (ten types).                                                                                              |
+| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eleven types).                                                                                           |
 | `src/lib/svelte`          | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
 | `src/lib/index.ts`        | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
 | `src/lib/core/presets.ts` | `kymo/presets`: Node-safe preset values, metadata registry and lookup/resolve helpers backed directly by the pure core preset module.                                                                                                                             |

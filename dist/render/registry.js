@@ -7,6 +7,7 @@ import { lookaheadDefinition } from './layers/lookahead-waveform.js';
 import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
 import { psyscopeDefinition } from './layers/psyscope.js';
+<<<<<<< HEAD
 import { levelDefinition } from './layers/level.js';
 import { shapeDefinition } from './layers/shape.js';
 /**
@@ -21,6 +22,14 @@ import { shapeDefinition } from './layers/shape.js';
  * `level` and `shape`. Each call returns an independent registry; register custom definitions on it or build a
  * custom registry instead. `Scene` requires an explicit registry and throws when none is supplied.
 >>>>>>> feat/level-layer
+=======
+import { textDefinition } from './layers/text.js';
+/**
+ * Create a new {@link LayerRegistry} pre-populated with the nine built-in Kymo layer definitions: `backdrop`,
+ * `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `goniometer`, `spatial-meters`, `psyscope` and
+ * `text`. Each call returns an independent registry; register custom definitions on it or build a custom registry
+ * instead. `Scene` requires an explicit registry and throws when none is supplied.
+>>>>>>> feat/text-layer
  */
 export function createDefaultRegistry() {
     return new LayerRegistry()
@@ -32,6 +41,7 @@ export function createDefaultRegistry() {
         .register(goniometerDefinition)
         .register(spatialMetersDefinition)
         .register(psyscopeDefinition)
+<<<<<<< HEAD
         .register(levelDefinition)
         .register(shapeDefinition);
 }
@@ -40,3 +50,8 @@ export { videoDefinition, spectrumDefinition, radialDefinition, oscilloscopeDefi
 =======
 export { backdropDefinition, spectrumDefinition, radialDefinition, oscilloscopeDefinition, lookaheadDefinition, goniometerDefinition, spatialMetersDefinition, psyscopeDefinition, levelDefinition, shapeDefinition };
 >>>>>>> feat/level-layer
+=======
+        .register(textDefinition);
+}
+export { backdropDefinition, spectrumDefinition, radialDefinition, oscilloscopeDefinition, lookaheadDefinition, goniometerDefinition, spatialMetersDefinition, psyscopeDefinition, textDefinition };
+>>>>>>> feat/text-layer

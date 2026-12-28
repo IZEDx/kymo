@@ -15,8 +15,12 @@ import { psyscopeDefinition } from './layers/psyscope.js';
 import { radialDefinition } from './layers/radial.js';
 import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
+<<<<<<< HEAD
 import { levelDefinition } from './layers/level.js';
 import { shapeDefinition } from './layers/shape.js';
+=======
+import { textDefinition } from './layers/text.js';
+>>>>>>> feat/text-layer
 import { createDefaultRegistry } from './registry.js';
 import { spectrumDefinition } from './layers/spectrum.js';
 describe('built-in layer paint and view schemas', () => {
@@ -93,12 +97,21 @@ describe('built-in layer paint and view schemas', () => {
             psyscopeDefinition,
             goniometerDefinition,
             spatialMetersDefinition,
+<<<<<<< HEAD
             levelDefinition,
             shapeDefinition
         ]) {
             expect(definition.data?.spectrum).toBeUndefined();
         }
         expect(videoDefinition.view).toBeUndefined();
+=======
+            textDefinition
+        ]) {
+            expect(definition.data?.spectrum).toBeUndefined();
+        }
+        expect(backdropDefinition.view).toBeUndefined();
+        expect(textDefinition.view).toBeUndefined();
+>>>>>>> feat/text-layer
         const oscilloscopeView = resolveLayerView(oscilloscopeDefinition.view, {
             channel: 'left',
             points: 2048
@@ -216,6 +229,7 @@ describe('built-in layer paint and view schemas', () => {
         expect(videoExplicit.gradient.color).toBe('#123456');
 =======
         expect(backdropExplicit.gradient.color).toBe('#123456');
+<<<<<<< HEAD
         expect(levelDefinition.view).toBeUndefined();
         expect(levelDefinition.data).toBeUndefined();
         expect(resolveLayerParams(levelDefinition, {})).toEqual({
@@ -302,6 +316,23 @@ describe('built-in layer paint and view schemas', () => {
         expect(shapePaint.shape).toBe('rect');
         expect(resolvedShapePaint?.fill.color).toBe('#7c8cf8');
 >>>>>>> feat/level-layer
+=======
+        expect(resolveLayerParams(textDefinition, {})).toMatchObject({
+            text: '',
+            placeholder: 'Text',
+            fontSize: 48,
+            align: 'center',
+            verticalAlign: 'middle'
+        });
+        const textPaint = resolveLayerPaint(textDefinition.paint, {
+            palette: EmberPalette,
+            opacity: 0.5,
+            foreground: '#00ff00'
+        });
+        expect(textPaint.foreground.color).toBe('#00ff00');
+        expect(textPaint.opacity).toBe(0.5);
+        expect(textDefinition.params?.align?.options).toEqual(['left', 'center', 'right']);
+>>>>>>> feat/text-layer
     });
     test('style aliases validate for oscilloscope and psyscope', () => {
         for (const style of ['fill', 'smooth', 'line', 'ghost']) {
@@ -408,8 +439,13 @@ describe('built-in layer paint and view schemas', () => {
         expect(registry.has('goniometer')).toBe(true);
         expect(registry.has('spatial-meters')).toBe(true);
         expect(registry.has('spatial')).toBe(false);
+<<<<<<< HEAD
         expect(registry.has('level')).toBe(true);
         expect(registry.has('shape')).toBe(true);
         expect(registry.types()).toHaveLength(10);
+=======
+        expect(registry.has('text')).toBe(true);
+        expect(registry.types()).toHaveLength(9);
+>>>>>>> feat/text-layer
     });
 });
