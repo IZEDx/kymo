@@ -22,8 +22,8 @@ export type LayerCost = 'low' | 'medium' | 'high';
  * UI and inspection metadata for one entry of `LayerDefinition.params`. This is descriptive only; actual
  * validation, clamping and defaults come from `defaults` and `validate` on the layer definition. Control shape is
  * inferred from the metadata and `default` value: finite `min`/`max`/`step` describe numeric ranges, boolean
- * defaults describe toggles, and string defaults (including `default: ''` for optional URLs) describe editable text
- * inputs.
+ * defaults describe toggles, string defaults with `options` describe exclusive select/enum controls, and other
+ * string defaults (including `default: ''` for optional URLs) describe editable text inputs.
  */
 export type LayerParamMeta = {
 	/** Human-readable control label for the parameter. */
@@ -34,6 +34,8 @@ export type LayerParamMeta = {
 	max?: number;
 	/** Suggested numeric increment for UI controls. */
 	step?: number;
+	/** Allowed string values for an exclusive select/enum control; omitted for free-form text inputs. */
+	options?: readonly string[];
 	/** Suggested initial/display value; should mirror the corresponding value in the layer's `defaults`. Empty string defaults mark optional editable text/URL parameters. */
 	default?: number | boolean | string;
 };

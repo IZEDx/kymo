@@ -85,7 +85,8 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override;
   returning `preAnalysis` to `undefined` after an override does not restore analyzer inheritance (rebuild the layer).
   Wrappers must destructure config props without defaulting them to `{}`; `Backdrop`'s `src` prop overrides
-  `params.src` only when explicitly provided (explicit `''` clears it). `<Scene>`'s `preAnalysis` effect reads both
+  `params.src` only when explicitly provided (explicit `''` clears it), and `Text`'s `text` prop follows the same rule
+  for `params.text`. `<Scene>`'s `preAnalysis` effect reads both
   `preAnalysis` and `analyzer`, so a defined override re-applies on analyzer swaps, `undefined` leaves the analyzer's
   existing value untouched and `null` clears it.
 - `<Reaction>` targets accept `ReactionTarget` string paths or `{ kind, property }` objects. Its props are `id`,

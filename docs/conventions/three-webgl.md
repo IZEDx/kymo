@@ -47,7 +47,8 @@ Follow the installed three.js release and `@types/three` for API details.
   (`src/lib/core/trigger.ts`), beat-lock/sweep planning (`src/lib/core/beat-lock.ts`), waveform ring/read helpers
   (`src/lib/core/waveform.ts`), tick/grid layout (`src/lib/render/ticks.ts`, `src/lib/render/grid.ts`),
   peak-envelope resampling (`src/lib/render/layers/lookahead-resample.ts`), cover fit and stereo-meter mapping
-  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`) and the smoothed playback clock
+  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`), text wrapping/layout
+  (`src/lib/render/layers/text-layout.ts`) and the smoothed playback clock
   (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
   components; media-element playhead jitter belongs in the shared smoothed clock, not per-layer extrapolation.
 - Per-layer effects (blur, generic hue) use a lazy per-layer `WebGLRenderTarget` and a composite shader that also
@@ -58,7 +59,10 @@ Follow the installed three.js release and `@types/three` for API details.
 - 2D-style content: dynamic curves, scopes, rings and bars use shader geometry, triangle strips or instancing; thick
   lines use triangle-strip quads or `Line2`/`LineMaterial`, not core `Line` line width. Axes, grids and labels render
   into a cached high-DPI `CanvasTexture` and rebuild only when size/configuration/resolved paint keys change (include
-  all paint colors/opacity and view range in the key). No DOM/SVG overlays where the single-canvas contract matters.
+  all paint colors/opacity and view range in the key). User text follows the same cached-canvas pattern: keep a white
+  glyph mask keyed on box size, DPR, content, typography and alignment, tint it through the resolved foreground ramp in
+  the shader so paint color/gradient/opacity updates do not repaint the canvas, and dispose the canvas texture,
+  material and geometry with the layer. No DOM/SVG overlays where the single-canvas contract matters.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
   aspect-preserving cover fit, and dispose superseded/failed textures instead of leaking; report load failures through
   the layer error path.

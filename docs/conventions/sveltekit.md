@@ -20,7 +20,7 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
   loading state for demo pre-analysis; await the cached promise at component top level and render status from the
   resolved value. Keep the async flag/SSR opt-out documented as removable if a future Svelte version changes it.
 - The demo root layout is the shared shell: a sidebar with the brand, accessible `<nav aria-label="Demos">` links to
-  `/` (Overview) and every demo (`Spectrum`, `Fullscreen`, `Waveform`, `Psyscope`, `Spatial`) using SvelteKit
+  `/` (Overview) and every demo (`Spectrum`, `Fullscreen`, `Text`, `Waveform`, `Psyscope`, `Spatial`) using SvelteKit
   `resolve(...)`, visible focus styles and active state from `$app/state` `page.url.pathname` via
   `aria-current="page"`; a sticky `Audio player` region at the bottom of the sidebar (`DemoPlayer.svelte`) with the
   track selector, `WaveformSeeker`, previous/play-pause/next controls and volume/mute controls; and a bounded

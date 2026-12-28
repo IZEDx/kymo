@@ -214,14 +214,15 @@ exact canvas-fraction box of each preset.
 
 ### Discover and drive the layer catalogue
 
-`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eight built-ins, `types()` returns type
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the nine built-ins, `types()` returns type
 keys in registration order, `get(type)` returns one `LayerDefinition` (or `undefined`), `has(type)` checks
 registration and `list()` returns all definitions. Definitions are also importable individually (for example
-`backdropDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
-`anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params` metadata. `params`
-metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls, boolean `default`
-describes a toggle, and string `default` (including `default: ''`) describes an editable text/URL input. The
-validated schema remains authoritative when applying config.
+`backdropDefinition` or `textDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`,
+optional `cost` and `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params`
+metadata. `params` metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls,
+boolean `default` describes a toggle, string `default` with `options` describes a select/enum control (for example
+`text` `align`/`verticalAlign`), and other string defaults (including `default: ''`) describe editable text/URL
+inputs. The validated schema remains authoritative when applying config.
 
 The built-in `backdrop` definition (`type: 'backdrop'`) exposes `src` in its metadata as
 `{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
@@ -267,7 +268,7 @@ the layer renders the procedural gradient from its `gradient`/`tint` paint. Add 
   exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
   `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
-  `src/lib/render/layers/spatial-helpers.ts`).
+  `src/lib/render/layers/spatial-helpers.ts`, `src/lib/render/layers/text-layout.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer is sorted below data

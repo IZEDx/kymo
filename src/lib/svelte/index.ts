@@ -12,7 +12,8 @@ export {
 	Psyscope,
 	RadialSpectrum,
 	SpatialMeters,
-	Spectrum
+	Spectrum,
+	Text
 } from './layers/index.js';
 export * from './context.js';
 export type * from './types.js';
