@@ -10,15 +10,9 @@ export type { LookaheadPeakChoice, LookaheadStyle, LookaheadPaint, ResolvedLooka
 export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePaint, PsyscopeParams, PsyscopeView } from './layers/psyscope.js';
 export type { GoniometerStyle, GoniometerPaint, ResolvedGoniometerPaint, GoniometerParams, GoniometerView } from './layers/goniometer.js';
 export type { SpatialMetersLabelPlacement, SpatialMetersLabelFormat, SpatialMetersPaint, ResolvedSpatialMetersPaint, SpatialMetersParams } from './layers/spatial-meters.js';
-<<<<<<< HEAD
 export type { VideoPaint, ResolvedVideoPaint, VideoParams } from './layers/video.js';
-=======
+export type { ImageFit, ImagePaint, ResolvedImagePaint, ImageParams } from './layers/image.js';
 export type { LevelOrientation, LevelPaint, ResolvedLevelPaint, LevelParams } from './layers/level.js';
 export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';
-export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';
-<<<<<<< HEAD
->>>>>>> feat/level-layer
-=======
 export { TEXT_ALIGNS, TEXT_VERTICAL_ALIGNS } from './layers/text.js';
 export type { TextAlign, TextVerticalAlign, TextPaint, ResolvedTextPaint, TextParams } from './layers/text.js';
->>>>>>> feat/text-layer

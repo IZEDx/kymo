@@ -1,26 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-<<<<<<< HEAD
-import { videoDefinition as publicVideoDefinition, createDefaultRegistry as publicCreateDefaultRegistry } from '../index.js';
-=======
-import { backdropDefinition as publicBackdropDefinition, createDefaultRegistry as publicCreateDefaultRegistry, levelDefinition as publicLevelDefinition, shapeDefinition as publicShapeDefinition } from '../index.js';
->>>>>>> feat/level-layer
+import { videoDefinition as publicVideoDefinition, imageDefinition as publicImageDefinition, createDefaultRegistry as publicCreateDefaultRegistry, levelDefinition as publicLevelDefinition, shapeDefinition as publicShapeDefinition, textDefinition as publicTextDefinition } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
 import { refreshResolvedColors } from '../core/paint.js';
 import { EmberPalette } from '../core/presets.js';
 import { videoDefinition } from './layers/video.js';
+import { imageDefinition } from './layers/image.js';
 import { lookaheadDefinition } from './layers/lookahead-waveform.js';
 import { oscilloscopeDefinition } from './layers/oscilloscope.js';
 import { psyscopeDefinition } from './layers/psyscope.js';
 import { radialDefinition } from './layers/radial.js';
 import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
-<<<<<<< HEAD
 import { levelDefinition } from './layers/level.js';
 import { shapeDefinition } from './layers/shape.js';
-=======
 import { textDefinition } from './layers/text.js';
->>>>>>> feat/text-layer
 import { createDefaultRegistry } from './registry.js';
 import { spectrumDefinition } from './layers/spectrum.js';
 describe('built-in layer paint and view schemas', () => {
@@ -97,21 +91,16 @@ describe('built-in layer paint and view schemas', () => {
             psyscopeDefinition,
             goniometerDefinition,
             spatialMetersDefinition,
-<<<<<<< HEAD
             levelDefinition,
-            shapeDefinition
-        ]) {
-            expect(definition.data?.spectrum).toBeUndefined();
-        }
-        expect(videoDefinition.view).toBeUndefined();
-=======
+            shapeDefinition,
             textDefinition
         ]) {
             expect(definition.data?.spectrum).toBeUndefined();
         }
-        expect(backdropDefinition.view).toBeUndefined();
+        expect(videoDefinition.view).toBeUndefined();
+        expect(levelDefinition.view).toBeUndefined();
+        expect(shapeDefinition.view).toBeUndefined();
         expect(textDefinition.view).toBeUndefined();
->>>>>>> feat/text-layer
         const oscilloscopeView = resolveLayerView(oscilloscopeDefinition.view, {
             channel: 'left',
             points: 2048
@@ -225,11 +214,7 @@ describe('built-in layer paint and view schemas', () => {
             palette: EmberPalette,
             gradient: '#123456'
         });
-<<<<<<< HEAD
         expect(videoExplicit.gradient.color).toBe('#123456');
-=======
-        expect(backdropExplicit.gradient.color).toBe('#123456');
-<<<<<<< HEAD
         expect(levelDefinition.view).toBeUndefined();
         expect(levelDefinition.data).toBeUndefined();
         expect(resolveLayerParams(levelDefinition, {})).toEqual({
@@ -315,8 +300,6 @@ describe('built-in layer paint and view schemas', () => {
         expect(shapeParams.cornerRadius).toBe(0);
         expect(shapePaint.shape).toBe('rect');
         expect(resolvedShapePaint?.fill.color).toBe('#7c8cf8');
->>>>>>> feat/level-layer
-=======
         expect(resolveLayerParams(textDefinition, {})).toMatchObject({
             text: '',
             placeholder: 'Text',
@@ -332,7 +315,6 @@ describe('built-in layer paint and view schemas', () => {
         expect(textPaint.foreground.color).toBe('#00ff00');
         expect(textPaint.opacity).toBe(0.5);
         expect(textDefinition.params?.align?.options).toEqual(['left', 'center', 'right']);
->>>>>>> feat/text-layer
     });
     test('style aliases validate for oscilloscope and psyscope', () => {
         for (const style of ['fill', 'smooth', 'line', 'ghost']) {
@@ -405,47 +387,43 @@ describe('built-in layer paint and view schemas', () => {
         expect(paint.tint).toBeDefined();
         expect(resolvedPaint?.gradient.gradient).toBe(true);
     });
-<<<<<<< HEAD
-    test('kymo entry re-exports the video definition and default registry catalogue', () => {
+    test('kymo entry re-exports the built-in definitions and default registry catalogue', () => {
         expect(publicVideoDefinition).toBe(videoDefinition);
-        const registry = publicCreateDefaultRegistry();
-        expect(registry.get('video')).toBe(publicVideoDefinition);
-        expect(registry.list().map((definition) => definition.type)).toContain('video');
-=======
-    test('kymo entry re-exports the backdrop definition and default registry catalogue', () => {
-        expect(publicBackdropDefinition).toBe(backdropDefinition);
         expect(publicLevelDefinition).toBe(levelDefinition);
         expect(publicShapeDefinition).toBe(shapeDefinition);
         const registry = publicCreateDefaultRegistry();
-        expect(registry.get('backdrop')).toBe(publicBackdropDefinition);
+        expect(registry.get('video')).toBe(publicVideoDefinition);
         expect(registry.get('level')).toBe(publicLevelDefinition);
         expect(registry.get('shape')).toBe(publicShapeDefinition);
         expect(registry.list().map((definition) => definition.type)).toEqual([
-            'backdrop',
+            'video',
+            'image',
+            'level',
+            'shape',
+            'text',
             'spectrum',
             'radial-spectrum',
             'oscilloscope',
             'lookahead-waveform',
-            'goniometer',
-            'spatial-meters',
             'psyscope',
-            'level',
-            'shape'
+            'goniometer',
+            'spatial-meters'
         ]);
->>>>>>> feat/level-layer
+        expect(publicImageDefinition).toBe(imageDefinition);
+        expect(registry.get('image')).toBe(publicImageDefinition);
+        expect(publicTextDefinition).toBe(textDefinition);
+        expect(registry.get('text')).toBe(publicTextDefinition);
     });
     test('default registry registers both spatial layers and drops the combined spatial type', () => {
         const registry = createDefaultRegistry();
         expect(registry.has('goniometer')).toBe(true);
         expect(registry.has('spatial-meters')).toBe(true);
         expect(registry.has('spatial')).toBe(false);
-<<<<<<< HEAD
+        expect(registry.has('video')).toBe(true);
+        expect(registry.has('image')).toBe(true);
         expect(registry.has('level')).toBe(true);
         expect(registry.has('shape')).toBe(true);
-        expect(registry.types()).toHaveLength(10);
-=======
         expect(registry.has('text')).toBe(true);
-        expect(registry.types()).toHaveLength(9);
->>>>>>> feat/text-layer
+        expect(registry.types()).toHaveLength(12);
     });
 });

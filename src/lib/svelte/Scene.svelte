@@ -23,7 +23,7 @@
 		 */
 		analyzer: Analyzer;
 		/**
-		 * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the eleven built-in
+		 * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the twelve built-in
 		 * layer definitions); pass a custom registry to add custom layers. Changing it disposes and recreates
 		 * the render scene and re-registers its layers.
 		 */

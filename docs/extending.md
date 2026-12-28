@@ -214,17 +214,17 @@ exact canvas-fraction box of each preset.
 
 ### Discover and drive the layer catalogue
 
-`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eleven built-ins (`video`, `spectrum`,
-`radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level`, `shape`
-and `text`), `types()` returns type keys in registration order, `get(type)` returns one `LayerDefinition` (or
-`undefined`), `has(type)` checks registration and `list()` returns all definitions. Definitions are also importable
-individually (for example `videoDefinition`, `textDefinition`, `levelDefinition` or `shapeDefinition` from `kymo`)
-and include metadata (`type`, `name`, `description`, `role`, optional `cost` and `anchors`), `defaults`/`validate`
-(`paint`/`view` schemas where present) and flat `params` metadata. `params` metadata is descriptive UI metadata only:
-finite `min`/`max`/`step` describe numeric controls, boolean `default` describes a toggle, string `default` with
-`options` describes a select/enum control (for example `text` `align`/`verticalAlign`), and other string defaults
-(including `default: ''`) describe editable text/URL inputs. The validated schema remains authoritative when
-applying config.
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the twelve built-ins (`video`, `image`,
+`level`, `shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`,
+`goniometer` and `spatial-meters`), `types()` returns type keys in registration order, `get(type)` returns one
+`LayerDefinition` (or `undefined`), `has(type)` checks registration and `list()` returns all definitions. Definitions
+are also importable individually (for example `videoDefinition`, `imageDefinition`, `textDefinition`,
+`levelDefinition` or `shapeDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`,
+optional `cost` and `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params`
+metadata. `params` metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls,
+boolean `default` describes a toggle, string `default` with `options` describes a select/enum control (for example
+`text` `align`/`verticalAlign` or image `fit`), and other string defaults (including `default: ''`) describe
+editable text/URL inputs. The validated schema remains authoritative when applying config.
 
 The built-in `video` definition (`type: 'video'`, name `Video`) exposes `src` in its metadata as
 `{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
@@ -241,6 +241,20 @@ The built-in `level` definition (`type: 'level'`) exposes flat params metadata f
 `createDefaultRegistry()` and have typed Svelte wrappers (`<Level>`, `<Shape>`); see `README.md` and
 `docs/architecture.md` for parameters and behavior.
 
+The built-in `image` definition (`type: 'image'`, name `Image`) covers album art and general images on a transformed
+plane. Params are `src` (default `''`, trimmed; relative, absolute, `http(s):`, `data:` or `blob:` URLs), `fit`
+(`'cover'` default, `'contain'`, `'fill'`, `'none'`), `radius` (`0..512` CSS px, default `0`), `opacity` (`0..1`,
+default `1`), `borderWidth` (`0..100` px, default `0`), `shadowBlur` (`0..100` px, default `0`) and
+`shadowOffsetX`/`shadowOffsetY` (`-100..100` px, default `0`; positive Y down like CSS). Paint owns `borderColor`
+(default `#ffffff`) and `shadowColor` (default `#000000` at 60% opacity) plus optional `palette` role fallbacks
+(`border`/`foreground` and `shadow`). Metadata exposes flat labels, numeric ranges and `fit` `options` for automatic
+control discovery. Use `scene.addLayer({ type: 'image', params: { src, fit, radius, ... } })` or
+`<Image src={...} params={...} paint={...}>` (wrapper `src` overrides `params.src` only when explicitly provided).
+Empty `src` renders transparent (or just the configured rounded border/shadow) with no error; load failures report
+once through the layer error path and leave the layer empty; source changes cancel stale loads and dispose old
+textures/images. Applications own `blob:` URLs and revoke them themselves. Pure fit math lives in
+`src/lib/render/layers/image-fit.ts`.
+
 ### Layer schemas and frame
 
 - `defaults` + optional `validate(input)` own `params`. `paint` owns `{ defaults, validate?, resolve? }`; `resolve`
@@ -250,8 +264,8 @@ The built-in `level` definition (`type: 'level'`) exposes flat params metadata f
   output overlays the raw input (unknown raw keys survive), and a throwing validator falls back to merging raw input
   over defaults. `resolveColor` falls back to the fallback color as an opaque single-stop ramp; fallback alpha,
   `hue` and `opacity` are not inherited. `params` metadata (`LayerParamMeta`) is flat descriptive UI metadata
-  (`gain`, `windowSeconds` etc.); nested schema objects such as oscilloscope `trigger` stay schema-owned and are not
-  represented until nested metadata is added.
+  (`gain`, `windowSeconds` etc., plus string `options` for enum choices); nested schema objects such as oscilloscope
+  `trigger` stay schema-owned and are not represented until nested metadata is added.
 - Declare `data: spectralViewData` (or a custom `data.spectrum(view)` mapping) only when the layer needs folded
   spectral bands. Then `frame.spectrum` carries `ViewReadings` (`bands`/`mix`, `left`, `right`, `side`, `peaks`,
   `history`, `lookahead`, `energy`, `bandCount`, `minHz`, `maxHz`); otherwise it is `null` and no `AnalyzerView` is
@@ -277,9 +291,10 @@ The built-in `level` definition (`type: 'level'`) exposes flat params metadata f
   `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette`; see `src/lib/core/presets.ts` for all preset
   exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
-  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
-  `src/lib/render/layers/spatial-helpers.ts`, `src/lib/render/layers/level-helpers.ts`,
-  `src/lib/render/layers/shape-helpers.ts`, `src/lib/render/layers/text-layout.ts`).
+  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/image-fit.ts`,
+  `src/lib/render/layers/lookahead-resample.ts`, `src/lib/render/layers/spatial-helpers.ts`,
+  `src/lib/render/layers/level-helpers.ts`, `src/lib/render/layers/shape-helpers.ts`,
+  `src/lib/render/layers/text-layout.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer (the generic background

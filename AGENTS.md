@@ -37,10 +37,11 @@ All v1 and follow-up work is implemented: in-house pre-analysis, the shared anal
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
 their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
 reactions and multi-signal reactions with reaction-level `mode`/`compose` and
-merged `energy` optional bounds), three.js rendering with the eleven built-in layers (`video`, `spectrum`,
-`radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level`,
-`shape`, `text`), a discoverable layer catalogue with flat `params` UI metadata (including the video layer's
-video-only `src` URL and validation/fallback, and `options` select metadata), in-place `Scene`
+merged `energy` optional bounds), three.js rendering with the twelve built-in layers (`video`, `image`, `level`,
+`shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
+`spatial-meters`), a discoverable layer catalogue with flat `params` UI metadata (including the video layer's
+video-only `src` URL and validation/fallback, the image layer's `src`/`fit` controls and `options` select metadata),
+in-place `Scene`
 resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 a buffered background region included, typed layer wrappers including `<Text>`), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
@@ -141,14 +142,16 @@ peaks remain backlog extensions via the documented seams.
   `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), neither emits DOM, and any
   reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
   optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
-- Built-in layer types are `video`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
-  `psyscope`, `goniometer`, `spatial-meters`, `level`, `shape` and `text`. There is no combined `spatial` layer or
-  `SpatialAnalyzer` wrapper. `level` reads the `energy` signal (optional `minHz`/`maxHz` bounds, `gain`,
-  `smoothing`) and renders a horizontal/vertical meter with fill/track paint; `shape` is a data-free anti-aliased
-  rectangle/ellipse primitive with `cornerRadius` and fill paint; `text` renders user-supplied text (with
-  placeholder, wrapping, alignment and typography params) as a cached canvas-mask shader tinted by `paint.foreground`.
-  None of the three declares a view or spectral data request. Keep their wrapper prop docs aligned with their layer
-  schema types.
+- Built-in layer types are `video`, `image`, `level`, `shape`, `text`, `spectrum`, `radial-spectrum`,
+  `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial`
+  layer or `SpatialAnalyzer` wrapper. `image` renders a URL image with `cover`/`contain`/`fill`/`none` fit, rounded
+  corners, border and outside drop shadow; empty `src` renders nothing, load failures report once through the layer
+  error path, and `blob:` URLs stay caller-owned. `level` reads the `energy` signal (optional `minHz`/`maxHz` bounds,
+  `gain`, `smoothing`) and renders a horizontal/vertical meter with fill/track paint; `shape` is a data-free
+  anti-aliased rectangle/ellipse primitive with `cornerRadius` and fill paint; `text` renders user-supplied text
+  (with placeholder, wrapping, alignment and typography params) as a cached canvas-mask shader tinted by
+  `paint.foreground`. None of the four declares a view or spectral data request. Keep their wrapper prop docs aligned
+  with their layer schema types.
 - The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
   documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
   rather than treating it as a target.

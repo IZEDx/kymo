@@ -9,9 +9,22 @@ export const DEMO_ROUTES = [
 	{ path: '/', file: 'index.html', heading: 'Kymo', canvas: false },
 	{ path: '/spectrum', file: 'spectrum/index.html', canvas: true },
 	{ path: '/fullscreen', file: 'fullscreen/index.html', canvas: true },
+	{ path: '/text', file: 'text/index.html', heading: 'Text layer', canvas: true },
+	{
+		path: '/image',
+		file: 'image/index.html',
+		heading: 'Album art with the image layer',
+		canvas: true
+	},
 	{ path: '/waveform', file: 'waveform/index.html', canvas: true },
 	{ path: '/psyscope', file: 'psyscope/index.html', canvas: true },
-	{ path: '/spatial', file: 'spatial/index.html', canvas: true }
+	{ path: '/spatial', file: 'spatial/index.html', canvas: true },
+	{
+		path: '/level',
+		file: 'level/index.html',
+		heading: 'Level and shape primitives',
+		canvas: true
+	}
 ] as const;
 
 export const REQUIRED_PAGES_FILES = [

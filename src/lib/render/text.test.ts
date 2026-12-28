@@ -382,7 +382,7 @@ describe('text layer schema and catalogue', () => {
 		const registry = createDefaultRegistry();
 		expect(registry.has('text')).toBe(true);
 		expect(registry.get('text') as unknown).toBe(textDefinition);
-		expect(registry.types()).toHaveLength(9);
+		expect(registry.types()).toHaveLength(12);
 		const publicEntry = await import('../index.js');
 		expect(publicEntry.textDefinition).toBe(textDefinition);
 		expect(publicEntry.createDefaultRegistry().get('text') as unknown).toBe(textDefinition);

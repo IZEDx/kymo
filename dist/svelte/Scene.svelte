@@ -23,11 +23,7 @@
 		 */
 		analyzer: Analyzer;
 		/**
-<<<<<<< HEAD
-		 * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the ten built-in
-=======
-		 * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the nine built-in
->>>>>>> feat/text-layer
+		 * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the twelve built-in
 		 * layer definitions); pass a custom registry to add custom layers. Changing it disposes and recreates
 		 * the render scene and re-registers its layers.
 		 */

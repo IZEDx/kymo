@@ -6,16 +6,17 @@ export { default as Signal } from './Signal.svelte';
 export { default as WaveformSeeker } from './WaveformSeeker.svelte';
 export {
 	Video,
-	Goniometer,
+	Image,
 	Level,
-	LookaheadWaveform,
-	Oscilloscope,
-	Psyscope,
-	RadialSpectrum,
 	Shape,
-	SpatialMeters,
+	Text,
 	Spectrum,
-	Text
+	RadialSpectrum,
+	Oscilloscope,
+	LookaheadWaveform,
+	Psyscope,
+	Goniometer,
+	SpatialMeters
 } from './layers/index.js';
 export * from './context.js';
 export type * from './types.js';

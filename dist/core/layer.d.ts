@@ -22,7 +22,10 @@ export type LayerParamMeta = {
     max?: number;
     /** Suggested numeric increment for UI controls. */
     step?: number;
-    /** Allowed string values for an exclusive select/enum control; omitted for free-form text inputs. */
+    /**
+     * Allowed string values for an exclusive select/enum control (for example text `align` or image `fit`). Descriptive
+     * only; validation still comes from the layer's `validate` function. Omitted for free text, numbers and booleans.
+     */
     options?: readonly string[];
     /** Suggested initial/display value; should mirror the corresponding value in the layer's `defaults`. Empty string defaults mark optional editable text/URL parameters. */
     default?: number | boolean | string;

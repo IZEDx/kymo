@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
 	videoDefinition as publicVideoDefinition,
+	imageDefinition as publicImageDefinition,
+	type ImageFit,
+	type ImagePaint,
+	type ResolvedImagePaint,
+	type ImageParams,
 	createDefaultRegistry as publicCreateDefaultRegistry,
 	type VideoParams,
 	type VideoPaint,
@@ -23,6 +28,7 @@ import { readNumericPath, writeNumericPath } from '../core/reactions.js';
 import { refreshResolvedColors } from '../core/paint.js';
 import { EmberPalette } from '../core/presets.js';
 import { videoDefinition } from './layers/video.js';
+import { imageDefinition } from './layers/image.js';
 import { lookaheadDefinition } from './layers/lookahead-waveform.js';
 import { oscilloscopeDefinition } from './layers/oscilloscope.js';
 import { psyscopeDefinition } from './layers/psyscope.js';
@@ -451,6 +457,7 @@ describe('built-in layer paint and view schemas', () => {
 		expect(registry.get('shape') as unknown).toBe(publicShapeDefinition as unknown);
 		expect(registry.list().map((definition) => definition.type)).toEqual([
 			'video',
+			'image',
 			'level',
 			'shape',
 			'text',
@@ -462,6 +469,8 @@ describe('built-in layer paint and view schemas', () => {
 			'goniometer',
 			'spatial-meters'
 		]);
+		expect(publicImageDefinition as unknown).toBe(imageDefinition as unknown);
+		expect(registry.get('image') as unknown).toBe(publicImageDefinition as unknown);
 		expect(publicTextDefinition as unknown).toBe(textDefinition as unknown);
 		expect(registry.get('text') as unknown).toBe(publicTextDefinition as unknown);
 	});
@@ -471,9 +480,11 @@ describe('built-in layer paint and view schemas', () => {
 		expect(registry.has('goniometer')).toBe(true);
 		expect(registry.has('spatial-meters')).toBe(true);
 		expect(registry.has('spatial')).toBe(false);
+		expect(registry.has('video')).toBe(true);
+		expect(registry.has('image')).toBe(true);
 		expect(registry.has('level')).toBe(true);
 		expect(registry.has('shape')).toBe(true);
 		expect(registry.has('text')).toBe(true);
-		expect(registry.types()).toHaveLength(11);
+		expect(registry.types()).toHaveLength(12);
 	});
 });

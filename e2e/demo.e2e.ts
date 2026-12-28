@@ -4,6 +4,7 @@ const demoRoutes = [
 	{ route: '/spectrum', label: 'Spectrum' },
 	{ route: '/fullscreen', label: 'Fullscreen' },
 	{ route: '/text', label: 'Text' },
+	{ route: '/image', label: 'Image' },
 	{ route: '/waveform', label: 'Waveform' },
 	{ route: '/psyscope', label: 'Psyscope' },
 	{ route: '/spatial', label: 'Spatial' },

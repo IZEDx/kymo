@@ -59,6 +59,7 @@
 		{ href: 'spectrum/', label: 'Spectrum' },
 		{ href: 'fullscreen/', label: 'Fullscreen' },
 		{ href: 'text/', label: 'Text' },
+		{ href: 'image/', label: 'Image' },
 		{ href: 'waveform/', label: 'Waveform' },
 		{ href: 'psyscope/', label: 'Psyscope' },
 		{ href: 'spatial/', label: 'Spatial' },
