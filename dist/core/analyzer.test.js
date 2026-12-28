@@ -59,6 +59,7 @@ function pre() {
         duration: 10,
         sampleRate: 48000,
         peaks: { tiers: [{ peaksPerSecond: 10, min: [-0.5, 0], max: [0.5, 0.2] }] },
+        waveform: new Array(256).fill(0),
         onsets: [
             { time: 0.5, strength: 0.8 },
             { time: 1.0, strength: 0.5 }

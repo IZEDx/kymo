@@ -17,6 +17,7 @@ function makePreAnalysis() {
         duration: 2,
         sampleRate: 48000,
         peaks: { tiers: TIERS },
+        waveform: new Array(256).fill(0),
         onsets: [],
         beat: { bpm: 120, offset: 0, confidence: 0.9, beats: [], candidates: [120] },
         key: { tonic: 'C', mode: 'major', confidence: 0.8, openKey: '1d' }

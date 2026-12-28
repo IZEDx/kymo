@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { analyzeAudio, openKeyOf, parsePreAnalysis, serializePreAnalysis } from './index.js';
 import { computePeakTiers } from './peaks.js';
+import { computeDisplayWaveform, DISPLAY_WAVEFORM_BUCKETS } from './waveform.js';
 import type { AnalysisInput, PreAnalysis } from './types.js';
 
 type Instrument = 'click' | 'kick' | 'snare';
@@ -179,6 +180,8 @@ describe('analyzeAudio validation and robustness', () => {
 			expect(tier.min.every((v) => v === 0)).toBe(true);
 			expect(tier.max.every((v) => v === 0)).toBe(true);
 		}
+		expect(result.waveform).toHaveLength(256);
+		expect(result.waveform.every((v) => v === 0)).toBe(true);
 		checkParsed(result);
 		const json = serializePreAnalysis(result);
 		expect(json.includes('NaN')).toBe(false);
@@ -256,6 +259,10 @@ describe('analyzeAudio validation and robustness', () => {
 			assertFiniteNumbers(result);
 			expect(result.sampleRate).toBe(sampleRate);
 			expect(result.duration).toBeCloseTo(4, 6);
+			expect(result.waveform).toHaveLength(DISPLAY_WAVEFORM_BUCKETS);
+			expect(
+				result.waveform.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
+			).toBe(true);
 			if (Math.abs(result.beat.bpm - 120) / 120 > 0.01) {
 				throw new Error(
 					`sampleRate ${sampleRate}: expected 120 BPM, got ${result.beat.bpm}`
@@ -326,6 +333,109 @@ describe('multi-resolution peaks', () => {
 		);
 		expect(fallback.peaks.tiers.map((tier) => tier.peaksPerSecond)).toEqual([16, 128]);
 		checkParsed(result);
+	});
+});
+
+describe('display waveform envelope', () => {
+	function masteredLike(sampleRate = 44100): AnalysisInput {
+		const duration = 8;
+		const n = Math.round(sampleRate * duration);
+		const samples = new Float32Array(n);
+		const rand = makeRandom(98765);
+		for (let i = 0; i < n; i++) {
+			const t = i / sampleRate;
+			const noise = rand() * 2 - 1;
+			if (t < 1.5) {
+				samples[i] = noise * 0.02;
+			} else if (t < 2.5) {
+				samples[i] = noise * 0.15;
+			} else if (t < 6.5) {
+				const level = 0.36 + 0.08 * Math.sin(2 * Math.PI * 0.7 * t);
+				samples[i] = noise * level + 0.1 * Math.sin(2 * Math.PI * 220 * t);
+			} else {
+				samples[i] = noise * 0.04;
+			}
+		}
+		return { sampleRate, channels: [samples] };
+	}
+
+	test('produces a fixed 256-bucket dynamic envelope on a mastered-like loud+quiet fixture', () => {
+		const input = masteredLike();
+		const result = analyzeAudio(input);
+		const waveform = result.waveform;
+		expect(waveform).toHaveLength(DISPLAY_WAVEFORM_BUCKETS);
+		expect(waveform).toHaveLength(256);
+		expect(waveform.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)).toBe(true);
+		const max = Math.max(...waveform);
+		expect(max).toBeGreaterThan(0.88);
+		expect(max).toBeLessThanOrEqual(0.9);
+		expect(waveform.filter((v) => v >= 0.9).length).toBeLessThanOrEqual(4);
+		// Opening quiet section stays visible but well below the loud body.
+		const quietStart = waveform.slice(0, 40);
+		const loud = waveform.slice(80, 180);
+		const quietMedian = [...quietStart].sort((a, b) => a - b)[
+			Math.floor(quietStart.length / 2)
+		];
+		const loudMedian = [...loud].sort((a, b) => a - b)[Math.floor(loud.length / 2)];
+		expect(quietMedian).toBeGreaterThan(0.02);
+		expect(loudMedian).toBeGreaterThan(0.7);
+		expect(loudMedian - quietMedian).toBeGreaterThan(0.4);
+		// Deterministic across repeated calls and matches the underlying helper.
+		const again = analyzeAudio(input);
+		expect(again.waveform).toEqual(waveform);
+		expect(computeDisplayWaveform(input.channels[0])).toEqual(waveform);
+		checkParsed(result);
+	});
+
+	test('handles silence, short tracks below 256 samples and odd sample rates deterministically', () => {
+		for (const length of [1, 2, 5, 10, 100, 255, 256, 257, 4096]) {
+			const samples = new Float32Array(length);
+			for (let i = 0; i < length; i++) samples[i] = (i % 2 === 0 ? 1 : -1) * 0.25;
+			const input = { sampleRate: 11025, channels: [samples] };
+			const first = analyzeAudio(input);
+			const second = analyzeAudio(input);
+			expect(first.waveform).toHaveLength(256);
+			expect(first.waveform).toEqual(second.waveform);
+			expect(first.waveform.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)).toBe(true);
+			const nonZero = first.waveform.filter((v) => v > 0);
+			expect(nonZero.length).toBe(Math.min(256, length));
+			expect(Math.max(...first.waveform)).toBeCloseTo(0.9, 6);
+			// Empty buckets for short tracks are explicit zeros.
+			expect(first.waveform.filter((v) => v === 0).length).toBe(256 - nonZero.length);
+		}
+
+		const silent = analyzeAudio({
+			sampleRate: 96000,
+			channels: [new Float32Array(9600), new Float32Array(9600).fill(1e-15)]
+		});
+		expect(silent.waveform).toHaveLength(256);
+		expect(silent.waveform.every((v) => v === 0)).toBe(true);
+
+		const progressive = new Float32Array(441 * 3);
+		for (let i = 0; i < progressive.length; i++) {
+			progressive[i] = (i / progressive.length) * Math.sin((2 * Math.PI * 330 * i) / 44101);
+		}
+		const odd = analyzeAudio({ sampleRate: 44101, channels: [progressive] });
+		expect(odd.waveform).toHaveLength(256);
+		expect(odd.waveform.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)).toBe(true);
+		const later = odd.waveform.slice(200);
+		const early = odd.waveform.slice(0, 30);
+		expect(Math.max(...later)).toBeGreaterThan(Math.max(...early) * 1.5);
+		checkParsed(odd);
+	});
+
+	test('constant-amplitude tones normalise to the fixed headroom', () => {
+		const sampleRate = 22050;
+		const samples = new Float32Array(sampleRate * 2);
+		for (let i = 0; i < samples.length; i++) {
+			samples[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 0.25;
+		}
+		const result = analyzeAudio({ sampleRate, channels: [samples] });
+		expect(result.waveform).toHaveLength(256);
+		for (const value of result.waveform) {
+			expect(value).toBeGreaterThan(0.85);
+			expect(value).toBeLessThanOrEqual(0.9);
+		}
 	});
 });
 
@@ -667,6 +777,7 @@ describe('serialization and parsing', () => {
 			duration: 0,
 			sampleRate: 48000,
 			peaks: { tiers },
+			waveform: new Array<number>(256).fill(0),
 			onsets: [],
 			beat: { bpm: 0, offset: 0, confidence: 0, beats: [], candidates: [] },
 			key: { tonic: 'C', mode: 'major', confidence: 0, openKey: '1d', profile: 'shaath' }
@@ -826,6 +937,38 @@ describe('serialization and parsing', () => {
 		const badExtensions = clone();
 		badExtensions.extensions = [];
 		invalid.push(['extensions not object', badExtensions]);
+
+		const missingWaveform = clone();
+		delete missingWaveform.waveform;
+		invalid.push(['missing waveform', missingWaveform]);
+
+		const waveformNotArray = clone();
+		waveformNotArray.waveform = 'nope';
+		invalid.push(['waveform not array', waveformNotArray]);
+
+		const shortWaveform = clone();
+		(shortWaveform.waveform as number[]).pop();
+		invalid.push(['waveform too short', shortWaveform]);
+
+		const longWaveform = clone();
+		(longWaveform.waveform as number[]).push(0);
+		invalid.push(['waveform too long', longWaveform]);
+
+		const negativeWaveform = clone();
+		(negativeWaveform.waveform as number[])[0] = -0.01;
+		invalid.push(['negative waveform value', negativeWaveform]);
+
+		const loWaveform = clone();
+		(loWaveform.waveform as number[])[12] = 1.01;
+		invalid.push(['waveform value above range', loWaveform]);
+
+		const nonFiniteWaveform = clone();
+		(nonFiniteWaveform.waveform as number[])[3] = Number.NaN;
+		invalid.push(['non-finite waveform value', nonFiniteWaveform]);
+
+		const stringWaveform = clone();
+		(stringWaveform.waveform as unknown[])[5] = '0.5';
+		invalid.push(['non-numeric waveform value', stringWaveform]);
 
 		const badBeatArray = clone();
 		{

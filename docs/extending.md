@@ -563,10 +563,14 @@ on disposal, and never closes a caller-supplied context. Reuse the analyzer or p
 
 Both APIs are Node-safe, browser-safe and dependency-free; `kymo/analysis` must stay free of browser globals. The
 incremental generators live in `src/lib/analysis/steps.ts` (`reportStage`, `mapProgress`, `runStepsSync`) and in each
-stage module (`mixToMonoSteps`, `computePeakTiersSteps`, `resampleForAnalysisSteps`, `computeOnsetFeaturesSteps`,
-`detectOnsetsSteps`, `estimateBeatSteps`, `computeChromaFeaturesSteps`). Sync wrappers drive those generators to
-completion, which keeps the sync and async results numerically identical; add new heavy work as a progress-yielding
-generator and wrap it in `reportStage` rather than duplicating algorithms.
+stage module (`mixToMonoSteps`, `computePeakTiersSteps`, `computeDisplayWaveformSteps`, `resampleForAnalysisSteps`,
+`computeOnsetFeaturesSteps`, `detectOnsetsSteps`, `estimateBeatSteps`, `computeChromaFeaturesSteps`). Sync wrappers
+drive those generators to completion, which keeps the sync and async results numerically identical; add new heavy work
+as a progress-yielding generator and wrap it in `reportStage` rather than duplicating algorithms. `PreAnalysis`
+carries the fixed 256-bucket display waveform envelope (`waveform`, per-bucket mono-mix RMS normalised through
+`0.9 * (rms / maxRms)^0.6` with `0.9` headroom and zeros for silence) alongside the signed min/max `peaks.tiers`;
+use `waveform` directly as `<WaveformSeeker peaks={preAnalysis.waveform}>` while layers needing signed extrema keep
+reading `peaks.tiers`.
 
 ```ts
 import { analyzeAudioAsync } from 'kymo/analysis';

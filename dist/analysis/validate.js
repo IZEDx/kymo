@@ -143,7 +143,8 @@ function validateKey(value) {
  *
  * Checks version `1`, finite non-negative duration, positive sample rate, peak-tier lengths (`max(1,
  * ceil(duration * peaksPerSecond))`, matching `computePeakTiers`) and `-1..1` ordered
- * min/max values, non-negative sorted onsets with `0..1` strength and valid optional bands, beat grid bounds and
+ * min/max values, an exactly 256-element `waveform` array of finite `0..1` values, non-negative sorted onsets with
+ * `0..1` strength and valid optional bands, beat grid bounds and
  * ascending beats, canonical tonic/mode/confidence, an Open Key code matching the key, and an optional non-empty
  * `key.profile` string (preserved when present; legacy key data without `profile` normalizes to
  * `'krumhansl-kessler'`, the profile older serialized analyses used). Returns a fresh object;
@@ -167,6 +168,15 @@ export function parsePreAnalysis(value) {
     if (!Array.isArray(value.peaks.tiers))
         fail('peaks.tiers', 'expected an array');
     const tiers = value.peaks.tiers.map((tier, i) => validatePeakTier(tier, `peaks.tiers[${i}]`, duration));
+    const waveform = requireNumberArray(value.waveform, 'waveform');
+    if (waveform.length !== 256) {
+        fail('waveform', `expected exactly 256 values, got ${waveform.length}`);
+    }
+    for (let i = 0; i < waveform.length; i++) {
+        if (waveform[i] < 0 || waveform[i] > 1) {
+            fail(`waveform[${i}]`, 'expected a value in 0..1');
+        }
+    }
     if (!Array.isArray(value.onsets))
         fail('onsets', 'expected an array');
     const onsets = value.onsets.map((onset, i) => validateOnset(onset, `onsets[${i}]`));
@@ -177,6 +187,7 @@ export function parsePreAnalysis(value) {
         duration,
         sampleRate,
         peaks: { tiers },
+        waveform,
         onsets,
         beat,
         key

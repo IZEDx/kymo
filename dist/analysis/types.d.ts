@@ -86,8 +86,9 @@ export type KeyEstimate = {
 };
 /**
  * JSON-serialisable result of offline pre-analysis produced by `analyzeAudio` and accepted by `Analyzer` /
- * `Scene` layers. All numeric fields are finite; it carries mono-mix peaks, onsets, beat grid and key only. Use
- * `serializePreAnalysis` / `parsePreAnalysis` to round-trip through JSON with validation.
+ * `Scene` layers. All numeric fields are finite; it carries mono-mix peaks, a display-ready waveform envelope,
+ * onsets, beat grid and key only. Use `serializePreAnalysis` / `parsePreAnalysis` to round-trip through JSON with
+ * validation.
  */
 export type PreAnalysis = {
     /** Schema version; currently always `1`. `parsePreAnalysis` rejects anything else. */
@@ -101,6 +102,17 @@ export type PreAnalysis = {
         /** Generated peak tracks, one per requested resolution, sorted ascending by `peaksPerSecond`. */
         tiers: PeakTier[];
     };
+    /**
+     * Fixed-length display waveform envelope for waveform seekers and overview displays, always exactly `256` buckets
+     * regardless of duration. Bucket `b` covers input samples from `floor(b * n / 256)` up to
+     * `floor((b + 1) * n / 256)` (exclusive) in the mono mix at the input sample rate, storing the linear per-bucket
+     * RMS `sqrt(mean(sample^2))` (empty or non-finite-only buckets are `0`). Values are normalised per track to the
+     * loudest bucket and mapped through `0.9 * (rms / maxRms)^0.6`, giving finite `0..1` amplitudes with `0.9`
+     * headroom so mastered tracks keep dynamics instead of saturating; silence returns 256 zeros. This is distinct
+     * from the signed sample-extrema `peaks.tiers` (`min`/`max`), which preserve waveform polarity for oscilloscope/
+     * lookahead layers but are raw peak magnitudes when used as a seeker envelope.
+     */
+    waveform: number[];
     /** Detected onsets sorted by ascending `time`; empty for silent input. */
     onsets: Onset[];
     /** Estimated tempo/phase/beat grid; zeroed when the track has too little rhythmic information or is silent. */

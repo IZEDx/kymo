@@ -301,7 +301,7 @@ fullscreen demo used a fixed overlay; a bottom native-controls bar still lacked 
 links (`resolve(...)`, active `aria-current="page"`) and a sticky `Audio player` region at the bottom of the sidebar,
 plus a bounded scrollable `<main>`. `DemoPlayer.svelte` drives one hidden layout-owned `<audio preload="auto">` (no
 native controls): a selector for all four static tracks with base-aware `asset()` URLs and credited titles/artists,
-`WaveformSeeker` fed by the low-resolution pre-analysis peak tier, wrapping previous/play-pause/next controls, and a
+`WaveformSeeker` fed by `preAnalysis.waveform`, wrapping previous/play-pause/next controls, and a
 volume icon button toggling mute plus a slider expanded on hover/focus and visible on coarse pointers; mute preserves
 the last volume. Demo icons are direct per-icon `@lucide/svelte` imports as a dev-only dependency
 (`docs/conventions/lucide-svelte.md`). The layout exposes the audio element via
@@ -325,7 +325,8 @@ component to media elements. Reactive context getters and per-URL pre-analysis l
 bar, element-owning analyzer wrappers, renderer-owned waveforms, and fixed fullscreen overlays were rejected for
 remounting playback, hidden state, duplicated lifecycle, coupling or scope. Pages must read context synchronously
 because context lookup only works during synchronous initialisation. `WaveformSeeker` takes precomputed peaks
-and buckets long lists; the demo shows a bar fallback until pre-analysis is available, and volume/mute reset on reload.
+and buckets long lists; the demo passes `preAnalysis.waveform` and shows a bar fallback until pre-analysis is available,
+and volume/mute reset on reload.
 
 ## Radial spectrum cover image
 
@@ -738,9 +739,7 @@ switch to `energy` with bounds; `BandEnergySignalParams` is removed.
 - **Date:** 2026-12-22
 - **Status:** accepted
 
-**Context.** Hardcoded Krumhansl-Kessler profiles missed same-tonic major/minor separation on harmonic-rich material
-(a real-track fixture scored C# major by a tiny margin under KK), and applications benchmark different profiles.
-Profile choices and chroma-stage changes were compared on synthetic fixtures and real tracks.
+**Context.** Hardcoded Krumhansl-Kessler profiles missed same-tonic major/minor separation on harmonic-rich material (a real-track fixture scored C# major by a tiny margin under KK), and applications benchmark different profiles; profile choices and chroma-stage changes were compared on synthetic fixtures and real tracks.
 
 **Decision.** Replace hardcoded KK with six frozen `KEY_PROFILES` (`krumhansl-kessler`, `temperley` 1999,
 `temperley-kostka-payne` 2007/MIREX 2005, `shaath`, `edma`, `bgate`), validated custom `KeyProfile` objects, and
@@ -752,14 +751,12 @@ disabled path numerically unchanged and intentionally omit temporal median/HPSS,
 
 **Why.** Sha'ath matched or beat KK on synthetic controls and improved real-track results (real-track fixture: KK C#
 major 0.0067 vs Sha'ath C# minor 0.309), while peak-matched attenuation raised that confidence to 0.569 and fixed
-moderate saw-bass C# minor cases where KK reported C# major without changing default chroma output. The registry
-makes benchmark profiles explicit and legacy data readable.
+moderate saw-bass C# minor cases where KK reported C# major without changing default chroma output. The registry makes benchmark profiles explicit and legacy data readable.
 
 **Alternatives and consequences.** Temperley (1999) as default was rejected for weaker control/regression accuracy;
 temporal median/HPSS, a 200-1500 Hz range restriction, un-gated per-frame L2 normalization, and NNLS/multi-profile
 methods were rejected for now for cost or shifted controls/results but remain follow-up candidates. Callers relying on
-the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in because it costs extra CPU and can
-over-suppress genuinely harmonic timbres.
+the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in because it costs extra CPU and can over-suppress genuinely harmonic timbres.
 
 ## Static demo deployment on GitHub Pages
 
@@ -768,19 +765,9 @@ over-suppress genuinely harmonic timbres.
 
 **Context.** The public demo needs a static `/kymo/` Pages build while tracked library output stays in `dist/` and local dev/e2e keep the root base.
 
-**Decision.** Use `@sveltejs/adapter-static` only for Vite `pages` mode: `paths.base = '/kymo'`, `fallback: '404.html'`,
-`ssr = false`, `prerender = true` and `trailingSlash = 'always'` in the root layout emit `<route>/index.html` route
-directories into `build-pages/`, so static hosts serve canonical trailing-slash URLs and redirect bare paths with 301. Normal builds (`build:demo`, empty base) use a no-op adapter and are served from `.svelte-kit/output` by `vite
-preview` and e2e; no `build/` directory is written. `bun run build:pages` runs only `vite build --mode pages` (no
-`prepack`). `scripts/pages-artifact.ts` owns shared route/file verification used by `scripts/check-pages.ts` and
-`scripts/deploy-pages.ts`; `scripts/preview-pages.ts` mirrors GitHub Pages directory-index/redirect/404 semantics
-without extensionless `.html` mapping. `bun run deploy:pages` builds and verifies `build-pages/`, stages it with a
-temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and force-updates only `refs/heads/gh-pages`;
-`main` stays clean. Route links use `resolve(...)`, static media uses `asset(...)` from `$app/paths`, and
-`static/.nojekyll` ships in the build; Pages serves `gh-pages` `/ (root)`.
+**Decision.** Use `@sveltejs/adapter-static` only for Vite `pages` mode: `paths.base = '/kymo'`, `fallback: '404.html'`, `ssr = false`, `prerender = true` and `trailingSlash = 'always'` in the root layout emit `<route>/index.html` route directories into `build-pages/`, so static hosts serve canonical trailing-slash URLs and redirect bare paths with 301. Normal builds (`build:demo`, empty base) use a no-op adapter and are served from `.svelte-kit/output` by `vite preview` and e2e; no `build/` directory is written. `bun run build:pages` runs only `vite build --mode pages` (no `prepack`). `scripts/pages-artifact.ts` owns shared route/file verification used by `scripts/check-pages.ts` and `scripts/deploy-pages.ts`; `scripts/preview-pages.ts` mirrors GitHub Pages directory-index/redirect/404 semantics without extensionless `.html` mapping. `bun run deploy:pages` builds and verifies `build-pages/`, stages it with a temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and force-updates only `refs/heads/gh-pages`; `main` stays clean. Route links use `resolve(...)`, static media uses `asset(...)` from `$app/paths`, and `static/.nojekyll` ships in the build; Pages serves `gh-pages` `/ (root)`.
 
-**Why.** Directory-index routes plus a 404 fallback make direct deep links and reloads work without a server while
-keeping library output and base-less dev/e2e isolated; the base path is a build mode and an orphan branch keeps `main` clean.
+**Why.** Directory-index routes plus a 404 fallback make direct deep links and reloads work without a server while keeping library output and base-less dev/e2e isolated; the base path is a build mode and an orphan branch keeps `main` clean.
 
 **Alternatives and consequences.** GitHub Actions Pages deployment was rejected for CI-only configuration and build-type settings; `adapter-auto` would not produce a deployable static build without environment selection. SSR was rejected because WebGL, Web Audio and browser decode are client-only (`ssr = false`). Runtime base-path detection and hardcoded `/kymo/` links break local dev/e2e or root deployments; force-updating `main` or committing `build-pages/` there was rejected (only `refs/heads/gh-pages`).
 
@@ -796,3 +783,16 @@ keeping library output and base-less dev/e2e isolated; the base path is a build 
 **Why.** Shared generators keep sync and async bit-identical and `kymo/analysis` Node-safe and dependency-free; time-sliced yields keep timers, input and rendering responsive in Node and Chromium.
 
 **Alternatives and consequences.** Library-internal workers were rejected because decoding/inputs vary by host and copies add weight; fixed frame-count slicing was rejected for a time budget. Slices share one thread: servers should bound concurrency or use workers for parallel CPU, and main-thread callers should not use `analyzeAudio`.
+
+## Display-ready waveform envelope in pre-analysis
+
+- **Date:** 2026-12-28
+- **Status:** accepted
+
+**Context.** The demo seeker derived amplitudes as `max(|min|, |max|)` from the low-resolution peak tier; on mastered demo tracks 7-74% of buckets saturated at `>= 0.9`, producing a flat clipped block.
+
+**Decision.** Add top-level `PreAnalysis.waveform: number[]` (always 256 fixed buckets, validated as exactly 256 finite `0..1` values) computed from mono-mix linear per-bucket RMS over proportional ranges `floor(b*n/256)..floor((b+1)*n/256)` (empty buckets `0`), normalised per track through `0.9 * (rms / maxRms)^0.6` with `0.9` headroom; silence returns 256 zeros. Pass it directly as `<WaveformSeeker peaks={preAnalysis.waveform}>`; keep signed min/max `peaks.tiers` unchanged.
+
+**Why.** 256 stays under `WaveformSeeker`'s 400-sample budget (no loudest-of-N downsampling), the RMS envelope avoids cancellation and spike saturation, and the curve with headroom keeps quiet sections visible while capping each bundled track at one bucket (0.39%) at `>= 0.9` (median 0.76-0.86, max 0.90, rendered max height 86.4% vs 96% old).
+
+**Alternatives and consequences.** Raw peak magnitudes, changing `WaveformSeeker` downsampling or geometry, a fixed non-normalised amplitude curve, and per-duration bucket counts were rejected. `waveform` is required serialized data: old stored analyses without it fail `parsePreAnalysis` and must be re-analysed.

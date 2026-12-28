@@ -8,7 +8,6 @@
 	import {
 		DEFAULT_TRACK_INDEX,
 		DEMO_TRACKS,
-		demoWaveformPeaks,
 		forgetDemoPreAnalysis,
 		loadDemoPreAnalysisForTrack,
 		type DemoTrack
@@ -76,7 +75,6 @@
 		return pathname === resolve(href);
 	}
 
-	const waveformPeaks = $derived(demoWaveformPeaks(preAnalysis));
 	const effectiveDuration = $derived(duration > 0 ? duration : (preAnalysis?.duration ?? 0));
 
 	let loadedTrackUrl = '';
@@ -311,7 +309,7 @@
 			></audio>
 			<DemoPlayer
 				track={currentTrack}
-				peaks={waveformPeaks}
+				peaks={preAnalysis?.waveform ?? null}
 				duration={effectiveDuration}
 				{position}
 				{buffered}

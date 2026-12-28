@@ -82,6 +82,10 @@ describe('analyzeAudioAsync equivalence', () => {
                 options: { peaksPerSecond: [4, 32] }
             },
             {
+                name: 'short clip below waveform bucket count',
+                input: { sampleRate: 11025, channels: [new Float32Array([0.5, -0.5, 0.25])] }
+            },
+            {
                 name: 'high sample rate 96 kHz resampling path',
                 input: makeFixture(128, 1.3, { sampleRate: 96000, channels: 2 }),
                 options: { yieldEveryMs: 2 }
@@ -162,6 +166,8 @@ describe('analyzeAudioAsync progress and yielding', () => {
         const events = [];
         const result = await analyzeAudioAsync({ sampleRate: 44100, channels: [new Float32Array(22050)] }, { yieldEveryMs: 0, onProgress: (progress) => events.push(progress) });
         expect(result.onsets).toEqual([]);
+        expect(result.waveform).toHaveLength(256);
+        expect(result.waveform.every((value) => value === 0)).toBe(true);
         const stages = [...new Set(events.map((event) => event.stage))];
         expect(stages).toEqual(['mix', 'peaks', 'key', 'complete']);
         expect(events[events.length - 1]?.fraction).toBe(1);
