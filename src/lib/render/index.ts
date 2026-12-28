@@ -59,3 +59,10 @@ export type {
 	SpatialMetersParams
 } from './layers/spatial-meters.js';
 export type { VideoPaint, ResolvedVideoPaint, VideoParams } from './layers/video.js';
+export type {
+	LevelOrientation,
+	LevelPaint,
+	ResolvedLevelPaint,
+	LevelParams
+} from './layers/level.js';
+export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';

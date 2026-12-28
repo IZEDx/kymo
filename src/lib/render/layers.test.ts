@@ -4,7 +4,15 @@ import {
 	createDefaultRegistry as publicCreateDefaultRegistry,
 	type VideoParams,
 	type VideoPaint,
-	type ResolvedVideoPaint
+	type ResolvedVideoPaint,
+	levelDefinition as publicLevelDefinition,
+	shapeDefinition as publicShapeDefinition,
+	type LevelParams,
+	type LevelPaint,
+	type ResolvedLevelPaint,
+	type ShapeParams,
+	type ShapePaint,
+	type ResolvedShapePaint
 } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
@@ -17,6 +25,8 @@ import { psyscopeDefinition } from './layers/psyscope.js';
 import { radialDefinition } from './layers/radial.js';
 import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
+import { levelDefinition } from './layers/level.js';
+import { shapeDefinition } from './layers/shape.js';
 import { createDefaultRegistry } from './registry.js';
 import { spectrumDefinition } from './layers/spectrum.js';
 
@@ -99,7 +109,9 @@ describe('built-in layer paint and view schemas', () => {
 			lookaheadDefinition,
 			psyscopeDefinition,
 			goniometerDefinition,
-			spatialMetersDefinition
+			spatialMetersDefinition,
+			levelDefinition,
+			shapeDefinition
 		]) {
 			expect(definition.data?.spectrum).toBeUndefined();
 		}
@@ -224,6 +236,105 @@ describe('built-in layer paint and view schemas', () => {
 			gradient: '#123456'
 		});
 		expect(videoExplicit.gradient.color).toBe('#123456');
+
+		expect(levelDefinition.view).toBeUndefined();
+		expect(levelDefinition.data).toBeUndefined();
+		expect(resolveLayerParams(levelDefinition, {})).toEqual({
+			gain: 1,
+			minHz: 20,
+			maxHz: 20000,
+			smoothing: 0.08
+		});
+		expect(
+			resolveLayerParams(levelDefinition, {
+				gain: 99,
+				minHz: -5,
+				maxHz: 99999,
+				smoothing: 99
+			})
+		).toEqual({ gain: 4, minHz: 0, maxHz: 20000, smoothing: 2 });
+		const levelPaint = resolveLayerPaint(levelDefinition.paint, {
+			palette: { fill: EmberPalette.foreground, track: '#112233' },
+			orientation: 'vertical',
+			track: { show: false }
+		});
+		expect(levelPaint.orientation).toBe('vertical');
+		expect(levelPaint.fill.gradient).toBe(true);
+		expect(levelPaint.track.show).toBe(false);
+		expect(levelPaint.track.color.color).toBe('#112233');
+		expect(
+			resolveLayerPaint(levelDefinition.paint, { orientation: 'diagonal' }).orientation
+		).toBe('horizontal');
+
+		expect(shapeDefinition.view).toBeUndefined();
+		expect(shapeDefinition.data).toBeUndefined();
+		expect(resolveLayerParams(shapeDefinition, {})).toEqual({ cornerRadius: 0 });
+		expect(resolveLayerParams(shapeDefinition, { cornerRadius: 999 })).toEqual({
+			cornerRadius: 512
+		});
+		expect(resolveLayerParams(shapeDefinition, { cornerRadius: -4 })).toEqual({
+			cornerRadius: 0
+		});
+		const shapePaint = resolveLayerPaint(shapeDefinition.paint, {
+			palette: EmberPalette,
+			shape: 'ellipse',
+			fill: '#123456'
+		});
+		expect(shapePaint.shape).toBe('ellipse');
+		expect(shapePaint.fill.color).toBe('#123456');
+		expect(shapePaint.fill.gradient).toBe(false);
+		const shapePalette = resolveLayerPaint(shapeDefinition.paint, {
+			palette: { fill: EmberPalette.foreground }
+		});
+		expect(shapePalette.fill.gradient).toBe(true);
+		expect(resolveLayerPaint(shapeDefinition.paint, { shape: 'star' }).shape).toBe('rect');
+	});
+
+	test('level and shape params metadata expose flat editable controls', () => {
+		expect(levelDefinition.params).toEqual({
+			gain: { label: 'Gain', min: 0, max: 4, step: 0.01, default: 1 },
+			minHz: { label: 'Min frequency (Hz)', min: 0, max: 20000, step: 1, default: 20 },
+			maxHz: { label: 'Max frequency (Hz)', min: 0, max: 20000, step: 1, default: 20000 },
+			smoothing: { label: 'Smoothing (seconds)', min: 0, max: 2, step: 0.01, default: 0.08 }
+		});
+		expect(shapeDefinition.params).toEqual({
+			cornerRadius: { label: 'Corner radius (px)', min: 0, max: 512, step: 1, default: 0 }
+		});
+		expect(levelDefinition).toMatchObject({
+			type: 'level',
+			name: 'Level',
+			cost: 'low',
+			anchors: ['fill', 'bottom', 'top', 'left', 'right', 'center']
+		});
+		expect(levelDefinition.description).toBeTypeOf('string');
+		expect(shapeDefinition).toMatchObject({ type: 'shape', name: 'Shape', cost: 'low' });
+		expect(shapeDefinition.description).toBeTypeOf('string');
+
+		const levelParams: LevelParams = resolveLayerParams(levelDefinition, {});
+		const levelPaint: LevelPaint = levelDefinition.paint?.defaults ?? {
+			orientation: 'horizontal',
+			fill: '',
+			track: { show: true, color: '' }
+		};
+		const resolvedLevelPaint: ResolvedLevelPaint | undefined = resolveLayerPaint(
+			levelDefinition.paint,
+			{}
+		);
+		const shapeParams: ShapeParams = resolveLayerParams(shapeDefinition, {});
+		const shapePaint: ShapePaint = shapeDefinition.paint?.defaults ?? {
+			shape: 'rect',
+			fill: ''
+		};
+		const resolvedShapePaint: ResolvedShapePaint | undefined = resolveLayerPaint(
+			shapeDefinition.paint,
+			{}
+		);
+		expect(levelParams.gain).toBe(1);
+		expect(levelPaint.track.show).toBe(true);
+		expect(resolvedLevelPaint?.fill.color).toBe('#7c8cf8');
+		expect(shapeParams.cornerRadius).toBe(0);
+		expect(shapePaint.shape).toBe('rect');
+		expect(resolvedShapePaint?.fill.color).toBe('#7c8cf8');
 	});
 
 	test('style aliases validate for oscilloscope and psyscope', () => {
@@ -305,11 +416,26 @@ describe('built-in layer paint and view schemas', () => {
 		expect(resolvedPaint?.gradient.gradient).toBe(true);
 	});
 
-	test('kymo entry re-exports the video definition and default registry catalogue', () => {
+	test('kymo entry re-exports the built-in definitions and default registry catalogue', () => {
 		expect(publicVideoDefinition as unknown).toBe(videoDefinition as unknown);
+		expect(publicLevelDefinition as unknown).toBe(levelDefinition as unknown);
+		expect(publicShapeDefinition as unknown).toBe(shapeDefinition as unknown);
 		const registry = publicCreateDefaultRegistry();
 		expect(registry.get('video') as unknown).toBe(publicVideoDefinition as unknown);
-		expect(registry.list().map((definition) => definition.type)).toContain('video');
+		expect(registry.get('level') as unknown).toBe(publicLevelDefinition as unknown);
+		expect(registry.get('shape') as unknown).toBe(publicShapeDefinition as unknown);
+		expect(registry.list().map((definition) => definition.type)).toEqual([
+			'video',
+			'spectrum',
+			'radial-spectrum',
+			'oscilloscope',
+			'lookahead-waveform',
+			'goniometer',
+			'spatial-meters',
+			'psyscope',
+			'level',
+			'shape'
+		]);
 	});
 
 	test('default registry registers both spatial layers and drops the combined spatial type', () => {
@@ -317,6 +443,8 @@ describe('built-in layer paint and view schemas', () => {
 		expect(registry.has('goniometer')).toBe(true);
 		expect(registry.has('spatial-meters')).toBe(true);
 		expect(registry.has('spatial')).toBe(false);
-		expect(registry.types()).toHaveLength(8);
+		expect(registry.has('level')).toBe(true);
+		expect(registry.has('shape')).toBe(true);
+		expect(registry.types()).toHaveLength(10);
 	});
 });

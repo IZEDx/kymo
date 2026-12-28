@@ -26,8 +26,8 @@ export type LayerProps = {
     /**
      * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'video'`, `'spectrum'`,
      * `'radial-spectrum'`, `'oscilloscope'`, `'lookahead-waveform'`, `'psyscope'`, `'goniometer'`,
-     * `'spatial-meters'`, or a custom registered type). Required by `<Layer>` (`type` is optional here so wrapper
-     * prop types can omit it); changing it removes and recreates the layer.
+     * `'spatial-meters'`, `'level'`, `'shape'`, or a custom registered type). Required by `<Layer>` (`type` is
+     * optional here so wrapper prop types can omit it); changing it removes and recreates the layer.
      */
     type?: string;
     /**
@@ -99,10 +99,17 @@ export type LayerProps = {
     children?: Snippet;
 };
 /**
+<<<<<<< HEAD
  * Shared props accepted by the built-in layer wrapper components (`Video`, `Spectrum`, `RadialSpectrum`,
  * `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`). Wrappers fix `type` to their
  * built-in layer, narrow `params`/`paint`/`view` to their layer schemas, and omit `type`; every other prop
  * mirrors `<Layer>` and has the same reactive/rebuild semantics.
+=======
+ * Shared props accepted by the built-in layer wrapper components (`Backdrop`, `Spectrum`, `RadialSpectrum`,
+ * `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`, `Level`, `Shape`). Wrappers fix
+ * `type` to their built-in layer, narrow `params`/`paint`/`view` to their layer schemas, and omit `type`; every
+ * other prop mirrors `<Layer>` and has the same reactive/rebuild semantics.
+>>>>>>> feat/level-layer
  */
 export type WrapperLayerProps = {
     /**
@@ -112,8 +119,13 @@ export type WrapperLayerProps = {
     id?: string;
     /**
      * Partial layer-owned view options merged over the wrapper's layer view defaults; wrappers narrow this to
+<<<<<<< HEAD
      * `PartialConfig<...View>` and wrappers whose layer has no view options (`Video`, `SpatialMeters`) omit
      * the prop. Omitted/`undefined` uses view defaults on creation and leaves the current view unchanged on
+=======
+     * `PartialConfig<...View>` and wrappers whose layer has no view options (`Backdrop`, `SpatialMeters`, `Level`,
+     * `Shape`) omit the prop. Omitted/`undefined` uses view defaults on creation and leaves the current view unchanged on
+>>>>>>> feat/level-layer
      * updates; a provided object updates the live layer in place and re-syncs its spectral analyzer view, and
      * `{}` resets to view defaults.
      */
@@ -190,7 +202,7 @@ export type SceneProps = {
      */
     analyzer: Analyzer;
     /**
-     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the eight built-in
+     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the ten built-in
      * layer definitions); pass a custom registry to register additional layers. Changing it disposes and
      * recreates the render scene and re-registers its layers.
      */
@@ -539,4 +551,10 @@ export type { LookaheadPeakChoice, LookaheadStyle, LookaheadPaint, ResolvedLooka
 export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePaint, PsyscopeParams, PsyscopeView } from '../render/layers/psyscope.js';
 export type { GoniometerStyle, GoniometerPaint, ResolvedGoniometerPaint, GoniometerParams, GoniometerView } from '../render/layers/goniometer.js';
 export type { SpatialMetersLabelPlacement, SpatialMetersLabelFormat, SpatialMetersPaint, ResolvedSpatialMetersPaint, SpatialMetersParams } from '../render/layers/spatial-meters.js';
+<<<<<<< HEAD
 export type { VideoPaint, ResolvedVideoPaint, VideoParams } from '../render/layers/video.js';
+=======
+export type { LevelOrientation, LevelPaint, ResolvedLevelPaint, LevelParams } from '../render/layers/level.js';
+export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from '../render/layers/shape.js';
+export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from '../render/layers/backdrop.js';
+>>>>>>> feat/level-layer

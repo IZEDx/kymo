@@ -214,14 +214,16 @@ exact canvas-fraction box of each preset.
 
 ### Discover and drive the layer catalogue
 
-`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eight built-ins, `types()` returns type
-keys in registration order, `get(type)` returns one `LayerDefinition` (or `undefined`), `has(type)` checks
-registration and `list()` returns all definitions. Definitions are also importable individually (for example
-`videoDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
-`anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params` metadata. `params`
-metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls, boolean `default`
-describes a toggle, and string `default` (including `default: ''`) describes an editable text/URL input. The
-validated schema remains authoritative when applying config.
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the ten built-ins (`video`, `spectrum`,
+`radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level` and
+`shape`), `types()` returns type keys in registration order, `get(type)` returns one `LayerDefinition` (or
+`undefined`), `has(type)` checks registration and `list()` returns all definitions. Definitions are also importable
+individually (for example `videoDefinition`, `levelDefinition` or `shapeDefinition` from `kymo`) and include
+metadata (`type`, `name`, `description`, `role`, optional `cost` and `anchors`), `defaults`/`validate`
+(`paint`/`view` schemas where present) and flat `params` metadata. `params` metadata is descriptive UI metadata only:
+finite `min`/`max`/`step` describe numeric controls, boolean `default` describes a toggle, and string `default`
+(including `default: ''`) describes an editable text/URL input. The validated schema remains authoritative when
+applying config.
 
 The built-in `video` definition (`type: 'video'`, name `Video`) exposes `src` in its metadata as
 `{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
@@ -229,6 +231,14 @@ optional video URL (video media only, trimmed; omitted/blank/non-string becomes 
 the layer renders the procedural gradient from its `gradient`/`tint` paint. Add it with
 `scene.addLayer({ type: 'video', params: { src, ripple, speed, strength } })` or `<Video src={...}>`. See
 `README.md` for the consumer-facing video example and semantics.
+
+The built-in `level` definition (`type: 'level'`) exposes flat params metadata for `gain` (0..4, default 1), `minHz`
+(0..20000, default 20), `maxHz` (0..20000, default 20000) and `smoothing` (0..2 seconds, default 0.08), plus
+`orientation` and `fill`/`track` paint roles; it reads the analyzer `energy` signal and owns no view. The built-in
+`shape` definition (`type: 'shape'`) exposes `cornerRadius` metadata (0..512 px, default 0) with `shape`
+(`'rect'`/`'ellipse'`) and `fill` paint; it reads no analyzer data and owns no view. Both are registered by
+`createDefaultRegistry()` and have typed Svelte wrappers (`<Level>`, `<Shape>`); see `README.md` and
+`docs/architecture.md` for parameters and behavior.
 
 ### Layer schemas and frame
 
@@ -267,7 +277,8 @@ the layer renders the procedural gradient from its `gradient`/`tint` paint. Add 
   exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
   `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
-  `src/lib/render/layers/spatial-helpers.ts`).
+  `src/lib/render/layers/spatial-helpers.ts`, `src/lib/render/layers/level-helpers.ts`,
+  `src/lib/render/layers/shape-helpers.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer (the generic background

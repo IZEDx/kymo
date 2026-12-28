@@ -5,7 +5,8 @@ const demoRoutes = [
 	{ route: '/fullscreen', label: 'Fullscreen' },
 	{ route: '/waveform', label: 'Waveform' },
 	{ route: '/psyscope', label: 'Psyscope' },
-	{ route: '/spatial', label: 'Spatial' }
+	{ route: '/spatial', label: 'Spatial' },
+	{ route: '/level', label: 'Level' }
 ] as const;
 
 function canonicalRoute(route: string): string {

@@ -10,7 +10,7 @@ type $$ComponentProps = {
      */
     analyzer: Analyzer;
     /**
-     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the eight built-in
+     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the ten built-in
      * layer definitions); pass a custom registry to add custom layers. Changing it disposes and recreates
      * the render scene and re-registers its layers.
      */
