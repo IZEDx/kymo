@@ -1,4 +1,4 @@
-// The demo routes rely on WebGL and Web Audio in the browser, including top-level awaited pre-analysis.
+// The demo routes rely on WebGL, Web Audio and browser pre-analysis, loaded cooperatively without route top-level await.
 // All demo routes are prerendered as static shells for the GitHub Pages build.
 export const ssr = false;
 export const prerender = true;

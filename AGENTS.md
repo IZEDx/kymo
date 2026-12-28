@@ -45,7 +45,7 @@ in-place `Scene` resize redraw without a blank frame, composable Svelte componen
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 a buffered background region included, typed layer wrappers including `<Text>`), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
 seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, cooperative
-`analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All specifications, including the type-surface compatibility
+`analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All completed specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The active specification is
 [rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
