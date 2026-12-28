@@ -45,7 +45,8 @@ in-place `Scene` resize redraw without a blank frame, composable Svelte componen
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
 buffered display modes (`line` default, `region`, `waveform`, `none`), typed layer wrappers including `<Text>`), a
 shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, buffered-mode selector,
-waveform seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, cooperative
+waveform seeker fed by the fixed 256-bucket `PreAnalysis.waveform` display envelope, transport, volume/mute) whose
+single hidden audio element is passed through Svelte context, cooperative
 `analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All completed specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The active specification is
@@ -130,7 +131,11 @@ peaks remain backlog extensions via the documented seams.
   the incremental generator pipeline with `analyzeAudio` so both return exact equal results; its default yield uses
   `globalThis.scheduler.yield()` or `setTimeout(0)` (Node/browser-safe) with `yieldTo` override, `onProgress` and
   `AbortSignal` cancellation. Keep `kymo/analysis` dependency-free and test async equivalence/progress/cancellation in
-  Node/Bun plus browser demo responsiveness.
+  Node/Bun plus browser demo responsiveness. Pre-analysis carries both signed min/max `peaks.tiers` (leave their
+  layer/lookahead semantics unchanged) and top-level `waveform: number[]` (exactly 256 finite `0..1` values, validated
+  by `parsePreAnalysis`): per-bucket mono-mix RMS over proportional ranges mapped through
+  `0.9 * (rms / maxRms)^0.6` with 256 zeros for silence. Keep it at 256 buckets (below `WaveformSeeker`'s 400 budget);
+  the demo passes `preAnalysis.waveform` directly to `WaveformSeeker` instead of deriving peaks from `peaks.tiers`.
 - Demo chrome uses direct per-icon imports from `@lucide/svelte` as a dev dependency per
   [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md); keep Lucide out of `src/lib/**` and the
   published `dist/` bundle and do not add shadcn or another icon package.

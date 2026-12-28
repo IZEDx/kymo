@@ -823,6 +823,102 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 	expect(errors).toEqual([]);
 });
 
+type EnvelopeGeometry = {
+	count: number;
+	firstStep: number;
+	lastStep: number;
+	amplitudes: number[];
+};
+
+/** Parse the demo player's rendered WaveformSeeker SVG path back into sample amplitudes. */
+function parseEnvelopePath(d: string): EnvelopeGeometry {
+	const tokens = d
+		.replace(/^M\s+/, '')
+		.replace(/\s+Z$/, '')
+		.split(/\s+L\s+/);
+	const points = tokens.map((token) => token.trim().split(/\s+/).map(Number));
+	const count = points.length / 2;
+	const top = points.slice(0, count);
+	const amplitudes = top.map(([, y]) => {
+		const half = 50 - y;
+		return half <= 0.601 ? 0 : half / 48;
+	});
+	return {
+		count,
+		firstStep: top.length > 1 ? top[1][0] - top[0][0] : 0,
+		lastStep: top.length > 1 ? top[top.length - 1][0] - top[top.length - 2][0] : 0,
+		amplitudes
+	};
+}
+
+test('demo player waveform uses preAnalysis.waveform with a dynamic non-saturated 256-sample envelope', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+	const tracks = [
+		{ id: 'lsd', title: 'LSD' },
+		{ id: 'dont-wake-us-up', title: "Don't Wake Us Up" }
+	];
+
+	await page.goto('/waveform', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const select = player.getByRole('combobox', { name: 'Track' });
+	const status = page.locator('p.status');
+	const pathLocator = player.locator('.kymo-waveform-muted path');
+	await expect(pathLocator).toHaveCount(1, { timeout: 60_000 });
+	let previousPath = await pathLocator.getAttribute('d');
+
+	for (const track of tracks) {
+		if (track.id !== 'lsd') {
+			const before = previousPath;
+			await select.selectOption(track.id);
+			await expect(player.locator('.track-title')).toHaveText(track.title);
+			await expect
+				.poll(
+					async () => {
+						const current = await pathLocator.getAttribute('d');
+						const statusText = await status.textContent();
+						return (
+							current !== null &&
+							current !== before &&
+							/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/.test(statusText ?? '')
+						);
+					},
+					{ timeout: 60_000 }
+				)
+				.toBe(true);
+			previousPath = await pathLocator.getAttribute('d');
+		}
+		await expect(status).toHaveText(/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/, {
+			timeout: 60_000
+		});
+		const d = await pathLocator.getAttribute('d');
+		expect(d).not.toBeNull();
+		if (!d) continue;
+		const geometry = parseEnvelopePath(d);
+		// 256 fixed buckets from preAnalysis.waveform (not WaveformSeeker's 400-sample loudest-of-N downsampling).
+		expect(geometry.count).toBe(256);
+		expect(geometry.firstStep).toBeGreaterThan(0.38);
+		expect(geometry.firstStep).toBeLessThan(0.4);
+		expect(geometry.lastStep).toBeGreaterThan(0.38);
+		expect(geometry.lastStep).toBeLessThan(0.4);
+		const amplitudes = geometry.amplitudes;
+		expect(amplitudes.every((value) => Number.isFinite(value) && value >= 0)).toBe(true);
+		const max = Math.max(...amplitudes);
+		expect(max).toBeGreaterThan(0.88);
+		expect(max).toBeLessThanOrEqual(0.901);
+		const saturated = amplitudes.filter((value) => value >= 0.9).length / amplitudes.length;
+		expect(saturated).toBeLessThanOrEqual(0.02);
+		// Quiet sections stay well below the loud body: real dynamics, not a flat saturated block.
+		const sorted = [...amplitudes].sort((a, b) => a - b);
+		const p10 = sorted[Math.floor(sorted.length * 0.1)];
+		const belowSixtyPercent = amplitudes.filter((value) => value < 0.6).length;
+		expect(max - p10).toBeGreaterThan(0.2);
+		expect(belowSixtyPercent).toBeGreaterThanOrEqual(20);
+	}
+	expect(errors).toEqual([]);
+});
+
 test('demo stays responsive while pre-analysis runs and renders the waveform', async ({ page }) => {
 	const errors = collectErrors(page);
 	await page.addInitScript(() => {

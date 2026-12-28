@@ -244,17 +244,3 @@ export function forgetDemoPreAnalysis(url: string): void {
 	preAnalysisCache.delete(url);
 	if (!entry.settled) entry.controller.abort();
 }
-
-/** Turn the low-resolution pre-analysis peak tier into normalized waveform-seeker amplitudes. */
-export function demoWaveformPeaks(preAnalysis: PreAnalysis | null): number[] | null {
-	if (!preAnalysis) return null;
-	const tiers = preAnalysis.peaks.tiers;
-	if (tiers.length === 0) return null;
-	const tier =
-		tiers.find((candidate) => candidate.peaksPerSecond <= 32) ?? tiers[tiers.length - 1];
-	const peaks = new Array<number>(tier.max.length);
-	for (let index = 0; index < tier.max.length; index += 1) {
-		peaks[index] = Math.max(Math.abs(tier.max[index] ?? 0), Math.abs(tier.min[index] ?? 0));
-	}
-	return peaks;
-}

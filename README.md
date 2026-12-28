@@ -9,12 +9,12 @@ layers and reactions, including 3D ones, without changing the engine.
 
 It is a single package with four public entries:
 
-| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                |
-| --------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, cooperative `analyzeAudioAsync`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`, `AnalysisProgress` and `AnalyzeAudioAsyncOptions`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                            |
-| `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
-| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Image>`, `<Level>`, `<Shape>`, `<Text>`.                                               |
+| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, cooperative `analyzeAudioAsync`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`, `AnalysisProgress` and `AnalyzeAudioAsyncOptions`: multi-resolution peaks, fixed 256-bucket display waveform envelope, onsets, BPM/beat grid, selectable key profile estimate. |
+| `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.         |
+| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers.  |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Image>`, `<Level>`, `<Shape>`, `<Text>`.                                                |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -112,7 +112,8 @@ import { analyzeAudio, KEY_PROFILES, serializePreAnalysis } from 'kymo/analysis'
 
 const input = { sampleRate: 44100, channels: [leftFloat32, rightFloat32] };
 const pre = analyzeAudio(input, { peaksPerSecond: [16, 128] });
-// pre.peaks.tiers, pre.onsets, pre.beat { bpm, offset, beats, candidates }, pre.key { tonic, mode, openKey, confidence, profile }
+// pre.peaks.tiers (signed min/max extrema), pre.waveform (256-bucket display envelope),
+// pre.onsets, pre.beat { bpm, offset, beats, candidates }, pre.key { tonic, mode, openKey, confidence, profile }
 const legacy = analyzeAudio(input, { keyProfile: 'krumhansl-kessler' });
 const custom = analyzeAudio(input, {
 	keyProfile: {
@@ -155,6 +156,31 @@ analyses with a queue/semaphore and abort stale requests; for true parallel CPU 
 `analyzeAudioAsync` inside `worker_threads` workers. The synchronous `analyzeAudio` remains available and unchanged
 for CLI tools, build scripts, workers and callers already off the main thread. Invalid input rejects/throws with the
 same `TypeError`/`Error` messages in both APIs.
+
+`pre.waveform` is the display-ready seeker envelope, distinct from the raw signed min/max extrema in
+`pre.peaks.tiers`: it is always exactly `256` buckets regardless of duration (below `WaveformSeeker`'s 400-sample
+budget, so its loudest-of-N downsampling never runs), where bucket `b` covers mono samples
+`floor(b * n / 256)` up to `floor((b + 1) * n / 256)` (exclusive) as linear RMS `sqrt(mean(sample^2))` (empty buckets
+`0`), then mapped per track through `0.9 * (rms / maxRms)^0.6` with finite `0..1` values and `0.9` headroom; silence
+returns 256 zeros. Use it directly for the seeker; on the four bundled tracks only the loudest bucket (0.39%) reaches
+`0.9`, versus 7-74% of buckets at `>= 0.9` with raw `max(|min|, |max|)` magnitudes. Keep `peaks.tiers` for layers
+that need signed sample extrema (oscilloscope, lookahead-waveform, psyscope).
+
+```svelte
+<script lang="ts">
+	import { analyzeAudioAsync } from 'kymo/analysis';
+	import { WaveformSeeker } from 'kymo/svelte';
+	// `input` is decoded PCM: { sampleRate, channels: Float32Array[] }; analyzeAudio(input) returns the same value.
+	const preAnalysis = await analyzeAudioAsync(input);
+</script>
+
+<WaveformSeeker
+	peaks={preAnalysis.waveform}
+	duration={preAnalysis.duration}
+	{position}
+	onseek={(seconds) => seek(seconds)}
+/>
+```
 
 Key detection uses selectable profiles (`AnalysisOptions.keyProfile`): the default is `'shaath'`; built-ins are the frozen
 `KEY_PROFILES` entries `'krumhansl-kessler'`, `'temperley'` (1999), `'temperley-kostka-payne'` (2007 / MIREX 2005),
@@ -583,7 +609,8 @@ audio element or analyzer; the caller supplies normalized peaks and playback sta
 ```
 
 `peaks` accepts normalized amplitudes (`readonly number[] | null`; absolute values are used, long lists are bucketed
-by loudest value, and `null`/empty renders a plain seek bar). `duration`, `position` and `buffered` are in seconds;
+by loudest value, and `null`/empty renders a plain seek bar). Pass `preAnalysis.waveform` from `kymo/analysis`
+directly for display-ready envelopes. `duration`, `position` and `buffered` are in seconds;
 `duration <= 0` or `disabled` makes the slider disabled and non-focusable. `buffered` is rendered according to
 `bufferedMode?: WaveformBufferedMode` (`'none' | 'line' | 'region' | 'waveform'`, default `'line'`):
 
@@ -656,8 +683,8 @@ The sidebar player (`src/routes/DemoPlayer.svelte`) owns the controls for the si
 element (no native controls), so playback and layout persist across client-side demo navigation. It has a track
 selector for all four bundled tracks under `static/tracks/` (`demo-audio.ts` maps titles and artists from
 [CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a buffered display selector for the four
-`bufferedMode` options, a `WaveformSeeker` fed by the low-resolution
-pre-analysis peak tier and painted with `playedGradient={RainbowGradient}` for a gradient played waveform, previous/play-pause/next
+`bufferedMode` options, a `WaveformSeeker` fed by `preAnalysis.waveform` and painted with
+`playedGradient={RainbowGradient}` for a gradient played waveform, previous/play-pause/next
 buttons (wrapping at the ends), and a volume icon button that toggles
 mute plus a slider that expands on hover/focus and stays visible on coarse pointers; mute preserves the previous
 volume. The selector also offers `Open local file…`, opening a hidden `audio/*` file input; the selected file
@@ -687,7 +714,8 @@ shadowed album cover with a beat reaction and a `contain` fit sample.
 
 Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts` using
 `analyzeAudioAsync`, so the demo shell and sidebar player keep rendering and reacting to input while slices yield. The
-layout owns the current track's cancellable request (`AbortController` + `onProgress`); the shared cache supports
+layout owns the current track's cancellable request (`AbortController` + `onProgress`) and passes
+`preAnalysis?.waveform ?? null` straight to the player's `WaveformSeeker`; the shared cache supports
 progress listeners and aborting an in-flight decode/analysis when no subscribers remain. The sidebar player shows the
 current analysis percentage and bar while loading. The demo root layout (`src/routes/+layout.ts`) sets `export const
 ssr = false` because WebGL, Web Audio and browser pre-analysis are client-only.
@@ -696,7 +724,7 @@ ssr = false` because WebGL, Web Audio and browser pre-analysis are client-only.
 
 | Path                      | Contents                                                                                                                                                                                                                                                          |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
+| `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, 256-bucket display waveform envelope, validation.                                                                                                                    |
 | `src/lib/core`            | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
 | `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (twelve types).                                                                                           |
 | `src/lib/svelte`          | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |

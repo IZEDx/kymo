@@ -42,7 +42,8 @@ Per frame:
    drives scene time/dt and the analyzer playhead.
 
 Pre-analysis is a plain JSON-serialisable `PreAnalysis` value produced by `analyzeAudio` and cooperative
-`analyzeAudioAsync` in `kymo/analysis`: mono-mix multi-resolution waveform peaks, onsets, BPM/beat grid, and
+`analyzeAudioAsync` in `kymo/analysis`: mono-mix multi-resolution signed min/max waveform peaks, a fixed
+256-bucket display waveform envelope, onsets, BPM/beat grid, and
 key/Open Key estimate. Both APIs share the same incremental generator pipeline (`src/lib/analysis/steps.ts`:
 `mix` → `peaks` → `resample` → `onsets` → `tempo` → `chroma` → `key`), so `analyzeAudioAsync` returns the exact same
 result as synchronous `analyzeAudio` for identical input and options. `analyzeAudioAsync` advances slices until the
@@ -69,13 +70,17 @@ beat phase without touching the audio thread. The demo decodes the supplied trac
 `analyzeAudioAsync` with progress/cancellation; applications may compute and store the same JSON server-side with
 either `analyzeAudio` or cooperative `analyzeAudioAsync`. Serialized results validate
 through `parsePreAnalysis`; peak tiers expect `max(1, ceil(duration * peaksPerSecond))` buckets, matching the
-generator including zero-duration input.
+generator including zero-duration input. `waveform` is always exactly 256 finite `0..1` values computed from
+per-bucket mono-mix RMS over proportional sample ranges (`floor(b * n / 256)..floor((b + 1) * n / 256)`, empty
+buckets `0`), normalised per track through `0.9 * (rms / maxRms)^0.6`; silence returns 256 zeros. It is the
+display-ready envelope for waveform seekers, while `peaks.tiers` keeps signed sample extrema for
+oscilloscope/lookahead/psyscope layers.
 
 ## Boundaries and where code goes
 
 | Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Lives under                                                                                           |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, shared incremental sync/async pipeline with progress/yield/abort, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `src/lib/analysis`                                                                                    |
+| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, 256-bucket display waveform envelope, shared incremental sync/async pipeline with progress/yield/abort, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/lib/analysis`                                                                                    |
 | Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, transform anchors, color/gradient/palette model, preset registry and built-in presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/lib/core`                                                                                        |
 | Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (video, image, level, shape, text, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/lib/render`                                                                                      |
 | Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, controlled `WaveformSeeker` seeker with pure waveform helpers, built-in layer wrappers in `src/lib/svelte/layers` (`Video`, `Image`, `Level`, `Shape`, `Text`, `Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `src/lib/svelte`                                                                                      |
@@ -376,7 +381,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   (`src/routes/DemoPlayer.svelte`) owns controls for the single hidden `<audio preload="auto">` element (no native
   controls): a selector for all four tracks in `static/tracks/` (metadata via `DEMO_TRACKS` with base-aware `asset()`
   URLs; see [CREDITS.md](../CREDITS.md)) plus an `Open local file…` option backed by a hidden `audio/*` input,
-  `WaveformSeeker` fed by the low-resolution pre-analysis peak tier, a buffered display mode selector
+  `WaveformSeeker` fed by `preAnalysis.waveform`, a buffered display mode selector
   (`line`/`region`/`waveform`/`none`), previous/play-pause/next transport wrapping at
   the ends, and a volume icon button that toggles mute plus a slider expanded on hover/focus and visible on coarse
   pointers; mute preserves the previous volume. The `/waveform` route also shows a four-mode `WaveformSeeker`
@@ -407,14 +412,16 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   through a single-entry `signals` array. The `/image` demo shows the same `static/pentransgram.png` artwork as a
   rounded, bordered, shadowed `cover` album cover with a beat scale reaction plus a wide `contain` sample.
 - `src/routes/demo-audio.ts` caches one browser decode/analyze task per track URL, runs `analyzeAudioAsync` with
-  progress listeners and abortable in-flight work, and derives demo waveform peaks from the pre-analysis tier; the
+  progress listeners and abortable in-flight work, and the layout passes `preAnalysis?.waveform ?? null` straight to
+  the player seeker; the
   layout owns the cancellable request and publishes reactive pre-analysis progress/status/data while pages render
   immediately and consume it. The demo root layout (`src/routes/+layout.ts`) sets `export const ssr = false` for
   browser-only WebGL/Web Audio/pre-analysis.
 
 ## Accepted limitations
 
-- Pre-analysis supplies mono-mix multi-resolution peaks only; per-channel peak tiers are a future extension.
+- Pre-analysis supplies mono-mix multi-resolution peaks and a fixed 256-bucket display waveform envelope only;
+  per-channel peak tiers are a future extension.
 - Cooperative `analyzeAudioAsync` yields slices on the caller's thread; it does not spawn workers. Concurrent analyses
   share CPU and large peak/mono allocations remain single allocations inside a slice.
 - Key detection is profile-based (default Sha'ath; selectable built-in/custom profiles) and can fail on
@@ -432,8 +439,8 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
 - `three` and `svelte` are optional-metadata peers because npm metadata is package-wide; README states which entry
   requires them.
 - `WaveformSeeker` takes precomputed normalized peaks (it does not decode or analyze audio) and buckets long peak lists
-  to a bounded sample count; the demo derives peaks from the low-resolution pre-analysis tier and shows a fallback bar
-  until pre-analysis is available.
+  to a bounded sample count; the demo passes `preAnalysis.waveform` (256 buckets, below the seeker budget) and shows
+  a fallback bar until pre-analysis is available.
 - The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
   spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.
 

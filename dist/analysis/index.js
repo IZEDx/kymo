@@ -6,6 +6,7 @@ import { estimateBeatSteps } from './tempo.js';
 import { estimateKeyFromHistogram } from './key.js';
 import { KEY_PROFILES, resolveKeyProfile } from './key-profiles.js';
 import { computePeakTiersSteps, sanitizePeakRates } from './peaks.js';
+import { computeDisplayWaveformSteps, zeroDisplayWaveform } from './waveform.js';
 import { parsePreAnalysis, serializePreAnalysis } from './validate.js';
 import { openKeyOf } from './open-key.js';
 import { runAsyncStages } from './async.js';
@@ -86,13 +87,14 @@ function* analyzeKeySteps(histogram, tuningCos, tuningSin, profile) {
     yield 1;
     return result;
 }
-function* analyzeSilence(sampleRate, duration, tiers, profile) {
+function* analyzeSilence(sampleRate, duration, tiers, waveform, profile) {
     const key = yield* reportStage('key', analyzeKeySteps(new Float64Array(120), 0, 0, profile));
     return {
         version: 1,
         duration,
         sampleRate,
         peaks: { tiers },
+        waveform,
         onsets: [],
         beat: { bpm: 0, offset: 0, confidence: 0, beats: [], candidates: [] },
         key: {
@@ -105,9 +107,14 @@ function* analyzeSilence(sampleRate, duration, tiers, profile) {
     };
 }
 function* analyzePeaksSteps(mono, sampleRate, duration, rates) {
-    const tiers = yield* mapProgress(computePeakTiersSteps(mono, sampleRate, duration, rates), 0, 0.7);
-    const maxAbs = yield* mapProgress(peakAbsSteps(mono), 0.7, 1);
-    return { tiers, maxAbs };
+    const tiers = yield* mapProgress(computePeakTiersSteps(mono, sampleRate, duration, rates), 0, 0.65);
+    const maxAbs = yield* mapProgress(peakAbsSteps(mono), 0.65, 0.75);
+    const waveform = yield* mapProgress(!(maxAbs > 1e-12) ? zeroDisplayWaveformSteps() : computeDisplayWaveformSteps(mono), 0.75, 1);
+    return { tiers, maxAbs, waveform };
+}
+function* zeroDisplayWaveformSteps() {
+    yield 1;
+    return zeroDisplayWaveform();
 }
 function* analyzeOnsetsSteps(analysisSamples, analysisRate, duration, onsetWindow, onsetHop, onsetThreshold) {
     const onsetFeatures = yield* mapProgress(computeOnsetFeaturesSteps(analysisSamples, analysisRate, {
@@ -127,9 +134,9 @@ function* analysisPipeline(prepared) {
     const { sampleRate, channels, rates, keyProfile, harmonicAttenuation, minBpm, maxBpm, baseWindow, baseHop, explicitWindow, explicitHop, onsetThreshold } = prepared;
     const mono = yield* reportStage('mix', mixToMonoSteps(channels));
     const duration = mono.length / sampleRate;
-    const { tiers, maxAbs } = yield* reportStage('peaks', analyzePeaksSteps(mono, sampleRate, duration, rates));
+    const { tiers, maxAbs, waveform } = yield* reportStage('peaks', analyzePeaksSteps(mono, sampleRate, duration, rates));
     if (!(maxAbs > 1e-12)) {
-        return yield* analyzeSilence(sampleRate, duration, tiers, keyProfile);
+        return yield* analyzeSilence(sampleRate, duration, tiers, waveform, keyProfile);
     }
     const resampled = yield* reportStage('resample', resampleForAnalysisSteps(mono, sampleRate));
     const analysisSamples = resampled.samples;
@@ -161,6 +168,7 @@ function* analysisPipeline(prepared) {
         duration,
         sampleRate,
         peaks: { tiers },
+        waveform,
         onsets,
         beat,
         key: {
@@ -181,9 +189,12 @@ function* analysisPipeline(prepared) {
  * (non-finite samples become `0`, mismatched channel lengths are padded with silence).
  *
  * Multi-resolution signed min/max peak tiers are computed from the mono mix at the input rate (default tiers
- * `[16, 128]` buckets per second). If the mix peak is `<= 1e-12` the call returns a silent analysis early: peak tiers
- * only (all zero values), no onsets, a zeroed beat grid and C major with confidence `0` (`openKey: '1d'`) under the
- * resolved `keyProfile`. Otherwise the mono mix is low-pass filtered and resampled to about `ANALYSIS_RATE` (22.05 kHz;
+ * `[16, 128]` buckets per second), alongside the fixed 256-bucket display waveform envelope
+ * (`waveform`: per-bucket mono-mix RMS normalised to the loudest bucket with `0.9` headroom and a `0.6` power curve,
+ * mapped over proportional bucket ranges `floor(b*n/256)..floor((b+1)*n/256)`; empty buckets and silence are `0`).
+ * If the mix peak is `<= 1e-12` the call returns a silent analysis early: peak tiers and `waveform` only (all zero
+ * values), no onsets, a zeroed beat grid and C major with confidence `0` (`openKey: '1d'`) under the resolved
+ * `keyProfile`. Otherwise the mono mix is low-pass filtered and resampled to about `ANALYSIS_RATE` (22.05 kHz;
  * inputs at or below that rate are used unchanged) and two STFT passes run: a short onset/tempo pass feeding onset
  * detection and beat tracking, and a longer chroma/key pass feeding profile-based key estimation (default Sha'ath
  * profile; `keyProfile` selects built-ins or a custom profile and is recorded in `key.profile`). `duration` and the
@@ -209,10 +220,11 @@ export function analyzeAudio(input, options) {
  * Cooperative non-blocking counterpart to `analyzeAudio`.
  *
  * Resolves with the exact same `PreAnalysis` value as `analyzeAudio(input, options)` for the same input and options,
- * but advances the pipeline in incremental slices (mix, peaks, resample, onset STFT/detection, tempo, chroma STFT,
- * key) and yields to the host event loop whenever `yieldEveryMs` (default `8` ms) is exhausted. Invalid input rejects
- * with the same `TypeError`/`Error` as `analyzeAudio`. Works in Node and browsers with no browser globals or runtime
- * dependencies: the default yield uses `globalThis.scheduler.yield()` when available and `setTimeout(0)` otherwise.
+ * but advances the pipeline in incremental slices (mix, peaks, display waveform, resample, onset STFT/detection,
+ * tempo, chroma STFT, key) and yields to the host event loop whenever `yieldEveryMs` (default `8` ms) is exhausted.
+ * Invalid input rejects with the same `TypeError`/`Error` as `analyzeAudio`. Works in Node and browsers with no
+ * browser globals or runtime dependencies: the default yield uses `globalThis.scheduler.yield()` when available and
+ * `setTimeout(0)` otherwise.
  *
  * Optional `AnalyzeAudioAsyncOptions` add `yieldEveryMs` (slice budget; `0` yields after every incremental work
  * unit), `yieldTo` (custom yield hook), `onProgress` (monotone `{ stage, stageProgress, fraction }` snapshots,

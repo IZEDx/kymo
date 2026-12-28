@@ -23,6 +23,7 @@ function pre(bpm = 120, offset = 0): PreAnalysis {
 		duration: 10,
 		sampleRate: 48000,
 		peaks: { tiers: [{ peaksPerSecond: 10, min: [0], max: [0] }] },
+		waveform: new Array<number>(256).fill(0),
 		onsets: [],
 		beat: { bpm, offset, confidence: 0.9, beats: [], candidates: [bpm] },
 		key: { tonic: 'C', mode: 'major', confidence: 0.8, openKey: '1d' }
