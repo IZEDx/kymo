@@ -180,6 +180,58 @@ function setupLayer(onError?: (error: unknown) => void) {
 	return { instance, material };
 }
 
+describe('backdrop params validation', () => {
+	test('defaults fill every param and src is an optional trimmed video URL', () => {
+		const defaults = { ripple: 0.5, speed: 1, strength: 1, src: '' };
+		expect(resolveLayerParams(backdropDefinition, undefined)).toEqual(defaults);
+		expect(resolveLayerParams(backdropDefinition, {})).toEqual(defaults);
+		expect(resolveLayerParams(backdropDefinition, { src: ' /clips/bg.mp4 ' })).toEqual({
+			...defaults,
+			src: '/clips/bg.mp4'
+		});
+		expect(
+			resolveLayerParams(backdropDefinition, { src: 'https://cdn.example/bg.webm' }).src
+		).toBe('https://cdn.example/bg.webm');
+		for (const blank of ['', '   ', '\n\t', 42, null, undefined, { url: '/x.mp4' }]) {
+			expect(resolveLayerParams(backdropDefinition, { src: blank }).src).toBe('');
+		}
+		expect(
+			resolveLayerParams(backdropDefinition, { ripple: -1, speed: 99, strength: 'wide' })
+		).toEqual({ ripple: 0, speed: 4, strength: 1, src: '' });
+	});
+});
+
+describe('backdrop procedural fallback', () => {
+	test('omitted, blank and cleared src keep or restore the procedural placeholder state', () => {
+		const videos: FakeVideo[] = [];
+		const restoreDocument = installDocument(videos);
+		const { instance, material } = setupLayer();
+		try {
+			const placeholder = material.uniforms.uVideo.value as THREE.Texture;
+			instance.update(makeFrame());
+			expect(videos).toHaveLength(0);
+			expect(material.uniforms.uHasVideo.value).toBe(0);
+			expect(material.uniforms.uVideo.value).toBe(placeholder);
+
+			instance.update(makeFrame('   '));
+			expect(videos).toHaveLength(0);
+			expect(material.uniforms.uHasVideo.value).toBe(0);
+
+			instance.update(makeFrame('/clip.mp4'));
+			expect(videos).toHaveLength(1);
+			expect(material.uniforms.uHasVideo.value).toBe(1);
+
+			instance.update(makeFrame(''));
+			expect(material.uniforms.uHasVideo.value).toBe(0);
+			expect(material.uniforms.uVideo.value).toBe(placeholder);
+			expect(videos[0]?.errorListenerCount()).toBe(0);
+		} finally {
+			instance.dispose();
+			restoreDocument();
+		}
+	});
+});
+
 describe('backdrop video error handling', () => {
 	test('reports a load failure once through context.onError and falls back to the placeholder', () => {
 		const videos: FakeVideo[] = [];

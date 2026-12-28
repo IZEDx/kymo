@@ -142,16 +142,23 @@ export type BackdropParams = {
 	 */
 	strength: number;
 	/**
-	 * Optional video URL (default `''`). When empty a procedural gradient from the `gradient` paint ramp is rendered;
-	 * when set, a hidden muted looping inline `<video>` with `crossOrigin="anonymous"` is created and used as a
-	 * `VideoTexture` sampled directly across the layer box UVs (stretched to the box; `uSize` only shapes the radial
-	 * ripple and video vignette). Changing the URL disposes and reloads; a load error falls back to the procedural
-	 * gradient and is reported once through the layer create context's `onError` (or once via `console.error` when no
-	 * reporter is attached). Texture uploads are synchronized with `requestVideoFrameCallback` when available, falling
-	 * back to per-frame `readyState >= 2` updates otherwise.
+	 * Optional editable video URL (default `''`). Video media only (for example MP4/WebM; image URLs are not rendered
+	 * as images). Values are treated as opaque URLs accepted by `<video>` (relative/absolute or `blob:`/`data:`):
+	 * validation trims surrounding whitespace and maps omitted, blank and non-string values to `''`. When empty a
+	 * procedural gradient from the `gradient` paint ramp is rendered; when set, a hidden muted looping inline
+	 * `<video>` with `crossOrigin="anonymous"` is created and used as a `VideoTexture` sampled directly across the
+	 * layer box UVs (stretched to the box; `uSize` only shapes the radial ripple and video vignette). Changing the URL
+	 * disposes and reloads; a load error (malformed URL, unsupported media, network or CORS failure) falls back to the
+	 * procedural gradient and is reported once through the layer create context's `onError` (or once via
+	 * `console.error` when no reporter is attached). Texture uploads are synchronized with `requestVideoFrameCallback`
+	 * when available, falling back to per-frame `readyState >= 2` updates otherwise.
 	 */
 	src: string;
 };
+
+function normalizeSrc(value: unknown): string {
+	return typeof value === 'string' ? value.trim() : '';
+}
 
 const DEFAULT_PAINT: BackdropPaint = {
 	gradient: gradient(['#8f9df9', '#5b70f0']),
@@ -180,11 +187,13 @@ function resolvePaint(paint: BackdropPaint): ResolvedBackdropPaint {
 }
 
 /**
- * Built-in `backdrop` layer definition (role `'backdrop'`, cost `'medium'`, anchor `fill`). Renders a looping muted
- * video plane or procedural gradient fallback with ripple distortion, always sorted below data layers; adding a
- * backdrop removes any existing backdrop layer. Video load failures are reported once through the create context's
- * `onError` while the procedural gradient fallback keeps rendering. Owns `BackdropParams`, `BackdropPaint` and no
- * view options.
+ * Built-in `backdrop` layer definition (type `'backdrop'`, role `'backdrop'`, cost `'medium'`, anchor `fill`).
+ * Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple distortion,
+ * always sorted below data layers; adding a backdrop removes any existing backdrop layer. `src` is an optional
+ * editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the gradient);
+ * video load failures are reported once through the create context's `onError` while the procedural gradient
+ * fallback keeps rendering. Discoverable from `createDefaultRegistry().get('backdrop')` / `registry.list()`; owns
+ * `BackdropParams`, `BackdropPaint` and no view options.
  */
 export const backdropDefinition = defineLayer<
 	BackdropParams,
@@ -203,7 +212,7 @@ export const backdropDefinition = defineLayer<
 			ripple: numberIn(raw.ripple, 0.5, 0, 2),
 			speed: numberIn(raw.speed, 1, 0, 4),
 			strength: numberIn(raw.strength, 1, 0, 2),
-			src: typeof raw.src === 'string' ? raw.src : ''
+			src: normalizeSrc(raw.src)
 		};
 	},
 	paint: {
@@ -304,7 +313,8 @@ export const backdropDefinition = defineLayer<
 			videoFrameCallbackId = element.requestVideoFrameCallback(onVideoFrame);
 		};
 
-		const setupVideo = (src: string): void => {
+		const setupVideo = (value: string): void => {
+			const src = normalizeSrc(value);
 			disposeVideo();
 			currentSrc = src;
 			videoErrorReported = false;
@@ -362,7 +372,8 @@ export const backdropDefinition = defineLayer<
 			update(frame) {
 				const params = frame.params;
 				const paint = frame.paint;
-				if ((params.src ?? '') !== currentSrc) setupVideo(params.src ?? '');
+				const src = normalizeSrc(params.src);
+				if (src !== currentSrc) setupVideo(src);
 				gradientTexture.update(paint.gradient);
 				tintTexture.update(paint.tint);
 				updateFrameUniforms(material, {

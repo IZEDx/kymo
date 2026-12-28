@@ -183,6 +183,36 @@ optional `to` defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `thresho
 follower/smoothing/hysteresis state; empty signals are inert, and multiple reactions apply sequentially in insertion
 order.
 
+Discover the layer catalogue from an explicit registry: `types()` lists registered type keys, `get(type)` returns one
+definition and `list()` returns all definitions. Each definition carries metadata (`type`, `name`, `description`,
+`role`, `cost`, `anchors`), `defaults`/`validate`, optional `paint`/`view` schemas and flat `params` UI metadata
+(numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults).
+For example, add and reconfigure the built-in `backdrop` layer:
+
+```ts
+import { createDefaultRegistry, Scene } from 'kymo';
+
+const registry = createDefaultRegistry();
+const backdrop = registry.get('backdrop');
+// backdrop.params.src is { label: 'Video URL', default: '' } (editable video-only URL);
+
+const scene = new Scene({ canvas, analyzer, registry });
+const layer = scene.addLayer({
+	type: 'backdrop',
+	params: { src: '/media/backdrop.mp4', ripple: 0.5, speed: 1, strength: 1 }
+});
+// setConfig re-resolves the provided params over defaults, so pass all params you want to keep:
+layer.setConfig({ params: { src: '/media/other.webm', ripple: 0.5, speed: 1, strength: 1 } });
+```
+
+`backdrop` is video-only (MP4/WebM or `blob:`/`data:` URLs accepted by `<video>`; images are not rendered). `src` is
+optional: omitted, empty, whitespace-only or non-string values resolve to `''`, which renders the procedural
+gradient backdrop from the paint `gradient`/`tint` ramp. A failed video load (malformed URL, unsupported media,
+network or CORS) keeps that gradient fallback and reports once through `Scene` `onError` (or `console.error`). Adding
+a backdrop replaces any existing backdrop. In Svelte, `<Backdrop src={...} params={...}>` uses the same layer; an
+explicit `src` prop overrides `params.src` (including `''` to clear it), while an omitted prop leaves `params.src`
+untouched.
+
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
 `energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
 with optional `params`; `energy` with no finite bounds measures default-view energy, while bounds select a band range

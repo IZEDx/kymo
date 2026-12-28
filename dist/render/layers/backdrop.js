@@ -70,6 +70,9 @@ const FRAGMENT = /* glsl */ `
 		gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(uOpacity * alpha, 0.0, 1.0));
 	}
 `;
+function normalizeSrc(value) {
+    return typeof value === 'string' ? value.trim() : '';
+}
 const DEFAULT_PAINT = {
     gradient: gradient(['#8f9df9', '#5b70f0']),
     tint: color('#0d121f')
@@ -89,11 +92,13 @@ function resolvePaint(paint) {
     };
 }
 /**
- * Built-in `backdrop` layer definition (role `'backdrop'`, cost `'medium'`, anchor `fill`). Renders a looping muted
- * video plane or procedural gradient fallback with ripple distortion, always sorted below data layers; adding a
- * backdrop removes any existing backdrop layer. Video load failures are reported once through the create context's
- * `onError` while the procedural gradient fallback keeps rendering. Owns `BackdropParams`, `BackdropPaint` and no
- * view options.
+ * Built-in `backdrop` layer definition (type `'backdrop'`, role `'backdrop'`, cost `'medium'`, anchor `fill`).
+ * Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple distortion,
+ * always sorted below data layers; adding a backdrop removes any existing backdrop layer. `src` is an optional
+ * editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the gradient);
+ * video load failures are reported once through the create context's `onError` while the procedural gradient
+ * fallback keeps rendering. Discoverable from `createDefaultRegistry().get('backdrop')` / `registry.list()`; owns
+ * `BackdropParams`, `BackdropPaint` and no view options.
  */
 export const backdropDefinition = defineLayer({
     type: 'backdrop',
@@ -107,7 +112,7 @@ export const backdropDefinition = defineLayer({
             ripple: numberIn(raw.ripple, 0.5, 0, 2),
             speed: numberIn(raw.speed, 1, 0, 4),
             strength: numberIn(raw.strength, 1, 0, 2),
-            src: typeof raw.src === 'string' ? raw.src : ''
+            src: normalizeSrc(raw.src)
         };
     },
     paint: {
@@ -203,7 +208,8 @@ export const backdropDefinition = defineLayer({
             };
             videoFrameCallbackId = element.requestVideoFrameCallback(onVideoFrame);
         };
-        const setupVideo = (src) => {
+        const setupVideo = (value) => {
+            const src = normalizeSrc(value);
             disposeVideo();
             currentSrc = src;
             videoErrorReported = false;
@@ -263,8 +269,9 @@ export const backdropDefinition = defineLayer({
             update(frame) {
                 const params = frame.params;
                 const paint = frame.paint;
-                if ((params.src ?? '') !== currentSrc)
-                    setupVideo(params.src ?? '');
+                const src = normalizeSrc(params.src);
+                if (src !== currentSrc)
+                    setupVideo(src);
                 gradientTexture.update(paint.gradient);
                 tintTexture.update(paint.tint);
                 updateFrameUniforms(material, {

@@ -20,7 +20,10 @@ export type LayerCost = 'low' | 'medium' | 'high';
 
 /**
  * UI and inspection metadata for one entry of `LayerDefinition.params`. This is descriptive only; actual
- * validation, clamping and defaults come from `defaults` and `validate` on the layer definition.
+ * validation, clamping and defaults come from `defaults` and `validate` on the layer definition. Control shape is
+ * inferred from the metadata and `default` value: finite `min`/`max`/`step` describe numeric ranges, boolean
+ * defaults describe toggles, and string defaults (including `default: ''` for optional URLs) describe editable text
+ * inputs.
  */
 export type LayerParamMeta = {
 	/** Human-readable control label for the parameter. */
@@ -31,7 +34,7 @@ export type LayerParamMeta = {
 	max?: number;
 	/** Suggested numeric increment for UI controls. */
 	step?: number;
-	/** Suggested initial/display value; should mirror the corresponding value in the layer's `defaults`. */
+	/** Suggested initial/display value; should mirror the corresponding value in the layer's `defaults`. Empty string defaults mark optional editable text/URL parameters. */
 	default?: number | boolean | string;
 };
 
@@ -210,7 +213,11 @@ export type LayerDefinition<
 	view?: ViewSchema<View>;
 	/** Optional analyzer data request; only layers declaring `data.spectrum` receive `frame.spectrum` and allocate an `AnalyzerView`. */
 	data?: LayerDataRequest<View>;
-	/** Optional per-param UI metadata keyed by param name; descriptive only, not validation. */
+	/**
+	 * Optional per-param UI metadata keyed by param name; descriptive only, not validation. String defaults (such as
+	 * backdrop `src`) mark optional editable text/URL controls, numeric metadata carries range hints and boolean
+	 * defaults mark toggles.
+	 */
 	params?: Record<string, LayerParamMeta>;
 	/** Transform anchors the layer is designed to support (metadata for hosts/templates); the engine allows any `Anchor` transform. */
 	anchors?: readonly Anchor[];

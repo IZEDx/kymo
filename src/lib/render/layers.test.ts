@@ -1,4 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import {
+	backdropDefinition as publicBackdropDefinition,
+	createDefaultRegistry as publicCreateDefaultRegistry,
+	type BackdropParams,
+	type BackdropPaint,
+	type ResolvedBackdropPaint
+} from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
 import { refreshResolvedColors } from '../core/paint.js';
@@ -251,6 +258,54 @@ describe('built-in layer paint and view schemas', () => {
 		});
 		// Nested trigger params are schema-owned but intentionally omitted from flat LayerParamMeta.
 		expect(oscilloscopeDefinition.params).not.toHaveProperty('trigger');
+	});
+
+	test('default registry exposes backdrop as an addable metadata-rich layer with editable src metadata', () => {
+		const registry = createDefaultRegistry();
+		expect(registry.types()[0]).toBe('backdrop');
+		const definition = registry.get('backdrop');
+		expect(definition as unknown).toBe(backdropDefinition as unknown);
+		if (!definition) throw new Error('backdrop definition missing from registry');
+		expect(definition).toMatchObject({
+			type: 'backdrop',
+			name: 'Backdrop',
+			role: 'backdrop',
+			cost: 'medium',
+			anchors: ['fill']
+		});
+		expect(definition.description).toBeTypeOf('string');
+		expect(definition.defaults).toEqual({ ripple: 0.5, speed: 1, strength: 1, src: '' });
+		expect(definition.view).toBeUndefined();
+		expect(definition.params).toEqual({
+			ripple: { label: 'Ripple', min: 0, max: 2, step: 0.01, default: 0.5 },
+			speed: { label: 'Speed', min: 0, max: 4, step: 0.01, default: 1 },
+			strength: { label: 'Strength', min: 0, max: 2, step: 0.01, default: 1 },
+			src: { label: 'Video URL', default: '' }
+		});
+		expect(typeof definition.params?.src?.default).toBe('string');
+		expect(definition.paint?.defaults).toHaveProperty('gradient');
+		expect(definition.paint?.defaults).toHaveProperty('tint');
+		expect(registry.list().map((entry) => entry.type)).toContain('backdrop');
+
+		const params: BackdropParams = resolveLayerParams(backdropDefinition, { src: '/bg.mp4' });
+		const paint: BackdropPaint = backdropDefinition.paint?.defaults ?? {
+			gradient: '',
+			tint: ''
+		};
+		const resolvedPaint: ResolvedBackdropPaint | undefined = resolveLayerPaint(
+			backdropDefinition.paint,
+			{}
+		);
+		expect(params.src).toBe('/bg.mp4');
+		expect(paint.tint).toBeDefined();
+		expect(resolvedPaint?.gradient.gradient).toBe(true);
+	});
+
+	test('kymo entry re-exports the backdrop definition and default registry catalogue', () => {
+		expect(publicBackdropDefinition as unknown).toBe(backdropDefinition as unknown);
+		const registry = publicCreateDefaultRegistry();
+		expect(registry.get('backdrop') as unknown).toBe(publicBackdropDefinition as unknown);
+		expect(registry.list().map((definition) => definition.type)).toContain('backdrop');
 	});
 
 	test('default registry registers both spatial layers and drops the combined spatial type', () => {

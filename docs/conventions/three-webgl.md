@@ -63,8 +63,10 @@ Follow the installed three.js release and `@types/three` for API details.
   aspect-preserving cover fit, and dispose superseded/failed textures instead of leaking; report load failures through
   the layer error path.
 - Video backdrops use a hidden muted looping inline `<video>` with `crossOrigin="anonymous"` and a `VideoTexture` on a
-  background mesh so shaders can distort it. Sync uploads with `requestVideoFrameCallback` when available, falling
-  back to per-frame `readyState >= 2` updates, respect same-origin/CORS, and leave fetching/transcoding to the
+  background mesh so shaders can distort it. Treat the video URL as an optional editable `src` string param: trim it
+  and normalize omitted/blank/non-string input to `''` so an empty `src` renders the procedural fallback without
+  creating a video element or reporting an error. Sync uploads with `requestVideoFrameCallback` when available,
+  falling back to per-frame `readyState >= 2` updates, respect same-origin/CORS, and leave fetching/transcoding to the
   application. Report a video load error once through the layer error path while keeping the procedural fallback
   rendering. Do not filter the whole canvas with CSS for a per-layer effect.
 - Blend modes are limited to the engine-supported `normal`, `add`, `multiply` and `screen` modes; unknown runtime

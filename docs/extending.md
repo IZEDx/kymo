@@ -212,6 +212,24 @@ The optional `anchors` definition field is host/template metadata listing sugges
 `leftCenter` and `rightCenter`); the engine accepts any `Anchor` on any layer. See `docs/architecture.md` for the
 exact canvas-fraction box of each preset.
 
+### Discover and drive the layer catalogue
+
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eight built-ins, `types()` returns type
+keys in registration order, `get(type)` returns one `LayerDefinition` (or `undefined`), `has(type)` checks
+registration and `list()` returns all definitions. Definitions are also importable individually (for example
+`backdropDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
+`anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params` metadata. `params`
+metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls, boolean `default`
+describes a toggle, and string `default` (including `default: ''`) describes an editable text/URL input. The
+validated schema remains authoritative when applying config.
+
+The built-in `backdrop` definition (`type: 'backdrop'`) exposes `src` in its metadata as
+`{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
+optional video URL (video media only, trimmed; omitted/blank/non-string becomes `''`); when empty or on a load error
+the layer renders the procedural gradient from its `gradient`/`tint` paint. Add it with
+`scene.addLayer({ type: 'backdrop', params: { src, ripple, speed, strength } })` or `<Backdrop src={...}>`. See
+`README.md` for the consumer-facing backdrop example and semantics.
+
 ### Layer schemas and frame
 
 - `defaults` + optional `validate(input)` own `params`. `paint` owns `{ defaults, validate?, resolve? }`; `resolve`

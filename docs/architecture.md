@@ -208,23 +208,27 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
 
 - Built-in layer definitions live with their three.js implementations in `src/lib/render/layers` and are registered
   explicitly by `createDefaultRegistry()`; `Scene` requires an explicit registry (`SceneOptions.registry` is required
-  by types and the constructor throws if omitted; `<Scene>` supplies `createDefaultRegistry()` by default). A
-  definition supplies metadata, `defaults`/`validate`, optional `paint`/`view`/`data` schemas, `params` metadata and
-  `create(context)` returning `{object, update, dispose}`. `LayerParamMeta` is flat numeric/boolean/string UI metadata;
-  nested schema objects (such as oscilloscope `trigger`) are schema-owned but not represented there. The engine wraps
-  `object` in its transform rig and owns opacity/effects/z/blend; layers own their geometry, materials, textures and
-  data uploads.
+  by types and the constructor throws if omitted; `<Scene>` supplies `createDefaultRegistry()` by default).
+  `LayerRegistry` is the discoverable catalogue (`types()`, `get(type)`, `has(type)`, `list()`) and built-in
+  definitions are also exported by name. A definition supplies metadata, `defaults`/`validate`, optional
+  `paint`/`view`/`data` schemas, `params` metadata and `create(context)` returning `{object, update, dispose}`.
+  `LayerParamMeta` is flat numeric/boolean/string UI metadata (numeric `min`/`max`/`step`, boolean toggle defaults and
+  string text/URL defaults such as backdrop `src: ''`); nested schema objects (such as oscilloscope `trigger`) are
+  schema-owned but not represented there. The engine wraps `object` in its transform rig and owns
+  opacity/effects/z/blend; layers own their geometry, materials, textures and data uploads.
 - Shared render helpers in `src/lib/render/gfx.ts` are opt-in: `createViewTexture`, `createWaveTexture`,
   `createRampTexture` (uploads LUT only when the resolved ramp key changes), `createShaderMaterial`,
   `createFrameUniforms`, `updateFrameUniforms`, `applyBlendMode`, `applyMaterialState`, `disposeObject` and GLSL
   snippets `VERTEX_SHADER`, `RAMP_GLSL`, `DATA_GLSL`, `LINE_GLSL`. There is no monolithic paint material/GLSL blob.
 - Built-ins:
-    - `backdrop` (role `backdrop`, hidden muted looping `<video>` → `VideoTexture` or animated procedural fallback;
-      ripple/speed/strength/source params; paint gradient/tint; always sorted below data layers, one backdrop at a
-      time). Video load errors disable the video, fall back to the procedural gradient and report once through
+    - `backdrop` (type `backdrop`, role `backdrop`, cost `medium`, anchor `fill`; hidden muted looping `<video>` →
+      `VideoTexture` or animated procedural gradient fallback; ripple/speed/strength/source params; paint
+      gradient/tint; always sorted below data layers, one backdrop at a time). `src` is an optional editable
+      video-only URL (metadata `{ label: 'Video URL', default: '' }`); validation trims strings and maps omitted,
+      blank and non-string input to `''`, which renders the procedural gradient. Video load errors (malformed URL,
+      unsupported media, network/CORS) disable the video, keep the gradient fallback and report once through
       `context.onError` (or `console.error` when no reporter is wired); texture uploads use
-      `requestVideoFrameCallback` when available with a per-frame `readyState >= 2` fallback. `src` is included in the
-      flat params metadata.
+      `requestVideoFrameCallback` when available with a per-frame `readyState >= 2` fallback.
     - `spectrum` (spectral data view; styles `fill`, `smooth`, `line`, `ghost`, `bars`; peaks; optional cached
       high-DPI scale grid drawn in an inset plot rectangle with log-frequency major/minor ticks, compact frequency
       labels, dB lines/labels at configurable step on both/left/right sides, responsive label thinning; spectrum data
