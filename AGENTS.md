@@ -26,9 +26,9 @@ and 3D visualizers. See
 - [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
   `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
   GitHub Pages deployment from the orphan `gh-pages` branch.
-- `docs/specs/` holds active specifications only; none are active now (`.gitkeep` keeps the folder present while no
-  specification exists). A finished specification is promoted and deleted; there is no archive or completed folder
-  and no status list to maintain.
+- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) is
+  active and not yet implemented. A finished specification is promoted and deleted; there is no archive or completed
+  folder and no status list to maintain.
 - [README.md](README.md) is the human command reference and package overview.
 
 ## Current work
@@ -47,8 +47,9 @@ a buffered background region included, typed layer wrappers including `<Text>`),
 seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, async
 top-level-await demo pre-analysis, tests and benchmarks. All specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
-decisions, conventions and guides and deleted; no specification is active. The demo is also built as a static
-GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
+decisions, conventions and guides and deleted. The active specification is
+[rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
+a static GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
 `bun run build` and commit deterministic `dist/` alongside library source changes. Local demo builds are served from
