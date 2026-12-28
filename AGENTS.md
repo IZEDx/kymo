@@ -43,8 +43,9 @@ merged `energy` optional bounds), three.js rendering with the twelve built-in la
 video-only `src` URL and validation/fallback, the image layer's `src`/`fit` controls and `options` select metadata),
 in-place `Scene` resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
-a buffered background region included, typed layer wrappers including `<Text>`), a shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, waveform
-seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, cooperative
+buffered display modes (`line` default, `region`, `waveform`, `none`), typed layer wrappers including `<Text>`), a
+shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, buffered-mode selector,
+waveform seeker, transport, volume/mute) whose single hidden audio element is passed through Svelte context, cooperative
 `analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All completed specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The active specification is
@@ -83,7 +84,8 @@ peaks remain backlog extensions via the documented seams.
 - The demo shell layout owns the sidebar and the single persistent hidden `<audio preload="auto">` in the sticky player
   at the bottom of the sidebar, passed to pages via the live context getter in `src/routes/demo-audio-context.ts`.
   `src/routes/DemoPlayer.svelte` owns the selectable four-track list plus `Open local file…` picker,
-  `WaveformSeeker`, transport buttons and volume/mute controls; `src/routes/demo-player-context.ts` exposes the
+  buffered display mode selector, `WaveformSeeker`, transport buttons and volume/mute controls; the `/waveform` route
+  also renders a four-mode `WaveformSeeker` showcase; `src/routes/demo-player-context.ts` exposes the
   current track and reactive pre-analysis status/progress/data/error. Local files play through the same shared audio
   element and use an object URL revoked on replacement/unmount; pre-analysis is skipped above 64 MiB with fallback
   UI. Pages render immediately, read both context getters synchronously, call `useMediaAnalyzer` themselves with the
@@ -96,13 +98,19 @@ peaks remain backlog extensions via the documented seams.
   audio elements, a bottom player bar, a back button, or an element-owning analyzer wrapper component; the library
   exposes `useMediaAnalyzer` only.
 - `#lib` is the only library alias (declared in `package.json` `imports`); do not use `$lib` or add another alias.
-- `WaveformSeeker` is a public controlled component (`peaks`/`duration`/`position`/`buffered`/`playedGradient`/`paint`/`onseek`) with
-  pure helpers in `src/lib/svelte/waveform.ts` (including OKLCH gradient-paint sampling into SVG/CSS stops, top-level
-  `playedGradient?: ColorInput` taking precedence over `paint.played`, and the `WaveformSeekerPaint` roles
-  `wave`/`played`/`buffered`/`track` plus `palette` fallbacks, with CSS custom properties as the omitted-paint fallback); keep it independent of audio elements, analyzers and icons, keep buffered as a
-  background region rather than a bottom border line, and test both the helpers and its component harness/SSR. Demo controls use direct per-icon `@lucide/svelte` imports as a dev
-  dependency per `docs/conventions/lucide-svelte.md`; never import Lucide or another icon package from `src/lib/**`
-  or bundle it into `dist`.
+- `WaveformSeeker` is a public controlled component
+  (`peaks`/`duration`/`position`/`buffered`/`bufferedMode`/`playedGradient`/`paint`/`onseek`) with pure helpers in
+  `src/lib/svelte/waveform.ts` (including OKLCH gradient-paint sampling into SVG/CSS stops, top-level
+  `playedGradient?: ColorInput` taking precedence over `paint.played`, the `WaveformSeekerPaint` roles
+  `wave`/`played`/`buffered`/`track` plus `palette` fallbacks with CSS custom properties as the omitted-paint fallback,
+  and buffered-mode presentation/brightening helpers); keep it independent of audio elements, analyzers and icons.
+  `bufferedMode` defaults to `'line'` (thin ~2px vertical buffered edge marker, hidden at buffered `0`, at the right
+  edge at `1`), `'region'` is the full-height shaded band, `'waveform'` paints no full-height band and splits the
+  waveform into muted, brighter buffered-only and played tiers, and `'none'` renders no buffered indication; the
+  fallback bar honors all four modes. Export `WaveformBufferedMode` from `src/lib/svelte/types.ts`, keep the default
+  `'line'` without a full-height block, and test both helpers and component harness/SSR. Demo controls use direct
+  per-icon `@lucide/svelte` imports as a dev dependency per `docs/conventions/lucide-svelte.md`; never import Lucide
+  or another icon package from `src/lib/**` or bundle it into `dist`.
 - Demo static asset URLs (audio, video, images) must use `asset(...)` from `$app/paths` and route links must use
   `resolve(...)` from `$app/paths`; never hardcode root-relative `/...` asset paths. `paths.base` stays empty for
   normal `dev`/`build:demo`/`preview`/`e2e`/library builds and becomes `/kymo` only in Vite `pages` mode

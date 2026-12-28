@@ -338,7 +338,9 @@ display-name collisions.
 The same color model reaches Svelte components: `<WaveformSeeker playedGradient={RainbowGradient}>` (or
 `paint={{ palette: RainbowPalette }}`) resolves `ColorInput`/`Palette` values through the core OKLCH ramp in
 `src/lib/svelte/waveform.ts` and renders solid colors or sampled gradient stops, while omitted `playedGradient`/paint
-fields keep the component's `--kymo-waveform-*` CSS custom-property defaults.
+fields keep the component's `--kymo-waveform-*` CSS custom-property defaults. `bufferedMode` chooses buffered
+rendering (`'line'` default, `'region'`, `'waveform'`, `'none'`); `'waveform'` derives a brighter buffered-only
+waveform tier from `paint.buffered`/`palette.buffered` or `paint.wave`/`palette.wave`.
 
 For a custom registry, start from the built-ins and register additional presets or explicitly override an existing id:
 

@@ -311,11 +311,7 @@ the last volume. Demo icons are direct per-icon `@lucide/svelte` imports as a de
 alert on `binding.error` and mount `<Scene>` only when ready. `loadDemoPreAnalysis(url)` caches per track URL; track
 switching reuses the same element and source node, resets metadata/position/buffered, preserves play intent and
 refreshes or clears pre-analysis for graceful fallback. `Open local file…` feeds a selected `audio/*` file through
-the same player as a blob object URL (title = filename, artist `Local file`), revoked with its cached pre-analysis on replacement/unmount; local files above 64 MiB skip pre-analysis and show the fallback bar/status. `WaveformSeeker.svelte` is a standalone controlled
-`kymo/svelte` component (`peaks`, `duration`, `position`, `buffered`, `disabled`, `label`, `onseek`, `playedGradient`, `paint`, `class`, `style`)
-with pure helpers in `src/lib/svelte/waveform.ts` (including OKLCH-sampled gradient paint stops/CSS and a buffered background region): SVG peaks or bar fallback, accessible `role="slider"`, pointer click/drag with throttled seeks and final release, keyboard seeking, hover time, readouts and
-`--kymo-waveform-*` theme variables (omitted-paint fallback); no audio, analyzer or icon dependency. The fullscreen demo fills the content area
-beside the sidebar with no fixed viewport overlay.
+the same player as a blob object URL (title = filename, artist `Local file`), revoked with its cached pre-analysis on replacement/unmount; local files above 64 MiB skip pre-analysis and show the fallback bar/status. `WaveformSeeker.svelte` is a standalone controlled `kymo/svelte` component (`peaks`, `duration`, `position`, `buffered`, `bufferedMode`, `disabled`, `label`, `onseek`, `playedGradient`, `paint`, `class`, `style`) with pure helpers in `src/lib/svelte/waveform.ts` (OKLCH-sampled gradient paint stops/CSS, buffered presentation/segment and bright-tier paint helpers): SVG peaks or bar fallback, accessible `role="slider"`, pointer click/drag with throttled seeks and final release, keyboard seeking, hover time, readouts and `--kymo-waveform-*` theme variables (omitted-paint fallback); no audio, analyzer or icon dependency. `WaveformBufferedMode` (`none`/`line`/`region`/`waveform`) defaults to `line` (thin ~2px vertical buffered edge marker) so the full-height shaded `region` band is opt-in, `waveform` paints muted/bright-buffered/played path tiers without a band, and `none` hides buffered UI; the demo adds a buffered-mode selector and `/waveform` showcase showing all four. The fullscreen demo fills the content area beside the sidebar with no fixed viewport overlay.
 
 **Why.** One layout-owned element and shared demo `AudioContext`/source cache keep one analyzer source and playback
 state alive across navigation; the sidebar player and controlled seeker stay responsive without coupling the public
@@ -326,6 +322,8 @@ bar, element-owning analyzer wrappers, renderer-owned waveforms, and fixed fulls
 remounting playback, hidden state, duplicated lifecycle, coupling or scope. Pages must read context synchronously
 because context lookup only works during synchronous initialisation. `WaveformSeeker` takes precomputed peaks
 and buckets long lists; the demo shows a bar fallback until pre-analysis is available, and volume/mute reset on reload.
+Making the full-height buffered band the default or painting it in `waveform` mode was rejected as visual regression;
+the bright buffered waveform tier derives from buffered/wave paint roles instead of a flat grey block.
 
 ## Radial spectrum cover image
 

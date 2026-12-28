@@ -584,12 +584,23 @@ audio element or analyzer; the caller supplies normalized peaks and playback sta
 
 `peaks` accepts normalized amplitudes (`readonly number[] | null`; absolute values are used, long lists are bucketed
 by loudest value, and `null`/empty renders a plain seek bar). `duration`, `position` and `buffered` are in seconds;
-`duration <= 0` or `disabled` makes the slider disabled and non-focusable. `buffered` draws a subtle background region
-behind the waveform and the buffered segment of the fallback bar (there is no bottom indicator line). `onseek(seconds)`
-is required and receives pointer clicks/drags (drag seeks throttle at 120 ms and always emit a final seek on release)
-and keyboard seeks (Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, Home/End). The component renders a
-`role="slider"` with `aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a hover time tooltip
-and responsive SVG peaks (or a fallback bar).
+`duration <= 0` or `disabled` makes the slider disabled and non-focusable. `buffered` is rendered according to
+`bufferedMode?: WaveformBufferedMode` (`'none' | 'line' | 'region' | 'waveform'`, default `'line'`):
+
+- `'line'` (default): a thin ~2px vertical edge marker at the buffered position (hidden at `0`, at the right edge at
+  the full duration), using the resolved `buffered` paint/palette color.
+- `'region'`: the full-height shaded buffered band behind the waveform and the buffered segment of the fallback bar.
+- `'waveform'`: no full-height band; the waveform is painted in three brightness tiers — played clip on top, a
+  brighter buffered-only segment between played and buffered derived from the `buffered` or `wave` paint/palette
+  (lightened toward white), and the muted unbuffered remainder. When buffered does not exceed played there is no
+  separate bright tier; at `0` none is drawn and at `1` it extends to the right edge.
+- `'none'`: no buffered indication at all, including the fallback bar.
+
+The fallback bar (no peaks) honors all four modes (line marker, buffered segment, brightened waveform-mode segment, or
+none). `onseek(seconds)` is required and receives pointer clicks/drags (drag seeks throttle at 120 ms and always emit a
+final seek on release) and keyboard seeks (Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, Home/End). The
+component renders a `role="slider"` with `aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a
+hover time tooltip and responsive SVG peaks (or a fallback bar).
 
 Paint the played waveform with the optional `playedGradient?: ColorInput` prop (`string | Color | Gradient`),
 which reuses Kymo's color model and accepts presets directly; it takes precedence over `paint.played`:
@@ -605,6 +616,7 @@ which reuses Kymo's color model and accepts presets directly; it takes precedenc
 	{duration}
 	{position}
 	{buffered}
+	bufferedMode="waveform"
 	onseek={seek}
 	playedGradient={RainbowGradient}
 	paint={{
@@ -620,15 +632,16 @@ CSS `linear-gradient` for the fallback-bar played segment; stops honour `at` pos
 `opacity`, sampled in OKLCH through Kymo's color ramp and mapped left-to-right across the full seeker width. Omitted
 `playedGradient` (or invalid/non-color input) falls back to `paint.played`, then to the existing
 `--kymo-waveform-played` CSS custom property, so solid-color usage stays backward compatible. The optional typed
-`paint` prop (`WaveformSeekerPaint`) covers the other regions: `wave` (unplayed waveform), `played` (played waveform
-and fallback-bar progress), `buffered` (waveform background region and fallback-bar buffered segment), `track`
-(fallback-bar background) and optional `palette` role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ←
-`track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`). Each field accepts `ColorInput`: solid
-strings/`Color` values render flat, while `Gradient` stops are sampled into SVG/CSS gradients. Omitted fields keep the
-existing CSS-variable theming (`class`, `style` or `--kymo-waveform-wave`, `--kymo-waveform-played`,
-`--kymo-waveform-buffered`, `--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`,
-`--kymo-waveform-focus` and `--kymo-waveform-tooltip-bg`/`text`/`border`). Pure
-peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/svelte/waveform.ts`.
+`paint` prop (`WaveformSeekerPaint`) covers the other regions: `wave` (unplayed/muted waveform), `played` (played
+waveform and fallback-bar progress), `buffered` (line/region marker, fallback-bar buffered segment and bright-tier
+source), `track` (fallback-bar background) and optional `palette` role fallbacks (`played` ←
+`played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`). Each field
+accepts `ColorInput`: solid strings/`Color` values render flat, while `Gradient` stops are sampled into SVG/CSS
+gradients. Omitted fields keep the existing CSS-variable theming (`class`, `style` or `--kymo-waveform-wave`,
+`--kymo-waveform-played`, `--kymo-waveform-buffered`, `--kymo-waveform-buffered-wave`,
+`--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`, `--kymo-waveform-focus` and
+`--kymo-waveform-tooltip-bg`/`text`/`border`). Pure peak/path/paint/gradient/buffered-mode/fraction/key/throttle/time
+helpers live in `src/lib/svelte/waveform.ts`.
 
 ### Demo routes
 
@@ -642,7 +655,8 @@ the bottom of the sidebar, a scrollable content area, and no back button.
 The sidebar player (`src/routes/DemoPlayer.svelte`) owns the controls for the single hidden `<audio preload="auto">`
 element (no native controls), so playback and layout persist across client-side demo navigation. It has a track
 selector for all four bundled tracks under `static/tracks/` (`demo-audio.ts` maps titles and artists from
-[CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a `WaveformSeeker` fed by the low-resolution
+[CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a buffered display selector for the four
+`bufferedMode` options, a `WaveformSeeker` fed by the low-resolution
 pre-analysis peak tier and painted with `playedGradient={RainbowGradient}` for a gradient played waveform, previous/play-pause/next
 buttons (wrapping at the ends), and a volume icon button that toggles
 mute plus a slider that expands on hover/focus and stays visible on coarse pointers; mute preserves the previous
@@ -734,8 +748,8 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   `yieldTo`). Keep sync and async pipelines sharing the same incremental generators so their results stay identical;
   run async tests in Node/Bun and browser/demo coverage.
 - `WaveformSeeker` is controlled and decoupled from audio/analyzer state (`peaks`/`duration`/`position`/`buffered`/
-  `playedGradient`/`paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling) in
-  `src/lib/svelte/waveform.ts`
+  `bufferedMode`/`playedGradient`/`paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling
+  and buffered-mode presentation/brightening) in `src/lib/svelte/waveform.ts`
   and do not add media or icon dependencies to the library component. The demo's local-file track uses an object URL that must be revoked on replacement/unmount, and
   skips pre-analysis above 64 MiB so large files still play with fallback UI. The library's cooperative pre-analysis
   API is `analyzeAudioAsync`; keep the demo loading path on it rather than reintroducing synchronous `analyzeAudio`
