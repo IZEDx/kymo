@@ -22,6 +22,10 @@ Follow the installed three.js release and `@types/three` for API details.
   unmount. Dispose geometries, materials, textures, render targets and the renderer, and call
   `renderer.forceContextLoss()` when releasing a scene context. Handle context loss by pausing/rebuilding instead of
   freezing.
+- Resize in place without recreating the renderer or canvas. three.js resets the canvas drawing buffer on every
+  `setSize`/`setPixelRatio` call, so update them only when CSS size or device pixel ratio actually changed, skip no-op
+  `ResizeObserver` notifications, and redraw synchronously with the last frame timestamp after a real change to avoid
+  presenting a blank or black frame while layout animates.
 - Browsers cap live WebGL contexts at roughly 8 to 16 (commonly 16 in Chrome) and drop the oldest context past the
   cap. Keep scenes few, expose context counts in development diagnostics, and prefer a single renderer with viewports
   when a page later needs many independent views.

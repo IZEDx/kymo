@@ -178,7 +178,9 @@ export type WrapperLayerProps = {
 /**
  * Props for the `<Scene>` component, which mounts a three.js render `Scene` on its `<canvas>` and provides the
  * `KymoSceneContextValue` context to descendant layers and reactions. Requires a browser WebGL context and
- * disposes its renderer, layers and context loss on destroy.
+ * disposes its renderer, layers and context loss on destroy. Resizes the existing renderer/canvas in place on
+ * layout or DPR changes and redraws synchronously without presenting a blank frame; the wrapper fills its parent, so
+ * the parent must have a definite size.
  */
 export type SceneProps = {
     /**

@@ -7,7 +7,11 @@ import { type Reaction } from '../core/reactions.js';
  * supplied analyzer's CPU-side readings.
  */
 export type SceneOptions = {
-    /** Canvas element the scene's single WebGL renderer draws into; observed with `ResizeObserver`. */
+    /**
+     * Canvas element the scene's single WebGL renderer draws into; observed with `ResizeObserver`. Give it a CSS
+     * layout box (the Svelte wrapper sets `width: 100%; height: 100%`); resizing reuses the same renderer and canvas
+     * and redraws synchronously to preserve the last frame.
+     */
     canvas: HTMLCanvasElement;
     /** Shared analyzer pulled once per rendered frame; scenes never construct or dispose it. */
     analyzer: Analyzer;
@@ -87,9 +91,12 @@ export declare class Scene {
     /** Whether the internal animation loop is currently scheduled/running. */
     get isRunning(): boolean;
     /**
-     * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size. Width/height fall
-     * back to the canvas attributes (or `300x150` when zero/detached). No-op after disposal. Normally called
-     * automatically by the `ResizeObserver`.
+     * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size in place, without
+     * replacing the renderer or canvas. Width/height fall back to the canvas attributes (or `300x150` when
+     * zero/detached). No-ops when size and pixel ratio are unchanged (avoiding a drawing-buffer reset); when they
+     * change and a frame was already rendered, immediately redraws at the new size before returning so the resized
+     * buffer is never presented blank or cleared. No-op after disposal. Normally called automatically by the
+     * `ResizeObserver`.
      */
     resize(): void;
     /**

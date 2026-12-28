@@ -268,7 +268,10 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   (`ticks.ts`, `grid.ts`).
 - Lifecycle: `ResizeObserver` + DPR sizing, one rAF loop, per-layer error isolation (`context.onError`/scene
   callback), `webglcontextlost` pausing and restore handling, and `dispose()` which explicitly releases layer
-  resources and calls `renderer.forceContextLoss()`.
+  resources and calls `renderer.forceContextLoss()`. `Scene.resize()` reuses the existing renderer and canvas,
+  skips no-op notifications when CSS size and DPR are unchanged, and synchronously redraws the last frame timestamp
+  after a size/DPR change resets the drawing buffer, so resizing (such as an animating application sidebar) never
+  presents a blank/cleared frame and stopped scenes keep their last visual.
 
 ## Svelte and demos
 

@@ -335,10 +335,12 @@ element, `context` or `clock` rebuilds the analyzer, while `fftSize`, `waveformH
 update it in place. An `AudioContext` created by `createMediaAnalyzer` is closed on setup failure and disposal; a
 caller-supplied context is never closed. Browsers allow one `MediaElementAudioSourceNode` per media element, so reuse
 the analyzer or pass an existing source node to `createAnalyzer(source)` rather than rebuilding a media analyzer for
-the same element. Components are reactive and dispose their `Scene`/WebGL context on destroy. `<Scene>` defaults its
-optional `registry` prop to `createDefaultRegistry()` for custom layers; core `Scene` requires an explicit `registry`
-(its constructor throws when missing). Generic `<Layer type="...">` works with any registered definition and wrappers
-pass typed `params`/`paint`/`view` through to it.
+the same element. Components are reactive and dispose their `Scene`/WebGL context on destroy. `<Scene>` fills its
+parent and resizes the existing renderer/canvas in place on layout or DPR changes, redrawing synchronously so switching
+layout around it (for example opening or closing an application sidebar) does not flash a blank frame; give the parent
+a definite width/height. `<Scene>` defaults its optional `registry` prop to `createDefaultRegistry()` for custom
+layers; core `Scene` requires an explicit `registry` (its constructor throws when missing). Generic `<Layer type="...">`
+works with any registered definition and wrappers pass typed `params`/`paint`/`view` through to it.
 
 Reactive layer config props are uniform: omitted/`undefined` props use defaults on creation and leave the current
 value unchanged on updates; `{}` for `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `null`

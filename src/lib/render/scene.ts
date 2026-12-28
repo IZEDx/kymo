@@ -46,7 +46,11 @@ import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
  * supplied analyzer's CPU-side readings.
  */
 export type SceneOptions = {
-	/** Canvas element the scene's single WebGL renderer draws into; observed with `ResizeObserver`. */
+	/**
+	 * Canvas element the scene's single WebGL renderer draws into; observed with `ResizeObserver`. Give it a CSS
+	 * layout box (the Svelte wrapper sets `width: 100%; height: 100%`); resizing reuses the same renderer and canvas
+	 * and redraws synchronously to preserve the last frame.
+	 */
 	canvas: HTMLCanvasElement;
 	/** Shared analyzer pulled once per rendered frame; scenes never construct or dispose it. */
 	analyzer: Analyzer;
@@ -261,6 +265,8 @@ export class Scene {
 	#width = 1;
 	#height = 1;
 	#pixelRatio = 1;
+	#hasSize = false;
+	#hasRendered = false;
 	#running = false;
 	#disposed = false;
 	#contextLost = false;
@@ -358,9 +364,12 @@ export class Scene {
 	}
 
 	/**
-	 * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size. Width/height fall
-	 * back to the canvas attributes (or `300x150` when zero/detached). No-op after disposal. Normally called
-	 * automatically by the `ResizeObserver`.
+	 * Sync pixel ratio, renderer drawing buffer and camera bounds to the canvas's CSS layout size in place, without
+	 * replacing the renderer or canvas. Width/height fall back to the canvas attributes (or `300x150` when
+	 * zero/detached). No-ops when size and pixel ratio are unchanged (avoiding a drawing-buffer reset); when they
+	 * change and a frame was already rendered, immediately redraws at the new size before returning so the resized
+	 * buffer is never presented blank or cleared. No-op after disposal. Normally called automatically by the
+	 * `ResizeObserver`.
 	 */
 	resize(): void {
 		if (this.#disposed) return;
@@ -373,16 +382,32 @@ export class Scene {
 				2,
 				Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1)
 			);
+		const sizeChanged = !this.#hasSize || width !== this.#width || height !== this.#height;
+		const ratioChanged = ratio !== this.#pixelRatio;
+		if (!sizeChanged && !ratioChanged) return;
+		this.#hasSize = true;
 		this.#pixelRatio = ratio;
 		this.#width = width;
 		this.#height = height;
-		this.#renderer.setPixelRatio(ratio);
-		this.#renderer.setSize(width, height, false);
-		this.#camera.left = 0;
-		this.#camera.right = width;
-		this.#camera.top = height;
-		this.#camera.bottom = 0;
-		this.#camera.updateProjectionMatrix();
+		if (ratioChanged) this.#renderer.setPixelRatio(ratio);
+		if (sizeChanged) {
+			this.#renderer.setSize(width, height, false);
+			this.#camera.left = 0;
+			this.#camera.right = width;
+			this.#camera.top = height;
+			this.#camera.bottom = 0;
+			this.#camera.updateProjectionMatrix();
+		}
+		// three.js resets the canvas drawing buffer when its size/pixel ratio changes. Redraw synchronously with the
+		// last frame timestamp so ResizeObserver/repaint order cannot present a blank frame, and stopped scenes keep
+		// their last visual instead of going blank until the next frame.
+		if (this.#hasRendered && !this.#contextLost) {
+			try {
+				this.frame(this.#lastFrameTime);
+			} catch (error) {
+				this.#report(error);
+			}
+		}
 	}
 
 	/**
@@ -782,6 +807,7 @@ export class Scene {
 		this.#renderer.setClearColor(0x000000, 0);
 		this.#renderer.clear(true, true, true);
 		this.#renderer.render(this.#scene, this.#camera);
+		this.#hasRendered = true;
 
 		this.#frames += 1;
 		const drawMs = stopFrameTimer();
