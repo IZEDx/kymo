@@ -7,6 +7,8 @@ class FakeWebGLRenderer {
     autoClear = true;
     toneMapping = null;
     outputColorSpace = null;
+    /** Whether the drawing buffer currently holds a rendered frame (three.js clears it on every resize). */
+    hasVisibleFrame = false;
     #width = 300;
     #height = 150;
     #pixelRatio = 1;
@@ -32,6 +34,8 @@ class FakeWebGLRenderer {
         this.#height = height;
         this.canvas.width = Math.floor(width * this.#pixelRatio);
         this.canvas.height = Math.floor(height * this.#pixelRatio);
+        // Reallocating the canvas drawing buffer discards the visible frame until the next render.
+        this.hasVisibleFrame = false;
     }
     getDrawingBufferSize(target) {
         return target.set(this.#width * this.#pixelRatio, this.#height * this.#pixelRatio);
@@ -41,9 +45,12 @@ class FakeWebGLRenderer {
     }
     clear(...args) {
         this.#record('clear', args);
+        // Clearing paints a blank buffer until the frame is drawn.
+        this.hasVisibleFrame = false;
     }
     render(...args) {
         this.#record('render', args);
+        this.hasVisibleFrame = true;
     }
     dispose() {
         this.#record('dispose', []);
@@ -138,9 +145,10 @@ afterAll(() => {
     mock.restore();
 });
 describe('Scene resize lifecycle', () => {
-    test('reuses the renderer/canvas and redraws synchronously after a real resize', () => {
+    test('ResizeObserver notification keeps a visible frame and reuses the renderer/canvas', () => {
         globalThis.window.devicePixelRatio = 1;
         createdRenderers.length = 0;
+        FakeResizeObserver.instances.length = 0;
         const canvas = makeCanvas(320, 180);
         const { analyzer, pulls } = makeAnalyzer();
         const scene = new Scene({
@@ -151,6 +159,8 @@ describe('Scene resize lifecycle', () => {
         });
         expect(createdRenderers).toHaveLength(1);
         const renderer = createdRenderers[0];
+        const observer = FakeResizeObserver.instances[0];
+        expect(observer.observed).toEqual([canvas]);
         expect(scene.canvas).toBe(canvas);
         expect(canvas.width).toBe(320);
         expect(canvas.height).toBe(180);
@@ -163,17 +173,20 @@ describe('Scene resize lifecycle', () => {
         expect(renderer.calls[0]?.args).toEqual([400, 200, false]);
         expect(canvas.width).toBe(400);
         expect(canvas.height).toBe(200);
-        // Establish a rendered frame, then resize: the same renderer/canvas is kept and one complete frame is
-        // drawn synchronously during resize() so no blank buffer is presented.
+        // Establish a rendered frame, then let ResizeObserver report a layout change (for example an animating
+        // sidebar). The same renderer/canvas is kept and a complete frame is drawn before resize() returns, so the
+        // resized buffer is never presented blank.
         scene.frame(10);
+        expect(renderer.hasVisibleFrame).toBe(true);
         renderer.calls.length = 0;
         canvas.clientWidth = 640;
         canvas.clientHeight = 300;
-        scene.resize();
+        observer.callback([], observer);
         expect(createdRenderers).toHaveLength(1);
         expect(scene.canvas).toBe(canvas);
         expect(canvas.width).toBe(640);
         expect(canvas.height).toBe(300);
+        expect(renderer.hasVisibleFrame).toBe(true);
         expect(methods(renderer)).toEqual([
             'setSize',
             'setRenderTarget',
@@ -186,6 +199,7 @@ describe('Scene resize lifecycle', () => {
         // The synchronous redraw uses the last frame timestamp, so scene time/playhead does not jump.
         expect(pulls).toEqual([10, 10]);
         scene.dispose();
+        expect(observer.disconnected).toBe(true);
     });
     test('does not touch the drawing buffer for unchanged or redundant resize notifications', () => {
         createdRenderers.length = 0;
