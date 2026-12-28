@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const demoRoutes = [
 	{ route: '/spectrum', label: 'Spectrum' },
 	{ route: '/fullscreen', label: 'Fullscreen' },
+	{ route: '/image', label: 'Image' },
 	{ route: '/waveform', label: 'Waveform' },
 	{ route: '/psyscope', label: 'Psyscope' },
 	{ route: '/spatial', label: 'Spatial' }

@@ -7,6 +7,7 @@ export { default as WaveformSeeker } from './WaveformSeeker.svelte';
 export {
 	Backdrop,
 	Goniometer,
+	Image,
 	LookaheadWaveform,
 	Oscilloscope,
 	Psyscope,

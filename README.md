@@ -14,7 +14,7 @@ It is a single package with four public entries:
 | `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
 | `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                       |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`, `<Image>`.                                                                            |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -174,9 +174,9 @@ layer.addReaction({
 });
 ```
 
-`Scene` requires an explicit registry (`createDefaultRegistry()` registers the eight built-in types). The built-in
-types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`
-and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
+`Scene` requires an explicit registry (`createDefaultRegistry()` registers the nine built-in types). The built-in
+types are `backdrop`, `image`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`,
+`goniometer` and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
 (transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
 `add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
@@ -187,7 +187,8 @@ order.
 Discover the layer catalogue from an explicit registry: `types()` lists registered type keys, `get(type)` returns one
 definition and `list()` returns all definitions. Each definition carries metadata (`type`, `name`, `description`,
 `role`, `cost`, `anchors`), `defaults`/`validate`, optional `paint`/`view` schemas and flat `params` UI metadata
-(numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults).
+(numeric ranges via `min`/`max`/`step`, toggles via boolean defaults, editable text/URL inputs via string defaults, and
+select/enum choices via `options`).
 For example, add and reconfigure the built-in `backdrop` layer:
 
 ```ts
@@ -213,6 +214,55 @@ network or CORS) keeps that gradient fallback and reports once through `Scene` `
 a backdrop replaces any existing backdrop. In Svelte, `<Backdrop src={...} params={...}>` uses the same layer; an
 explicit `src` prop overrides `params.src` (including `''` to clear it), while an omitted prop leaves `params.src`
 untouched.
+
+### Image layer and album art
+
+The built-in `image` layer covers album-art covers and general images without a custom layer. It renders an
+asynchronously loaded URL image on a textured plane inside the regular transform rig, so anchors, scale, rotation,
+mirroring, z/blend, opacity and per-layer effects behave like every other layer. Params are `src` (default `''`,
+trimmed; relative, absolute, `http(s):`, `data:` and `blob:` URLs are accepted), `fit` (`'cover'` default, `'contain'`,
+`'fill'`, `'none'`), `radius` (corner radius in CSS px, `0..512`, default `0`), `opacity` (`0..1`, default `1`),
+`borderWidth` (`0..100`, default `0`), `shadowBlur` (`0..100`, default `0`) and `shadowOffsetX`/`shadowOffsetY`
+(`-100..100`, default `0`, positive Y down like CSS `box-shadow`). Paint owns `borderColor` (default `#ffffff`) and
+`shadowColor` (default `#000000` at 60% opacity) plus an optional `palette` for role fallbacks.
+
+```ts
+import { createDefaultRegistry, Scene } from 'kymo';
+
+const registry = createDefaultRegistry();
+const image = registry.get('image');
+// image.params.fit = { label: 'Fit', default: 'cover', options: ['cover', 'contain', 'fill', 'none'] }
+// image.params.src = { label: 'Image URL', default: '' }
+
+const scene = new Scene({ canvas, analyzer, registry });
+scene.addLayer({
+	type: 'image',
+	params: {
+		src: '/covers/album.jpg',
+		fit: 'cover',
+		radius: 24,
+		opacity: 1,
+		borderWidth: 2,
+		shadowBlur: 28,
+		shadowOffsetY: 14
+	},
+	paint: { borderColor: 'rgba(255, 255, 255, 0.7)', shadowColor: 'rgba(0, 0, 0, 0.55)' },
+	transform: { anchor: 'center', scale: 1.2 }
+});
+```
+
+The Svelte wrapper `<Image src={coverUrl} params={{ radius: 24 }} paint={{ borderColor: '#fff' }}>` mirrors
+`<Backdrop>`'s `src` precedence: an explicit `src` prop (including `''`) overrides `params.src`, while an omitted
+prop leaves `params.src` untouched; `{}` resets params/paint to defaults. `cover` preserves aspect ratio and crops
+overflow, `contain` fits the whole image inside the box with transparent margins, `fill` stretches, and `none` draws
+at intrinsic image pixels (1 image pixel = 1 CSS pixel), centered and clipped to the layer box. Rounded corners clip
+the image, border and shadow consistently; the drop shadow is drawn outside the rounded box (and is inactive until
+`shadowBlur` or an offset is non-zero). Empty `src` renders transparent (or just the configured border/shadow) with no
+error. Changing `src` cancels stale loads, disposes the previous texture and detaches its image; load failures report
+once through `Scene` `onError` (or `console.error`) and leave the layer empty. The layer never revokes `blob:` URLs:
+applications own their object URLs and should revoke them when replacing or unmounting a track. Reactions can target
+`param:opacity`, `param:radius`, `param:shadowBlur`, `paint:borderColor.hue`, `paint:shadowColor.opacity` and other
+numeric leaves, and the demo `/image` route shows a rounded, shadowed, beat-pulsed album cover.
 
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
 `energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
@@ -482,7 +532,7 @@ peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/sve
 
 ### Demo routes
 
-The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/waveform`,
+The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/image`, `/waveform`,
 `/psyscope`, `/spatial` and an index at `/`. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
 for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell:
@@ -515,7 +565,8 @@ Switching tracks updates the shared audio source and metadata/duration/position/
 preserves play intent when playing, clears stale pre-analysis and loads the new track's cached pre-analysis (pages
 show loading/unavailable status and keep working if it fails). The fullscreen demo fills the layout content area beside
 the sidebar with no fixed viewport overlay; its backdrop uses `static/backdrop.mp4` and the radial cover uses
-`static/pentransgram.png`.
+`static/pentransgram.png`. The `/image` demo uses the same artwork for a rounded, bordered, shadowed album cover with
+a beat reaction and a `contain` fit sample.
 
 Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts`; pages that need
 it await `loadDemoPreAnalysis(player.track.url)` at component top level (after reading the context getters) with
@@ -529,7 +580,7 @@ client-only.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
 | `src/lib/core`            | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
-| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                                                                            |
+| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (nine types).                                                                                             |
 | `src/lib/svelte`          | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
 | `src/lib/index.ts`        | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
 | `src/lib/core/presets.ts` | `kymo/presets`: Node-safe preset values, metadata registry and lookup/resolve helpers backed directly by the pure core preset module.                                                                                                                             |

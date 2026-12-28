@@ -214,14 +214,15 @@ exact canvas-fraction box of each preset.
 
 ### Discover and drive the layer catalogue
 
-`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the eight built-ins, `types()` returns type
+`LayerRegistry` is the catalogue: `createDefaultRegistry()` pre-registers the nine built-ins, `types()` returns type
 keys in registration order, `get(type)` returns one `LayerDefinition` (or `undefined`), `has(type)` checks
 registration and `list()` returns all definitions. Definitions are also importable individually (for example
 `backdropDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`, optional `cost` and
 `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params` metadata. `params`
 metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls, boolean `default`
-describes a toggle, and string `default` (including `default: ''`) describes an editable text/URL input. The
-validated schema remains authoritative when applying config.
+describes a toggle, string `default` (including `default: ''`) describes an editable text/URL input, and string
+`options` narrows a string control to enumerated choices (for example image `fit`: `['cover', 'contain', 'fill',
+'none']`). The validated schema remains authoritative when applying config.
 
 The built-in `backdrop` definition (`type: 'backdrop'`) exposes `src` in its metadata as
 `{ label: 'Video URL', default: '' }` and validates `params` to `{ ripple, speed, strength, src }`. `src` is an
@@ -229,6 +230,20 @@ optional video URL (video media only, trimmed; omitted/blank/non-string becomes 
 the layer renders the procedural gradient from its `gradient`/`tint` paint. Add it with
 `scene.addLayer({ type: 'backdrop', params: { src, ripple, speed, strength } })` or `<Backdrop src={...}>`. See
 `README.md` for the consumer-facing backdrop example and semantics.
+
+The built-in `image` definition (`type: 'image'`, name `Image`) covers album art and general images on a transformed
+plane. Params are `src` (default `''`, trimmed; relative, absolute, `http(s):`, `data:` or `blob:` URLs), `fit`
+(`'cover'` default, `'contain'`, `'fill'`, `'none'`), `radius` (`0..512` CSS px, default `0`), `opacity` (`0..1`,
+default `1`), `borderWidth` (`0..100` px, default `0`), `shadowBlur` (`0..100` px, default `0`) and
+`shadowOffsetX`/`shadowOffsetY` (`-100..100` px, default `0`; positive Y down like CSS). Paint owns `borderColor`
+(default `#ffffff`) and `shadowColor` (default `#000000` at 60% opacity) plus optional `palette` role fallbacks
+(`border`/`foreground` and `shadow`). Metadata exposes flat labels, numeric ranges and `fit` `options` for automatic
+control discovery. Use `scene.addLayer({ type: 'image', params: { src, fit, radius, ... } })` or
+`<Image src={...} params={...} paint={...}>` (wrapper `src` overrides `params.src` only when explicitly provided).
+Empty `src` renders transparent (or just the configured rounded border/shadow) with no error; load failures report
+once through the layer error path and leave the layer empty; source changes cancel stale loads and dispose old
+textures/images. Applications own `blob:` URLs and revoke them themselves. Pure fit math lives in
+`src/lib/render/layers/image-fit.ts`.
 
 ### Layer schemas and frame
 
@@ -239,8 +254,8 @@ the layer renders the procedural gradient from its `gradient`/`tint` paint. Add 
   output overlays the raw input (unknown raw keys survive), and a throwing validator falls back to merging raw input
   over defaults. `resolveColor` falls back to the fallback color as an opaque single-stop ramp; fallback alpha,
   `hue` and `opacity` are not inherited. `params` metadata (`LayerParamMeta`) is flat descriptive UI metadata
-  (`gain`, `windowSeconds` etc.); nested schema objects such as oscilloscope `trigger` stay schema-owned and are not
-  represented until nested metadata is added.
+  (`gain`, `windowSeconds` etc., plus string `options` for enum choices); nested schema objects such as oscilloscope
+  `trigger` stay schema-owned and are not represented until nested metadata is added.
 - Declare `data: spectralViewData` (or a custom `data.spectrum(view)` mapping) only when the layer needs folded
   spectral bands. Then `frame.spectrum` carries `ViewReadings` (`bands`/`mix`, `left`, `right`, `side`, `peaks`,
   `history`, `lookahead`, `energy`, `bandCount`, `minHz`, `maxHz`); otherwise it is `null` and no `AnalyzerView` is
@@ -266,7 +281,7 @@ the layer renders the procedural gradient from its `gradient`/`tint` paint. Add 
   `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette`; see `src/lib/core/presets.ts` for all preset
   exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
-  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/lookahead-resample.ts`,
+  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/image-fit.ts`, `src/lib/render/layers/lookahead-resample.ts`,
   `src/lib/render/layers/spatial-helpers.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or

@@ -24,7 +24,7 @@ export type PartialConfig<T> = T extends Color | Gradient ? T : T extends Palett
  */
 export type LayerProps = {
     /**
-     * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'backdrop'`, `'spectrum'`,
+     * Layer type key resolved in the enclosing scene's `LayerRegistry` (built-ins: `'backdrop'`, `'image'`, `'spectrum'`,
      * `'radial-spectrum'`, `'oscilloscope'`, `'lookahead-waveform'`, `'psyscope'`, `'goniometer'`,
      * `'spatial-meters'`, or a custom registered type). Required by `<Layer>` (`type` is optional here so wrapper
      * prop types can omit it); changing it removes and recreates the layer.
@@ -99,7 +99,7 @@ export type LayerProps = {
     children?: Snippet;
 };
 /**
- * Shared props accepted by the built-in layer wrapper components (`Backdrop`, `Spectrum`, `RadialSpectrum`,
+ * Shared props accepted by the built-in layer wrapper components (`Backdrop`, `Image`, `Spectrum`, `RadialSpectrum`,
  * `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`). Wrappers fix `type` to their
  * built-in layer, narrow `params`/`paint`/`view` to their layer schemas, and omit `type`; every other prop
  * mirrors `<Layer>` and has the same reactive/rebuild semantics.
@@ -112,7 +112,7 @@ export type WrapperLayerProps = {
     id?: string;
     /**
      * Partial layer-owned view options merged over the wrapper's layer view defaults; wrappers narrow this to
-     * `PartialConfig<...View>` and wrappers whose layer has no view options (`Backdrop`, `SpatialMeters`) omit
+     * `PartialConfig<...View>` and wrappers whose layer has no view options (`Backdrop`, `Image`, `SpatialMeters`) omit
      * the prop. Omitted/`undefined` uses view defaults on creation and leaves the current view unchanged on
      * updates; a provided object updates the live layer in place and re-syncs its spectral analyzer view, and
      * `{}` resets to view defaults.
@@ -190,7 +190,7 @@ export type SceneProps = {
      */
     analyzer: Analyzer;
     /**
-     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the eight built-in
+     * Layer registry used to resolve layer types. Defaults to `createDefaultRegistry()` (the nine built-in
      * layer definitions); pass a custom registry to register additional layers. Changing it disposes and
      * recreates the render scene and re-registers its layers.
      */
@@ -540,3 +540,4 @@ export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePai
 export type { GoniometerStyle, GoniometerPaint, ResolvedGoniometerPaint, GoniometerParams, GoniometerView } from '../render/layers/goniometer.js';
 export type { SpatialMetersLabelPlacement, SpatialMetersLabelFormat, SpatialMetersPaint, ResolvedSpatialMetersPaint, SpatialMetersParams } from '../render/layers/spatial-meters.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from '../render/layers/backdrop.js';
+export type { ImageFit, ImagePaint, ResolvedImagePaint, ImageParams } from '../render/layers/image.js';

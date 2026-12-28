@@ -59,3 +59,4 @@ export type {
 	SpatialMetersParams
 } from './layers/spatial-meters.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';
+export type { ImageFit, ImagePaint, ResolvedImagePaint, ImageParams } from './layers/image.js';

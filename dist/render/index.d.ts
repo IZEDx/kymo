@@ -11,3 +11,4 @@ export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePai
 export type { GoniometerStyle, GoniometerPaint, ResolvedGoniometerPaint, GoniometerParams, GoniometerView } from './layers/goniometer.js';
 export type { SpatialMetersLabelPlacement, SpatialMetersLabelFormat, SpatialMetersPaint, ResolvedSpatialMetersPaint, SpatialMetersParams } from './layers/spatial-meters.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';
+export type { ImageFit, ImagePaint, ResolvedImagePaint, ImageParams } from './layers/image.js';

@@ -46,8 +46,8 @@ Follow the installed three.js release and `@types/three` for API details.
 - Pure helper modules own deterministic math: color resolution (`src/lib/core/paint.ts`), trigger detection
   (`src/lib/core/trigger.ts`), beat-lock/sweep planning (`src/lib/core/beat-lock.ts`), waveform ring/read helpers
   (`src/lib/core/waveform.ts`), tick/grid layout (`src/lib/render/ticks.ts`, `src/lib/render/grid.ts`),
-  peak-envelope resampling (`src/lib/render/layers/lookahead-resample.ts`), cover fit and stereo-meter mapping
-  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`) and the smoothed playback clock
+  peak-envelope resampling (`src/lib/render/layers/lookahead-resample.ts`), image/cover fit and stereo-meter mapping
+  (`src/lib/render/layers/image-fit.ts`, `src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`) and the smoothed playback clock
   (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
   components; media-element playhead jitter belongs in the shared smoothed clock, not per-layer extrapolation.
 - Per-layer effects (blur, generic hue) use a lazy per-layer `WebGLRenderTarget` and a composite shader that also
@@ -60,8 +60,11 @@ Follow the installed three.js release and `@types/three` for API details.
   into a cached high-DPI `CanvasTexture` and rebuild only when size/configuration/resolved paint keys change (include
   all paint colors/opacity and view range in the key). No DOM/SVG overlays where the single-canvas contract matters.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
-  aspect-preserving cover fit, and dispose superseded/failed textures instead of leaking; report load failures through
-  the layer error path.
+  aspect-preserving fit (`cover`/`contain`/`fill`/`none` in the standalone `image` layer, cover fit in radial), and
+  dispose superseded/failed textures and detach their image sources instead of leaking; report load failures once
+  through the layer error path. The general image layer uses `crossOrigin = 'anonymous'` for non-`data:`/`blob:` URLs,
+  renders empty `src` cleanly, treats `blob:` URLs as caller-owned (never revoking them), and keeps its rounded-corner,
+  border and outside drop-shadow rendering in its own shader on a padded quad inside the engine transform rig.
 - Video backdrops use a hidden muted looping inline `<video>` with `crossOrigin="anonymous"` and a `VideoTexture` on a
   background mesh so shaders can distort it. Treat the video URL as an optional editable `src` string param: trim it
   and normalize omitted/blank/non-string input to `''` so an empty `src` renders the procedural fallback without

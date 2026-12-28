@@ -284,6 +284,6 @@ describe('built-in layer paint and view schemas', () => {
         expect(registry.has('goniometer')).toBe(true);
         expect(registry.has('spatial-meters')).toBe(true);
         expect(registry.has('spatial')).toBe(false);
-        expect(registry.types()).toHaveLength(8);
+        expect(registry.types()).toHaveLength(9);
     });
 });
