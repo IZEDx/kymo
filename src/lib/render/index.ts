@@ -58,4 +58,11 @@ export type {
 	ResolvedSpatialMetersPaint,
 	SpatialMetersParams
 } from './layers/spatial-meters.js';
+export type {
+	LevelOrientation,
+	LevelPaint,
+	ResolvedLevelPaint,
+	LevelParams
+} from './layers/level.js';
+export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';

@@ -10,4 +10,6 @@ export type { LookaheadPeakChoice, LookaheadStyle, LookaheadPaint, ResolvedLooka
 export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePaint, PsyscopeParams, PsyscopeView } from './layers/psyscope.js';
 export type { GoniometerStyle, GoniometerPaint, ResolvedGoniometerPaint, GoniometerParams, GoniometerView } from './layers/goniometer.js';
 export type { SpatialMetersLabelPlacement, SpatialMetersLabelFormat, SpatialMetersPaint, ResolvedSpatialMetersPaint, SpatialMetersParams } from './layers/spatial-meters.js';
+export type { LevelOrientation, LevelPaint, ResolvedLevelPaint, LevelParams } from './layers/level.js';
+export type { ShapeKind, ShapePaint, ResolvedShapePaint, ShapeParams } from './layers/shape.js';
 export type { BackdropPaint, ResolvedBackdropPaint, BackdropParams } from './layers/backdrop.js';

@@ -37,9 +37,9 @@ All v1 and follow-up work is implemented: in-house pre-analysis, the shared anal
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
 their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
 reactions and multi-signal reactions with reaction-level `mode`/`compose` and
-merged `energy` optional bounds), three.js rendering with the eight built-in layers (`backdrop`, `spectrum`,
+merged `energy` optional bounds), three.js rendering with the ten built-in layers (`backdrop`, `spectrum`,
 `radial-spectrum`,
-`oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`), a discoverable layer catalogue with
+`oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`, `spatial-meters`, `level`, `shape`), a discoverable layer catalogue with
 flat `params` UI metadata (including the backdrop video-only `src` URL and validation/fallback), in-place `Scene`
 resize redraw without a blank frame, composable Svelte components (`Reaction` with `signals` arrays and child
 `<Signal>`, `useMediaAnalyzer`, the standalone controlled `WaveformSeeker` with paint props/OKLCH played gradients and
@@ -142,7 +142,12 @@ peaks remain backlog extensions via the documented seams.
   reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
   optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
 - Built-in layer types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`,
-  `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial` layer or `SpatialAnalyzer` wrapper.
+  `psyscope`, `goniometer`, `spatial-meters`, `level` and `shape`. There is no combined `spatial` layer or
+  `SpatialAnalyzer` wrapper. `level` reads the `energy` signal (optional `minHz`/`maxHz` bounds, `gain`,
+  `smoothing`) and renders a horizontal/vertical meter with fill/track paint; `shape` is a data-free anti-aliased
+  rectangle/ellipse primitive with `cornerRadius` and fill paint. Both render via shader quads with `fwidth` anti-aliasing, own
+  no view/spectral data, and are registered by `createDefaultRegistry()`. Keep `level` and `shape` wrapper prop docs
+  aligned with their layer schema types.
 - The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
   documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
   rather than treating it as a target.

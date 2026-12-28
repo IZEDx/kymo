@@ -7,10 +7,12 @@ export { default as WaveformSeeker } from './WaveformSeeker.svelte';
 export {
 	Backdrop,
 	Goniometer,
+	Level,
 	LookaheadWaveform,
 	Oscilloscope,
 	Psyscope,
 	RadialSpectrum,
+	Shape,
 	SpatialMeters,
 	Spectrum
 } from './layers/index.js';

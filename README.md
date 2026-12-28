@@ -14,7 +14,7 @@ It is a single package with four public entries:
 | `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`: multi-resolution peaks, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                |
 | `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.        |
 | `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`.                                                                                       |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Backdrop>`, `<Level>`, `<Shape>`.                                                                 |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md)
 (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices),
@@ -174,9 +174,9 @@ layer.addReaction({
 });
 ```
 
-`Scene` requires an explicit registry (`createDefaultRegistry()` registers the eight built-in types). The built-in
-types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`
-and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
+`Scene` requires an explicit registry (`createDefaultRegistry()` registers the ten built-in types). The built-in
+types are `backdrop`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
+`spatial-meters`, `level` and `shape`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
 (transform, effects, visibility, z ordering), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
 `add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
@@ -213,6 +213,39 @@ network or CORS) keeps that gradient fallback and reports once through `Scene` `
 a backdrop replaces any existing backdrop. In Svelte, `<Backdrop src={...} params={...}>` uses the same layer; an
 explicit `src` prop overrides `params.src` (including `''` to clear it), while an omitted prop leaves `params.src`
 untouched.
+
+Two data-light base primitives cover simple level and shape displays:
+
+- `level` (`<Level>`) reads the analyzer `energy` signal, optionally band-limited to `minHz..maxHz` Hz, applies
+  `gain` and an exponential visual `smoothing` time constant (seconds), and draws a full-box meter in `paint.fill`
+  over an optional flat `paint.track` (`show`, `color`). `paint.orientation` is `'horizontal'` (left-to-right,
+  default) or `'vertical'` (bottom-to-top), and `paint.palette` supplies fill/track role fallbacks. Gradients in
+  `paint.fill` map along the fill axis by position. Silent or non-finite input clamps to zero, leaving only the
+  optional track. Flat params metadata exposes `gain` (0..4, default 1), `minHz` (0..20000, default 20), `maxHz`
+  (0..20000, default 20000) and `smoothing` (0..2, default 0.08).
+- `shape` (`<Shape>`) is a data-free anti-aliased filled rectangle or ellipse primitive: `paint.shape` is `'rect'`
+  (default) or `'ellipse'`, `paint.fill` is a `ColorInput` gradient sampled left-to-right, `paint.palette` supplies
+  a fill fallback, and `params.cornerRadius` rounds rectangle corners in CSS pixels (0..512, default 0; clamped to
+  half the shorter box side and ignored by ellipses). Use transforms, paint/param paths and reactions to animate it.
+
+```ts
+const level = scene.addLayer({
+	type: 'level',
+	params: { gain: 1.2, minHz: 40, maxHz: 250, smoothing: 0.12 },
+	paint: {
+		orientation: 'vertical',
+		fill: EmberGradient,
+		track: { show: true, color: 'rgba(230, 235, 255, 0.16)' }
+	},
+	transform: { anchor: 'left', scale: { x: 0.1, y: 0.8 } }
+});
+const badge = scene.addLayer({
+	type: 'shape',
+	params: { cornerRadius: 16 },
+	paint: { shape: 'rect', fill: RainbowGradient },
+	transform: { anchor: 'center', scale: 0.4 }
+});
+```
 
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
 `energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
@@ -483,7 +516,7 @@ peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/sve
 ### Demo routes
 
 The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/waveform`,
-`/psyscope`, `/spatial` and an index at `/`. It is hosted at
+`/psyscope`, `/spatial`, `/level` and an index at `/`. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
 for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell:
 a sidebar with home/overview and demo links (active state via `$app/state` `page.url.pathname`) and a sticky player at
@@ -529,7 +562,7 @@ client-only.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/lib/analysis`        | `kymo/analysis`: pure STFT, onsets, tempo/beat tracking, key/chroma, multi-resolution peaks, validation.                                                                                                                                                          |
 | `src/lib/core`            | Analyzer/views/signals/waveform ring, reactions (including numeric path targets), transforms, color/gradient/palette model, preset registry and built-in presets, trigger/beat-lock helpers, layer registry/contracts. No DOM/three/Svelte.                       |
-| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (eight types).                                                                                            |
+| `src/lib/render`          | Web Audio tap/analyzer factories, smoothed media clock, three.js `Scene` engine, opt-in gfx/texture helpers, ticks/grid, built-in layer implementations (ten types).                                                                                              |
 | `src/lib/svelte`          | Svelte 5 components (`Scene`, `Layer`, `Reaction`, `Signal`, `WaveformSeeker`), pure waveform seeker helpers, built-in layer wrappers in `layers/`, `useMediaAnalyzer` rune module, `getter.ts` `MaybeGetter` helper, reaction-signal registry and context hooks. |
 | `src/lib/index.ts`        | `kymo` entry re-exporting core + render.                                                                                                                                                                                                                          |
 | `src/lib/core/presets.ts` | `kymo/presets`: Node-safe preset values, metadata registry and lookup/resolve helpers backed directly by the pure core preset module.                                                                                                                             |
@@ -583,7 +616,8 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit it alongside
   library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
 - Built-ins are `goniometer` and `spatial-meters` (separate layers/wrappers); there is no combined `spatial` layer or
-  `SpatialAnalyzer` export.
+  `SpatialAnalyzer` export. `level` reads the `energy` signal (optionally band-bounded and visually smoothed) and
+  `shape` is a data-free rectangle/ellipse shader primitive; neither declares a view schema or spectral data request.
 - Loudness analysis/metering is deferred to the backlog; the analyzer signal registry is the extension seam.
 - The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
   spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.

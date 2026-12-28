@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { backdropDefinition as publicBackdropDefinition, createDefaultRegistry as publicCreateDefaultRegistry } from '../index.js';
+import { backdropDefinition as publicBackdropDefinition, createDefaultRegistry as publicCreateDefaultRegistry, levelDefinition as publicLevelDefinition, shapeDefinition as publicShapeDefinition } from '../index.js';
 import { resolveLayerPaint, resolveLayerParams, resolveLayerView } from '../core/layer.js';
 import { readNumericPath, writeNumericPath } from '../core/reactions.js';
 import { refreshResolvedColors } from '../core/paint.js';
@@ -11,6 +11,8 @@ import { psyscopeDefinition } from './layers/psyscope.js';
 import { radialDefinition } from './layers/radial.js';
 import { goniometerDefinition } from './layers/goniometer.js';
 import { spatialMetersDefinition } from './layers/spatial-meters.js';
+import { levelDefinition } from './layers/level.js';
+import { shapeDefinition } from './layers/shape.js';
 import { createDefaultRegistry } from './registry.js';
 import { spectrumDefinition } from './layers/spectrum.js';
 describe('built-in layer paint and view schemas', () => {
@@ -86,7 +88,9 @@ describe('built-in layer paint and view schemas', () => {
             lookaheadDefinition,
             psyscopeDefinition,
             goniometerDefinition,
-            spatialMetersDefinition
+            spatialMetersDefinition,
+            levelDefinition,
+            shapeDefinition
         ]) {
             expect(definition.data?.spectrum).toBeUndefined();
         }
@@ -205,6 +209,91 @@ describe('built-in layer paint and view schemas', () => {
             gradient: '#123456'
         });
         expect(backdropExplicit.gradient.color).toBe('#123456');
+        expect(levelDefinition.view).toBeUndefined();
+        expect(levelDefinition.data).toBeUndefined();
+        expect(resolveLayerParams(levelDefinition, {})).toEqual({
+            gain: 1,
+            minHz: 20,
+            maxHz: 20000,
+            smoothing: 0.08
+        });
+        expect(resolveLayerParams(levelDefinition, {
+            gain: 99,
+            minHz: -5,
+            maxHz: 99999,
+            smoothing: 99
+        })).toEqual({ gain: 4, minHz: 0, maxHz: 20000, smoothing: 2 });
+        const levelPaint = resolveLayerPaint(levelDefinition.paint, {
+            palette: { fill: EmberPalette.foreground, track: '#112233' },
+            orientation: 'vertical',
+            track: { show: false }
+        });
+        expect(levelPaint.orientation).toBe('vertical');
+        expect(levelPaint.fill.gradient).toBe(true);
+        expect(levelPaint.track.show).toBe(false);
+        expect(levelPaint.track.color.color).toBe('#112233');
+        expect(resolveLayerPaint(levelDefinition.paint, { orientation: 'diagonal' }).orientation).toBe('horizontal');
+        expect(shapeDefinition.view).toBeUndefined();
+        expect(shapeDefinition.data).toBeUndefined();
+        expect(resolveLayerParams(shapeDefinition, {})).toEqual({ cornerRadius: 0 });
+        expect(resolveLayerParams(shapeDefinition, { cornerRadius: 999 })).toEqual({
+            cornerRadius: 512
+        });
+        expect(resolveLayerParams(shapeDefinition, { cornerRadius: -4 })).toEqual({
+            cornerRadius: 0
+        });
+        const shapePaint = resolveLayerPaint(shapeDefinition.paint, {
+            palette: EmberPalette,
+            shape: 'ellipse',
+            fill: '#123456'
+        });
+        expect(shapePaint.shape).toBe('ellipse');
+        expect(shapePaint.fill.color).toBe('#123456');
+        expect(shapePaint.fill.gradient).toBe(false);
+        const shapePalette = resolveLayerPaint(shapeDefinition.paint, {
+            palette: { fill: EmberPalette.foreground }
+        });
+        expect(shapePalette.fill.gradient).toBe(true);
+        expect(resolveLayerPaint(shapeDefinition.paint, { shape: 'star' }).shape).toBe('rect');
+    });
+    test('level and shape params metadata expose flat editable controls', () => {
+        expect(levelDefinition.params).toEqual({
+            gain: { label: 'Gain', min: 0, max: 4, step: 0.01, default: 1 },
+            minHz: { label: 'Min frequency (Hz)', min: 0, max: 20000, step: 1, default: 20 },
+            maxHz: { label: 'Max frequency (Hz)', min: 0, max: 20000, step: 1, default: 20000 },
+            smoothing: { label: 'Smoothing (seconds)', min: 0, max: 2, step: 0.01, default: 0.08 }
+        });
+        expect(shapeDefinition.params).toEqual({
+            cornerRadius: { label: 'Corner radius (px)', min: 0, max: 512, step: 1, default: 0 }
+        });
+        expect(levelDefinition).toMatchObject({
+            type: 'level',
+            name: 'Level',
+            cost: 'low',
+            anchors: ['fill', 'bottom', 'top', 'left', 'right', 'center']
+        });
+        expect(levelDefinition.description).toBeTypeOf('string');
+        expect(shapeDefinition).toMatchObject({ type: 'shape', name: 'Shape', cost: 'low' });
+        expect(shapeDefinition.description).toBeTypeOf('string');
+        const levelParams = resolveLayerParams(levelDefinition, {});
+        const levelPaint = levelDefinition.paint?.defaults ?? {
+            orientation: 'horizontal',
+            fill: '',
+            track: { show: true, color: '' }
+        };
+        const resolvedLevelPaint = resolveLayerPaint(levelDefinition.paint, {});
+        const shapeParams = resolveLayerParams(shapeDefinition, {});
+        const shapePaint = shapeDefinition.paint?.defaults ?? {
+            shape: 'rect',
+            fill: ''
+        };
+        const resolvedShapePaint = resolveLayerPaint(shapeDefinition.paint, {});
+        expect(levelParams.gain).toBe(1);
+        expect(levelPaint.track.show).toBe(true);
+        expect(resolvedLevelPaint?.fill.color).toBe('#7c8cf8');
+        expect(shapeParams.cornerRadius).toBe(0);
+        expect(shapePaint.shape).toBe('rect');
+        expect(resolvedShapePaint?.fill.color).toBe('#7c8cf8');
     });
     test('style aliases validate for oscilloscope and psyscope', () => {
         for (const style of ['fill', 'smooth', 'line', 'ghost']) {
@@ -275,15 +364,32 @@ describe('built-in layer paint and view schemas', () => {
     });
     test('kymo entry re-exports the backdrop definition and default registry catalogue', () => {
         expect(publicBackdropDefinition).toBe(backdropDefinition);
+        expect(publicLevelDefinition).toBe(levelDefinition);
+        expect(publicShapeDefinition).toBe(shapeDefinition);
         const registry = publicCreateDefaultRegistry();
         expect(registry.get('backdrop')).toBe(publicBackdropDefinition);
-        expect(registry.list().map((definition) => definition.type)).toContain('backdrop');
+        expect(registry.get('level')).toBe(publicLevelDefinition);
+        expect(registry.get('shape')).toBe(publicShapeDefinition);
+        expect(registry.list().map((definition) => definition.type)).toEqual([
+            'backdrop',
+            'spectrum',
+            'radial-spectrum',
+            'oscilloscope',
+            'lookahead-waveform',
+            'goniometer',
+            'spatial-meters',
+            'psyscope',
+            'level',
+            'shape'
+        ]);
     });
     test('default registry registers both spatial layers and drops the combined spatial type', () => {
         const registry = createDefaultRegistry();
         expect(registry.has('goniometer')).toBe(true);
         expect(registry.has('spatial-meters')).toBe(true);
         expect(registry.has('spatial')).toBe(false);
-        expect(registry.types()).toHaveLength(8);
+        expect(registry.has('level')).toBe(true);
+        expect(registry.has('shape')).toBe(true);
+        expect(registry.types()).toHaveLength(10);
     });
 });

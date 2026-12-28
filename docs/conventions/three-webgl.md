@@ -47,8 +47,9 @@ Follow the installed three.js release and `@types/three` for API details.
   (`src/lib/core/trigger.ts`), beat-lock/sweep planning (`src/lib/core/beat-lock.ts`), waveform ring/read helpers
   (`src/lib/core/waveform.ts`), tick/grid layout (`src/lib/render/ticks.ts`, `src/lib/render/grid.ts`),
   peak-envelope resampling (`src/lib/render/layers/lookahead-resample.ts`), cover fit and stereo-meter mapping
-  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`) and the smoothed playback clock
-  (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
+  (`src/lib/render/layers/cover.ts`, `src/lib/render/layers/spatial-helpers.ts`), level-meter conversion/smoothing
+  and shape corner clamping (`src/lib/render/layers/level-helpers.ts`, `src/lib/render/layers/shape-helpers.ts`) and
+  the smoothed playback clock (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
   components; media-element playhead jitter belongs in the shared smoothed clock, not per-layer extrapolation.
 - Per-layer effects (blur, generic hue) use a lazy per-layer `WebGLRenderTarget` and a composite shader that also
   applies opacity/blend/transform. Allocate targets/materials on first active effect, retain them for reuse while the
