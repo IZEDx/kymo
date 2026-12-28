@@ -1,3 +1,4 @@
+import type { WaveformSeekerPaint } from './types.js';
 type ComponentProps = {
     /**
      * Normalized waveform peak amplitudes (usually `0..1`; absolute values are used). Omitted, `null` or empty
@@ -10,8 +11,8 @@ type ComponentProps = {
     /** Current playback position in seconds, clamped to `0..duration` and otherwise treated as `0` when non-finite. */
     position?: number;
     /**
-     * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle progress track behind the
-     * waveform or bar; non-finite values are ignored.
+     * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle background region behind the
+     * waveform and as the buffered segment of the fallback bar; non-finite values are ignored.
      */
     buffered?: number;
     /** Force the seeker into its disabled, non-focusable state even when a duration is available. */
@@ -24,6 +25,17 @@ type ComponentProps = {
      * emit immediately. Required so the seeker stays controlled by the caller's playback state.
      */
     onseek: (seconds: number) => void;
+    /**
+     * Optional color and gradient paint for the waveform and fallback bar regions; see `WaveformSeekerPaint`.
+     * Fields accept `ColorInput` (`string | Color | Gradient`) and resolve through Kymo's OKLCh ramp. Gradients
+     * map left-to-right across the full seeker width and clip to the played/buffered fraction. Omitted fields and
+     * an omitted `paint` prop keep the existing `--kymo-waveform-*` CSS custom property defaults (`wave` ←
+     * `--kymo-waveform-wave`, `played` ← `--kymo-waveform-played`, `buffered` ← `--kymo-waveform-buffered`,
+     * `track` ← `--kymo-waveform-track`) so solid-color theming stays backward compatible. Optional `palette`
+     * supplies role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ←
+     * `wave`, `buffered` ← `buffered`). An empty object `{}` uses the CSS-variable defaults.
+     */
+    paint?: WaveformSeekerPaint;
     /** Additional CSS class appended to the root `.kymo-waveform-seeker` element. */
     class?: string;
     /**

@@ -2,7 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import type { Snippet } from 'svelte';
 import { customSignal, parseReactionTarget } from '../core/reactions.js';
 import { ANCHORS, type Transform } from '../core/transform.js';
-import type { LayerProps, ReactionProps, SignalProps, WaveformSeekerProps } from './types.js';
+import { color, gradient } from '../core/paint.js';
+import type {
+	LayerProps,
+	ReactionProps,
+	SignalProps,
+	WaveformSeekerPaint,
+	WaveformSeekerProps
+} from './types.js';
 
 const snippet = (() => {}) as unknown as Snippet;
 
@@ -233,7 +240,14 @@ describe('SignalProps type rejections', () => {
 });
 
 describe('WaveformSeekerProps', () => {
-	test('accepts controlled timing, peaks, buffered, label, style and seek callback', () => {
+	test('accepts controlled timing, peaks, buffered, paint, label, style and seek callback', () => {
+		const paint: WaveformSeekerPaint = {
+			wave: color('#8b93b5', { opacity: 0.45 }),
+			played: gradient(['#fb923c', '#f43f5e']),
+			buffered: '#222222',
+			track: '#111111',
+			palette: { foreground: gradient(['#22d3ee', '#a78bfa']) }
+		};
 		const full: WaveformSeekerProps = {
 			peaks: [0, 0.5, 1],
 			duration: 120,
@@ -241,6 +255,7 @@ describe('WaveformSeekerProps', () => {
 			buffered: 60,
 			disabled: false,
 			label: 'Playback position',
+			paint,
 			onseek: (seconds) => void seconds,
 			class: 'custom',
 			style: '--kymo-waveform-played: #fff'
@@ -248,7 +263,10 @@ describe('WaveformSeekerProps', () => {
 		const minimal: WaveformSeekerProps = {
 			onseek: (seconds) => void seconds
 		};
+		const emptyPaint: WaveformSeekerProps = { onseek: () => undefined, paint: {} };
 		expect(full.peaks).toHaveLength(3);
+		expect(full.paint?.played).toBe(paint.played);
+		expect(emptyPaint.paint).toEqual({});
 		expect(minimal.duration).toBeUndefined();
 	});
 
@@ -261,6 +279,26 @@ describe('WaveformSeekerProps', () => {
 		const badDuration: WaveformSeekerProps = { duration: '120', onseek: () => undefined };
 		// @ts-expect-error -- unknown props are rejected.
 		const unknown: WaveformSeekerProps = { onseek: () => undefined, gain: 2 };
-		expect([missingSeek, badPeaks, badDuration, unknown]).toHaveLength(4);
+		// @ts-expect-error -- paint must be a WaveformSeekerPaint object.
+		const badPaint: WaveformSeekerProps = { onseek: () => undefined, paint: 'gradient' };
+		const badPaintColor: WaveformSeekerProps = {
+			onseek: () => undefined,
+			// @ts-expect-error -- paint color fields only accept ColorInput values.
+			paint: { played: 2 }
+		};
+		const badPaintField: WaveformSeekerProps = {
+			onseek: () => undefined,
+			// @ts-expect-error -- unknown paint fields are rejected.
+			paint: { accent: '#fff' }
+		};
+		expect([
+			missingSeek,
+			badPeaks,
+			badDuration,
+			unknown,
+			badPaint,
+			badPaintColor,
+			badPaintField
+		]).toHaveLength(7);
 	});
 });

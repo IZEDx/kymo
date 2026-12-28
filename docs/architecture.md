@@ -300,11 +300,15 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   through to `<Layer type="...">`; layers without view options omit the `view` prop. `Backdrop`'s `src` prop overrides
   `params.src` only when explicitly provided (including explicit `''` to clear; omitted leaves `params.src` intact).
 - `WaveformSeeker.svelte` is a standalone controlled seeker exported from `kymo/svelte`: props `peaks`
-  (normalized amplitudes), `duration`, `position`, `buffered`, `disabled`, `label`, required `onseek`, `class` and
-  `style`. Pure helpers in `src/lib/svelte/waveform.ts` normalize/bucket peaks, build the mirrored SVG path, convert
+  (normalized amplitudes), `duration`, `position`, `buffered`, `disabled`, `label`, required `onseek`, optional `paint`
+  (`WaveformSeekerPaint` with `wave`/`played`/`buffered`/`track` `ColorInput` fields plus optional `palette` role
+  fallbacks), `class` and `style`. Pure helpers in `src/lib/svelte/waveform.ts` normalize/bucket peaks, build the
+  mirrored SVG path, resolve paint inputs through the core OKLCh ramp into sampled gradient stops/CSS and convert
   pointer/time fractions, resolve keyboard targets, throttle drag seeks and format clocks. It renders a `role="slider"`
-  with pointer click/drag and keyboard seeking, time readouts, hover time and a fallback bar when peaks are absent, and
-  themes through `--kymo-waveform-*` CSS custom properties. It has no audio-element, analyzer or icon dependency.
+  with pointer click/drag and keyboard seeking, time readouts, hover time, a buffered background region behind the
+  waveform, a fallback bar when peaks are absent, and SVG `<linearGradient>`/CSS gradient paint for supplied
+  `ColorInput` gradients (solid colors and omitted paint fields fall back to `--kymo-waveform-*` CSS custom properties).
+  It has no audio-element, analyzer or icon dependency.
 - `useMediaAnalyzer(media, options)` is a `.svelte.ts` rune module implementing the local `MaybeGetter<T>` getter
   convention without `runed`: it accepts static values or getters, read inside effects so reactive inputs stay
   tracked. Creation-time inputs (`media`, `context`, `clock`) rebuild/dispose the analyzer; `fftSize`,

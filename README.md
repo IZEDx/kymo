@@ -378,14 +378,43 @@ audio element or analyzer; the caller supplies normalized peaks and playback sta
 
 `peaks` accepts normalized amplitudes (`readonly number[] | null`; absolute values are used, long lists are bucketed
 by loudest value, and `null`/empty renders a plain seek bar). `duration`, `position` and `buffered` are in seconds;
-`duration <= 0` or `disabled` makes the slider disabled and non-focusable. `onseek(seconds)` is required and receives
-pointer clicks/drags (drag seeks throttle at 120 ms and always emit a final seek on release) and keyboard seeks
-(Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, Home/End). The component renders a `role="slider"` with
-`aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a hover time tooltip and responsive SVG
-peaks (or a fallback bar). Style it with `class`, `style` or the `--kymo-waveform-wave`, `--kymo-waveform-played`,
-`--kymo-waveform-buffered`, `--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`,
-`--kymo-waveform-focus` and `--kymo-waveform-tooltip-bg`/`text`/`border` CSS custom properties. Pure peak/path/
-fraction/key/throttle/time helpers live in `src/lib/svelte/waveform.ts`.
+`duration <= 0` or `disabled` makes the slider disabled and non-focusable. `buffered` draws a subtle background region
+behind the waveform and the buffered segment of the fallback bar (there is no bottom indicator line). `onseek(seconds)`
+is required and receives pointer clicks/drags (drag seeks throttle at 120 ms and always emit a final seek on release)
+and keyboard seeks (Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, Home/End). The component renders a
+`role="slider"` with `aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a hover time tooltip
+and responsive SVG peaks (or a fallback bar).
+
+Paint the waveform and bar regions with the optional typed `paint` prop (`WaveformSeekerPaint`), which reuses the
+core `ColorInput = string | Color | Gradient` model and accepts presets directly:
+
+```svelte
+<WaveformSeeker
+	peaks={normalizedPeaks}
+	{duration}
+	{position}
+	{buffered}
+	onseek={seek}
+	paint={{
+		wave: '#8b93b5',
+		played: RainbowGradient,
+		buffered: color('#ffffff', { opacity: 0.12 }),
+		track: DefaultPalette.background
+	}}
+/>
+```
+
+`paint` fields are `wave` (unplayed waveform), `played` (played waveform and fallback-bar progress), `buffered`
+(waveform background region and fallback-bar buffered segment), `track` (fallback-bar background) and optional
+`palette` role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`,
+`buffered` ← `buffered`). Each field is a `ColorInput`: solid strings/`Color` values render flat, while `Gradient`
+stops are interpolated in OKLCh through Kymo's color ramp and sampled into SVG `<linearGradient>` stops (or CSS
+`linear-gradient` for bar/background regions), mapped left-to-right across the full seeker width and clipped to the
+played/buffered fraction. Omitted fields and an omitted `paint` prop keep the existing CSS-variable theming
+(`class`, `style` or `--kymo-waveform-wave`, `--kymo-waveform-played`, `--kymo-waveform-buffered`,
+`--kymo-waveform-track`, `--kymo-waveform-head`, `--kymo-waveform-text`, `--kymo-waveform-focus` and
+`--kymo-waveform-tooltip-bg`/`text`/`border`), so existing solid-color usage stays backward compatible. Pure
+peak/path/paint/gradient/fraction/key/throttle/time helpers live in `src/lib/svelte/waveform.ts`.
 
 ### Demo routes
 
@@ -400,7 +429,8 @@ The sidebar player (`src/routes/DemoPlayer.svelte`) owns the controls for the si
 element (no native controls), so playback and layout persist across client-side demo navigation. It has a track
 selector for all four bundled tracks under `static/tracks/` (`demo-audio.ts` maps titles and artists from
 [CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a `WaveformSeeker` fed by the low-resolution
-pre-analysis peak tier, previous/play-pause/next buttons (wrapping at the ends), and a volume icon button that toggles
+pre-analysis peak tier and painted with `RainbowPalette` for a gradient played waveform, previous/play-pause/next
+buttons (wrapping at the ends), and a volume icon button that toggles
 mute plus a slider that expands on hover/focus and stays visible on coarse pointers; mute preserves the previous
 volume. The selector also offers `Open local file…`, opening a hidden `audio/*` file input; the selected file
 plays through the same shared audio element, waveform seeker, transport and visualizers with its filename as the
@@ -478,8 +508,8 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   dispose their own GPU resources and should not implement transform/opacity/fps loops themselves.
 - Read `useMediaAnalyzer` binding getters reactively (template, `$derived` or effect), not by destructuring once.
 - `WaveformSeeker` is controlled and decoupled from audio/analyzer state (`peaks`/`duration`/`position`/`buffered`/
-  `onseek`); keep its pure helpers in `src/lib/svelte/waveform.ts` and do not add media or icon dependencies to the
-  library component. The demo's local-file track uses an object URL that must be revoked on replacement/unmount, and
+  `paint`/`onseek`); keep its pure helpers (including OKLCh gradient-paint sampling) in `src/lib/svelte/waveform.ts`
+  and do not add media or icon dependencies to the library component. The demo's local-file track uses an object URL that must be revoked on replacement/unmount, and
   skips pre-analysis above 64 MiB so large files still play with fallback UI.
 - Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a
   demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.

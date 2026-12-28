@@ -1,5 +1,8 @@
+import { isColorValue, paletteColor, resolveColor, sampleColor, toHex } from '../core/paint.js';
 /** Maximum number of peak samples drawn by `WaveformSeeker`; longer inputs are bucketed. */
 export const MAX_WAVEFORM_SAMPLES = 400;
+/** Default number of sampled stops used to approximate a Kymo gradient in SVG/CSS; clamped to `2..64`. */
+export const WAVEFORM_GRADIENT_STEPS = 16;
 /** Seconds moved by an arrow key in `WaveformSeeker`. */
 export const KEY_SEEK_SECONDS = 5;
 /** Seconds moved by a page key or a shifted arrow key in `WaveformSeeker`. */
@@ -130,4 +133,89 @@ export function formatWaveformTime(seconds) {
         return `${minutes}:${String(remainder).padStart(2, '0')}`;
     const hours = Math.floor(minutes / 60);
     return `${hours}:${String(minutes % 60).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+}
+const WAVEFORM_PAINT_ROLE_FALLBACKS = {
+    wave: ['wave'],
+    played: ['played', 'foreground', 'accent'],
+    buffered: ['buffered'],
+    track: ['track', 'background']
+};
+function clampAlpha(value) {
+    return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 1));
+}
+function cssFromRgba([r, g, b, a]) {
+    const channel = (value) => Math.round(Math.min(1, Math.max(0, value)) * 255);
+    return `rgba(${channel(r)}, ${channel(g)}, ${channel(b)}, ${clampAlpha(a).toFixed(3)})`;
+}
+function stopFromRgba(offset, rgba) {
+    const rgb = [rgba[0], rgba[1], rgba[2]];
+    return {
+        offset,
+        color: toHex(rgb),
+        opacity: Math.round(clampAlpha(rgba[3]) * 1000) / 1000
+    };
+}
+function clampGradientSteps(steps) {
+    if (!Number.isFinite(steps))
+        return WAVEFORM_GRADIENT_STEPS;
+    return Math.min(64, Math.max(2, Math.floor(steps)));
+}
+/**
+ * Select the `ColorInput` for one `WaveformSeeker` paint region. Explicit `paint[role]` values win when they are
+ * color-shaped (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`,
+ * `foreground`, `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns
+ * `undefined` when neither is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
+ */
+export function resolveWaveformPaintInput(paint, role) {
+    if (!paint)
+        return undefined;
+    const explicit = paint[role];
+    if (explicit !== undefined && isColorValue(explicit))
+        return explicit;
+    if (!paint.palette)
+        return undefined;
+    for (const paletteRole of WAVEFORM_PAINT_ROLE_FALLBACKS[role]) {
+        const value = paletteColor(paint.palette, paletteRole);
+        if (value !== undefined)
+            return value;
+    }
+    return undefined;
+}
+/**
+ * Resolve a `ColorInput` paint value through the core OKLCh ramp into stops and CSS strings. Solid inputs
+ * (strings, `Color`, single-stop or non-gradient ramps) produce one stop and a flat `rgba(...)` color; gradients
+ * are sampled at `steps` evenly spaced positions (`WAVEFORM_GRADIENT_STEPS` by default, clamped to `2..64`) so SVG
+ * and CSS render the OKLCh-interpolated ramp (including `hue`, stop opacity and overall opacity) instead of relying
+ * on browser sRGB gradient interpolation.
+ */
+export function resolveWaveformPaint(input, steps = WAVEFORM_GRADIENT_STEPS) {
+    const ramp = resolveColor(input);
+    const solid = ramp.stops.length <= 1 || !ramp.gradient;
+    if (solid) {
+        const rgba = sampleColor(ramp, 0);
+        const css = cssFromRgba(rgba);
+        return {
+            gradient: false,
+            stops: [stopFromRgba(0, rgba)],
+            css,
+            background: css,
+            key: ramp.key
+        };
+    }
+    const count = clampGradientSteps(steps);
+    const stops = [];
+    const parts = [];
+    for (let index = 0; index < count; index += 1) {
+        const offset = index / (count - 1);
+        const rgba = sampleColor(ramp, offset);
+        stops.push(stopFromRgba(offset, rgba));
+        parts.push(`${cssFromRgba(rgba)} ${(offset * 100).toFixed(2)}%`);
+    }
+    return {
+        gradient: true,
+        stops,
+        css: cssFromRgba(sampleColor(ramp, 0)),
+        background: `linear-gradient(90deg, ${parts.join(', ')})`,
+        key: ramp.key
+    };
 }

@@ -14,11 +14,12 @@ type HarnessApi = {
 	setBuffered(value: number): void;
 	setPeaks(value: readonly number[] | null): void;
 	setDisabled(value: boolean): void;
+	setGradientPaint(value: boolean): void;
 };
 
 type SvelteServerModule = typeof import('svelte/server');
 type SsrFixture = {
-	default: Component<{ empty?: boolean }>;
+	default: Component<{ empty?: boolean; gradientPaint?: boolean }>;
 };
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -111,10 +112,28 @@ test.describe('WaveformSeeker component harness', () => {
 			'width',
 			'25'
 		);
-		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveAttribute(
+		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
+		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveAttribute(
 			'style',
 			/width:\s*50%/
 		);
+		const trackBox = await slider.boundingBox();
+		const bufferedBox = await page.locator('.kymo-waveform-buffered-region').boundingBox();
+		expect(trackBox).not.toBeNull();
+		expect(bufferedBox).not.toBeNull();
+		if (trackBox && bufferedBox) {
+			expect(bufferedBox.height).toBeGreaterThan(trackBox.height * 0.75);
+		}
+		const borderWidths = await page.locator('.kymo-waveform-seeker').evaluate((root) => {
+			const track = root.querySelector('.kymo-waveform-track');
+			const region = root.querySelector('.kymo-waveform-buffered-region');
+			return [
+				getComputedStyle(root).borderBottomWidth,
+				track ? getComputedStyle(track).borderBottomWidth : 'missing',
+				region ? getComputedStyle(region).borderBottomWidth : 'missing'
+			];
+		});
+		expect(borderWidths).toEqual(['0px', '0px', '0px']);
 		await expect(page.locator('.kymo-waveform-times')).toContainText('0:30');
 		await expect(page.locator('.kymo-waveform-times')).toContainText('2:00');
 
@@ -127,7 +146,7 @@ test.describe('WaveformSeeker component harness', () => {
 		);
 
 		await callHarness(page, 'setBuffered', 30);
-		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveAttribute(
+		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveAttribute(
 			'style',
 			/width:\s*25%/
 		);
@@ -189,6 +208,76 @@ test.describe('WaveformSeeker component harness', () => {
 		expect(errors).toEqual([]);
 	});
 
+	test('renders gradient paint in SVG waveform and fallback bar regions', async ({ page }) => {
+		const errors = collectErrors(page);
+		await openHarness(page);
+		const slider = page.getByRole('slider', { name: 'Test waveform' });
+		await expect(slider).toBeVisible();
+		await expect(page.locator('.kymo-waveform-muted linearGradient')).toHaveCount(0);
+		await expect(page.locator('.kymo-waveform-played linearGradient')).toHaveCount(0);
+
+		await callHarness(page, 'setGradientPaint', true);
+		const waveGradient = page.locator('.kymo-waveform-muted linearGradient');
+		const playedGradient = page.locator('.kymo-waveform-played linearGradient');
+		await expect(waveGradient).toHaveCount(1);
+		await expect(playedGradient).toHaveCount(1);
+		expect(await waveGradient.locator('stop').count()).toBeGreaterThan(2);
+		expect(await playedGradient.locator('stop').count()).toBeGreaterThan(2);
+		const waveGradientId = await waveGradient.getAttribute('id');
+		const playedGradientId = await playedGradient.getAttribute('id');
+		expect(waveGradientId).toBeTruthy();
+		expect(playedGradientId).toBeTruthy();
+		expect(waveGradientId).not.toBe(playedGradientId);
+		await expect(page.locator('.kymo-waveform-muted path')).toHaveAttribute(
+			'style',
+			new RegExp(`fill:\\s*url\\(["']?#${waveGradientId}["']?\\)`)
+		);
+		await expect(page.locator('.kymo-waveform-played path')).toHaveAttribute(
+			'style',
+			new RegExp(`fill:\\s*url\\(["']?#${playedGradientId}["']?\\)`)
+		);
+		await expect(waveGradient).toHaveAttribute('gradientUnits', 'userSpaceOnUse');
+		await expect(waveGradient).toHaveAttribute('x2', '100');
+		const regionPaint = await page
+			.locator('.kymo-waveform-buffered-region')
+			.evaluate((node) => {
+				const style = getComputedStyle(node);
+				return {
+					image: style.backgroundImage,
+					size: style.backgroundSize,
+					repeat: style.backgroundRepeat
+				};
+			});
+		expect(regionPaint.image).toMatch(/^linear-gradient\(90deg,/);
+		expect(regionPaint.size).toBe('200% 100%');
+		expect(regionPaint.repeat).toBe('no-repeat');
+
+		await callHarness(page, 'setPeaks', null);
+		const readBackground = (selector: string) =>
+			page.locator(selector).evaluate((node) => {
+				const style = getComputedStyle(node);
+				return { image: style.backgroundImage, size: style.backgroundSize };
+			});
+		expect((await readBackground('.kymo-waveform-bar')).image).toMatch(
+			/^linear-gradient\(90deg,/
+		);
+		expect(await readBackground('.kymo-waveform-bar-buffered')).toEqual({
+			image: expect.stringMatching(/^linear-gradient\(90deg,/),
+			size: '200% 100%'
+		});
+		expect(await readBackground('.kymo-waveform-bar-played')).toEqual({
+			image: expect.stringMatching(/^linear-gradient\(90deg,/),
+			size: '400% 100%'
+		});
+
+		await callHarness(page, 'setGradientPaint', false);
+		await expect(page.locator('.kymo-waveform-bar')).not.toHaveAttribute(
+			'style',
+			/linear-gradient/
+		);
+		expect(errors).toEqual([]);
+	});
+
 	test('ignores seeking when disabled or without a duration', async ({ page }) => {
 		const errors = collectErrors(page);
 		await openHarness(page);
@@ -228,6 +317,15 @@ test.describe('WaveformSeeker component harness', () => {
 		expect(rendered.body).toContain('tabindex="0"');
 		expect(rendered.body).toContain('<svg');
 		expect(rendered.body).toContain('kymo-waveform-played');
+		expect(rendered.body).not.toContain('<linearGradient');
+
+		const gradient = await svelteServer.render(fixture.default, {
+			props: { empty: false, gradientPaint: true }
+		});
+		expect(gradient.body).toContain('<linearGradient');
+		expect(gradient.body).toContain('stop-color="#ff0000"');
+		expect(gradient.body).toContain('stop-color="#0000ff"');
+		expect(gradient.body).toContain('style="fill: rgba(139, 147, 181, 1.000)"');
 
 		const empty = await svelteServer.render(fixture.default, { props: { empty: true } });
 		expect(empty.body).toContain('aria-disabled="true"');

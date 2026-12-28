@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { gradient } from '../../src/lib/core/paint.js';
+	import type { WaveformSeekerPaint } from '../../src/lib/svelte/types.js';
 	import WaveformSeeker from '../../src/lib/svelte/WaveformSeeker.svelte';
 
 	let position = $state(30);
@@ -6,6 +8,14 @@
 	let buffered = $state(60);
 	let peaks = $state<readonly number[] | null>([0.1, 0.8, 0.4, 0.9, 0.2, 0.6]);
 	let disabled = $state(false);
+	let paint = $state<WaveformSeekerPaint | undefined>(undefined);
+
+	const gradientPaint: WaveformSeekerPaint = {
+		wave: gradient(['#22d3ee', '#a78bfa']),
+		played: gradient(['#fb923c', '#f43f5e']),
+		buffered: gradient(['#111111', '#333333']),
+		track: gradient(['#050505', '#101010'])
+	};
 
 	const seeks: number[] = [];
 	const registry = globalThis as {
@@ -16,6 +26,7 @@
 			setBuffered(value: number): void;
 			setPeaks(value: readonly number[] | null): void;
 			setDisabled(value: boolean): void;
+			setGradientPaint(value: boolean): void;
 		};
 	};
 	registry.__kymoWaveformHarness = {
@@ -34,6 +45,9 @@
 		},
 		setDisabled(value) {
 			disabled = value;
+		},
+		setGradientPaint(value) {
+			paint = value ? gradientPaint : undefined;
 		}
 	};
 
@@ -49,6 +63,7 @@
 	{position}
 	{buffered}
 	{disabled}
+	{paint}
 	label="Test waveform"
 	onseek={handleSeek}
 />

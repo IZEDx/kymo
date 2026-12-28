@@ -1,5 +1,9 @@
+import { type ColorInput } from '../core/paint.js';
+import type { WaveformSeekerPaint } from './types.js';
 /** Maximum number of peak samples drawn by `WaveformSeeker`; longer inputs are bucketed. */
 export declare const MAX_WAVEFORM_SAMPLES = 400;
+/** Default number of sampled stops used to approximate a Kymo gradient in SVG/CSS; clamped to `2..64`. */
+export declare const WAVEFORM_GRADIENT_STEPS = 16;
 /** Seconds moved by an arrow key in `WaveformSeeker`. */
 export declare const KEY_SEEK_SECONDS = 5;
 /** Seconds moved by a page key or a shifted arrow key in `WaveformSeeker`. */
@@ -35,3 +39,45 @@ export declare function seekTargetForKey(key: string, position: number, duration
 export declare function isSeekDue(lastSeekAt: number, now: number, interval?: number): boolean;
 /** Format a time in seconds as `m:ss`, or `h:mm:ss` past an hour. Invalid or negative values return an empty string. */
 export declare function formatWaveformTime(seconds: number): string;
+/** Paintable regions of `WaveformSeeker`. */
+export type WaveformPaintRole = 'wave' | 'played' | 'buffered' | 'track';
+/** One sampled stop of a resolved waveform paint ramp. */
+export type WaveformGradientStop = {
+    /** Position along the ramp from `0` (left) to `1` (right). */
+    offset: number;
+    /** Lowercase `#rrggbb` sample color. */
+    color: string;
+    /** Sample opacity `0..1` (includes ramp and stop opacity/alpha). */
+    opacity: number;
+};
+/**
+ * Resolved paint for one `WaveformSeeker` region: sampled stops from `resolveColor`/`sampleColor`, a flat CSS color
+ * for solid ramps, and a CSS `linear-gradient(90deg, ...)` expression for bars/background regions.
+ */
+export type ResolvedWaveformPaint = {
+    /** True when the ramp has multiple stops and should be drawn as a gradient. */
+    gradient: boolean;
+    /** Sampled stops in ascending offset order; one stop for solid colors, `steps` samples for gradients. */
+    stops: readonly WaveformGradientStop[];
+    /** CSS `rgba(...)` color for solid ramps; for gradients this is the sample at offset `0`. */
+    css: string;
+    /** CSS `background` value: a `linear-gradient(90deg, ...)` for gradients or `rgba(...)` for solid ramps. */
+    background: string;
+    /** Resolved ramp cache key from `resolveColor`. */
+    key: string;
+};
+/**
+ * Select the `ColorInput` for one `WaveformSeeker` paint region. Explicit `paint[role]` values win when they are
+ * color-shaped (`isColorValue`); otherwise matching `palette` roles supply the fallback (`played`: `played`,
+ * `foreground`, `accent`; `track`: `track`, `background`; `wave`: `wave`; `buffered`: `buffered`). Returns
+ * `undefined` when neither is present so the component keeps its `--kymo-waveform-*` CSS custom property default.
+ */
+export declare function resolveWaveformPaintInput(paint: WaveformSeekerPaint | null | undefined, role: WaveformPaintRole): ColorInput | undefined;
+/**
+ * Resolve a `ColorInput` paint value through the core OKLCh ramp into stops and CSS strings. Solid inputs
+ * (strings, `Color`, single-stop or non-gradient ramps) produce one stop and a flat `rgba(...)` color; gradients
+ * are sampled at `steps` evenly spaced positions (`WAVEFORM_GRADIENT_STEPS` by default, clamped to `2..64`) so SVG
+ * and CSS render the OKLCh-interpolated ramp (including `hue`, stop opacity and overall opacity) instead of relying
+ * on browser sRGB gradient interpolation.
+ */
+export declare function resolveWaveformPaint(input: ColorInput, steps?: number): ResolvedWaveformPaint;

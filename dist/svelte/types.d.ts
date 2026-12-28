@@ -1,7 +1,7 @@
 import type { Snippet } from 'svelte';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { EffectInput, LayerConfig, LayerRegistry } from '../core/layer.js';
-import type { Color, Gradient, Palette } from '../core/paint.js';
+import type { Color, ColorInput, Gradient, Palette } from '../core/paint.js';
 import type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef } from '../core/reactions.js';
 import type { Transform } from '../core/transform.js';
 import type { Analyzer, PlaybackClock } from '../core/analyzer.js';
@@ -378,10 +378,49 @@ export type SignalProps = {
     threshold?: ReactionSignalMap['threshold'];
 };
 /**
+ * Paint roles for `<WaveformSeeker>`. Every color field accepts `ColorInput` (a color string, `Color` or `Gradient`)
+ * and resolves through the core OKLCh ramp; gradients map left-to-right across the entire seeker width so the
+ * played clip reveals a stable section of the same ramp as playback advances. Explicit fields win, omitted fields
+ * fall back to matching `palette` roles where documented, and otherwise the component's `--kymo-waveform-*` CSS
+ * custom properties (and their built-in defaults) remain in effect, so existing CSS-variable theming stays
+ * backward compatible.
+ */
+export type WaveformSeekerPaint = {
+    /**
+     * Unplayed waveform silhouette color or gradient (sampled across the full seeker width). Palette fallback:
+     * `wave` only. Omitted: `--kymo-waveform-wave` CSS custom property. Ignored by the fallback bar.
+     */
+    wave?: ColorInput;
+    /**
+     * Played waveform and fallback-bar progress color or gradient (sampled across the full seeker width and clipped
+     * to the played fraction). Palette fallback: `played`, then `foreground`, then `accent`. Omitted:
+     * `--kymo-waveform-played` CSS custom property.
+     */
+    played?: ColorInput;
+    /**
+     * Buffered region color or gradient behind the waveform and in the fallback bar (sampled across the full seeker
+     * width and clipped to the buffered fraction). Palette fallback: `buffered` only. Omitted:
+     * `--kymo-waveform-buffered` CSS custom property.
+     */
+    buffered?: ColorInput;
+    /**
+     * Fallback-bar background track color or gradient (sampled across the full seeker width). Palette fallback:
+     * `track`, then `background`. Omitted: `--kymo-waveform-track` CSS custom property.
+     */
+    track?: ColorInput;
+    /**
+     * Optional semantic palette supplying role fallbacks when an explicit paint field is omitted (`played` ←
+     * `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`).
+     * Non-color roles are ignored.
+     */
+    palette?: Palette;
+};
+/**
  * Props for the `<WaveformSeeker>` component, a standalone accessible waveform or bar seeker controlled by
  * `peaks`, `duration`, `position` and `buffered`. It renders a horizontal `role="slider"` with pointer drag/click
  * and keyboard seeking (arrow keys, Page Up/Down, Home/End), time readouts and a fallback bar when no peaks are
- * supplied. Theme colours are configurable through `--kymo-waveform-*` CSS custom properties or `class`/`style`.
+ * supplied. Colors and gradients can be set with `paint` (using `ColorInput`/`Palette` values) while
+ * `--kymo-waveform-*` CSS custom properties and `class`/`style` remain the fallback for solid-color theming.
  */
 export type WaveformSeekerProps = {
     /**
@@ -409,6 +448,13 @@ export type WaveformSeekerProps = {
      * emit immediately. Required so the seeker stays controlled by the caller's playback state.
      */
     onseek: (seconds: number) => void;
+    /**
+     * Optional color and gradient paint for the waveform and fallback bar regions; see `WaveformSeekerPaint`.
+     * Omitted fields and an omitted `paint` prop keep the existing `--kymo-waveform-*` CSS custom property defaults,
+     * so existing solid-color theming keeps working. Gradients use the core `Gradient` stops interpolated in OKLCh
+     * and sampled along the seeker width.
+     */
+    paint?: WaveformSeekerPaint;
     /** Additional CSS class appended to the root `.kymo-waveform-seeker` element. */
     class?: string;
     /**

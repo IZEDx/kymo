@@ -1,15 +1,20 @@
 import { describe, expect, test } from 'bun:test';
+import { color, gradient, resolveColor, sampleColor, toHex } from '../core/paint.js';
+import type { WaveformSeekerPaint } from './types.js';
 import {
 	DRAG_SEEK_INTERVAL_MS,
 	KEY_SEEK_SECONDS,
 	MAX_WAVEFORM_SAMPLES,
 	PAGE_SEEK_SECONDS,
+	WAVEFORM_GRADIENT_STEPS,
 	buildWaveformPath,
 	fractionAtClientX,
 	fractionAtTime,
 	formatWaveformTime,
 	isSeekDue,
 	normalizeWaveformPeaks,
+	resolveWaveformPaint,
+	resolveWaveformPaintInput,
 	seekTargetForKey,
 	timeAtFraction
 } from './waveform.js';
@@ -117,5 +122,183 @@ describe('formatWaveformTime', () => {
 		expect(formatWaveformTime(4.6)).toBe('0:05');
 		expect(formatWaveformTime(Number.NaN)).toBe('');
 		expect(formatWaveformTime(-5)).toBe('');
+	});
+});
+
+describe('resolveWaveformPaintInput', () => {
+	const paletteGradient = gradient(['#22d3ee', '#a78bfa']);
+
+	test('returns undefined when paint or matching roles are absent', () => {
+		expect(resolveWaveformPaintInput(undefined, 'played')).toBeUndefined();
+		expect(resolveWaveformPaintInput(null, 'played')).toBeUndefined();
+		expect(resolveWaveformPaintInput({}, 'wave')).toBeUndefined();
+		expect(resolveWaveformPaintInput({ palette: {} }, 'played')).toBeUndefined();
+	});
+
+	test('explicit paint fields win over palette roles and accept gradients', () => {
+		const explicit = gradient(['#fb923c', '#f43f5e']);
+		const paint: WaveformSeekerPaint = {
+			played: explicit,
+			palette: { played: '#00ff00', foreground: '#0000ff' }
+		};
+		expect(resolveWaveformPaintInput(paint, 'played')).toBe(explicit);
+		expect(resolveWaveformPaintInput({ played: '#ff0000' }, 'played')).toBe('#ff0000');
+		expect(resolveWaveformPaintInput({ played: color('#ff0000') }, 'played')).toEqual(
+			color('#ff0000')
+		);
+	});
+
+	test('uses palette fallback chains per region', () => {
+		expect(
+			resolveWaveformPaintInput({ palette: { foreground: paletteGradient } }, 'played')
+		).toBe(paletteGradient);
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { played: '#111111', foreground: paletteGradient } },
+				'played'
+			)
+		).toBe('#111111');
+		expect(resolveWaveformPaintInput({ palette: { accent: '#fbbf24' } }, 'played')).toBe(
+			'#fbbf24'
+		);
+		expect(resolveWaveformPaintInput({ palette: { background: '#07070d' } }, 'track')).toBe(
+			'#07070d'
+		);
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { track: '#123456', background: '#07070d' } },
+				'track'
+			)
+		).toBe('#123456');
+		// Only dedicated roles map to wave/buffered so the muted defaults stay intact for generic palettes.
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { foreground: paletteGradient, accent: '#fbbf24' } },
+				'wave'
+			)
+		).toBeUndefined();
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { foreground: paletteGradient, accent: '#fbbf24' } },
+				'buffered'
+			)
+		).toBeUndefined();
+		expect(
+			resolveWaveformPaintInput({ palette: { wave: '#888888', buffered: '#444444' } }, 'wave')
+		).toBe('#888888');
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { wave: '#888888', buffered: '#444444' } },
+				'buffered'
+			)
+		).toBe('#444444');
+	});
+
+	test('ignores invalid explicit and palette values', () => {
+		expect(
+			resolveWaveformPaintInput(
+				{ played: 'not-a-color', palette: { foreground: paletteGradient } },
+				'played'
+			)
+		).toBe(paletteGradient);
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { wave: 42 as unknown as string, buffered: null as unknown as string } },
+				'wave'
+			)
+		).toBeUndefined();
+		expect(
+			resolveWaveformPaintInput(
+				{ palette: { buffered: null as unknown as string } },
+				'buffered'
+			)
+		).toBeUndefined();
+	});
+});
+
+describe('resolveWaveformPaint', () => {
+	test('resolves solid color strings and Color objects to one flat stop', () => {
+		const solid = resolveWaveformPaint('#ff0000');
+		expect(solid.gradient).toBe(false);
+		expect(solid.stops).toEqual([{ offset: 0, color: '#ff0000', opacity: 1 }]);
+		expect(solid.css).toBe('rgba(255, 0, 0, 1.000)');
+		expect(solid.background).toBe(solid.css);
+
+		const translucent = resolveWaveformPaint(color('#ff0000', { opacity: 0.5 }));
+		expect(translucent.gradient).toBe(false);
+		expect(translucent.stops).toEqual([{ offset: 0, color: '#ff0000', opacity: 0.5 }]);
+		expect(translucent.css).toBe('rgba(255, 0, 0, 0.500)');
+
+		const rotated = resolveWaveformPaint(color('#ff0000', { hue: 120 }));
+		expect(rotated.gradient).toBe(false);
+		expect(rotated.stops[0]?.color).not.toBe('#ff0000');
+		expect(rotated.stops[0]?.opacity).toBe(1);
+	});
+
+	test('samples gradients through the core OKLCh ramp and emits SVG/CSS stops', () => {
+		const input = gradient(
+			[
+				{ color: '#ff0000', at: 0 },
+				{ color: '#00ff00', at: 0.5 },
+				{ color: '#0000ff', at: 1 }
+			],
+			{ opacity: 0.8 }
+		);
+		const resolved = resolveWaveformPaint(input);
+		expect(resolved.gradient).toBe(true);
+		expect(resolved.stops).toHaveLength(WAVEFORM_GRADIENT_STEPS);
+		expect(resolved.stops[0]).toEqual({ offset: 0, color: '#ff0000', opacity: 0.8 });
+		expect(resolved.stops.at(-1)).toEqual({ offset: 1, color: '#0000ff', opacity: 0.8 });
+		expect(resolved.stops.map((stop) => stop.offset)).toEqual(
+			Array.from(
+				{ length: WAVEFORM_GRADIENT_STEPS },
+				(_, index) => index / (WAVEFORM_GRADIENT_STEPS - 1)
+			)
+		);
+		const sample = resolved.stops[Math.floor((WAVEFORM_GRADIENT_STEPS - 1) / 2)];
+		expect(sample).toBeDefined();
+		const expected = sampleColor(resolveColor(input), sample?.offset ?? 0);
+		const rgb: [number, number, number] = [expected[0], expected[1], expected[2]];
+		expect(sample?.color).toBe(toHex(rgb));
+		expect(sample?.opacity).toBeCloseTo(expected[3], 3);
+		expect(resolved.background.startsWith('linear-gradient(90deg, ')).toBe(true);
+		expect(resolved.background).toContain('%');
+		expect(resolved.background).toContain('rgba(');
+		expect(resolved.css).toBe('rgba(255, 0, 0, 0.800)');
+	});
+
+	test('honors custom steps and clamps them to 2..64', () => {
+		const rainbow = gradient([
+			'#e40303',
+			'#ff8c00',
+			'#ffed00',
+			'#008026',
+			'#004dff',
+			'#750787'
+		]);
+		expect(resolveWaveformPaint(rainbow, 4).stops).toHaveLength(4);
+		expect(resolveWaveformPaint(rainbow, 1).stops).toHaveLength(2);
+		expect(resolveWaveformPaint(rainbow, 999).stops).toHaveLength(64);
+		expect(resolveWaveformPaint(rainbow, Number.NaN).stops).toHaveLength(
+			WAVEFORM_GRADIENT_STEPS
+		);
+		expect(resolveWaveformPaint(rainbow, 4).stops.map((stop) => stop.offset)).toEqual([
+			0,
+			1 / 3,
+			2 / 3,
+			1
+		]);
+	});
+
+	test('treats single-stop gradients as solid and falls back for invalid input', () => {
+		const single = resolveWaveformPaint(gradient(['#00ff00']));
+		expect(single.gradient).toBe(false);
+		expect(single.stops).toEqual([{ offset: 0, color: '#00ff00', opacity: 1 }]);
+		expect(single.background).toBe('rgba(0, 255, 0, 1.000)');
+
+		const invalid = resolveWaveformPaint('not-a-color');
+		expect(invalid.gradient).toBe(false);
+		expect(invalid.stops[0]?.color).toBe('#7c8cf8');
+		expect(invalid.stops[0]?.opacity).toBe(1);
 	});
 });

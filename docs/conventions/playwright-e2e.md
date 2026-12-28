@@ -34,8 +34,9 @@ Do not install a second conflicting Playwright skill.
   canvas stays contained inside the content area beside the sidebar, the absence of a bottom player bar and back
   links, narrow/mobile controls staying visible without horizontal overflow, and no console/page errors.
 - `e2e/waveform.e2e.ts` mounts `WaveformSeeker` in a Vite fixture to cover its props, accessible slider attributes,
-  SVG/fallback rendering, pointer drag and hover time, keyboard seeking, disabled/empty states and SSR output. Demo
-  routes only need to cover integration with the shared player.
+  SVG/fallback rendering, gradient paint in SVG/CSS regions, buffered background region and absence of a bottom border
+  line, pointer drag and hover time, keyboard seeking, disabled/empty states and SSR output. Demo routes only need to
+  cover integration with the shared player.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

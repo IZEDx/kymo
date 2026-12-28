@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { WaveformSeekerPaint } from './types.js';
 	import {
 		buildWaveformPath,
 		fractionAtClientX,
@@ -6,8 +7,11 @@
 		formatWaveformTime,
 		isSeekDue,
 		normalizeWaveformPeaks,
+		resolveWaveformPaint,
+		resolveWaveformPaintInput,
 		seekTargetForKey,
-		timeAtFraction
+		timeAtFraction,
+		type ResolvedWaveformPaint
 	} from './waveform.js';
 
 	type ComponentProps = {
@@ -22,8 +26,8 @@
 		/** Current playback position in seconds, clamped to `0..duration` and otherwise treated as `0` when non-finite. */
 		position?: number;
 		/**
-		 * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle progress track behind the
-		 * waveform or bar; non-finite values are ignored.
+		 * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle background region behind the
+		 * waveform and as the buffered segment of the fallback bar; non-finite values are ignored.
 		 */
 		buffered?: number;
 		/** Force the seeker into its disabled, non-focusable state even when a duration is available. */
@@ -36,6 +40,17 @@
 		 * emit immediately. Required so the seeker stays controlled by the caller's playback state.
 		 */
 		onseek: (seconds: number) => void;
+		/**
+		 * Optional color and gradient paint for the waveform and fallback bar regions; see `WaveformSeekerPaint`.
+		 * Fields accept `ColorInput` (`string | Color | Gradient`) and resolve through Kymo's OKLCh ramp. Gradients
+		 * map left-to-right across the full seeker width and clip to the played/buffered fraction. Omitted fields and
+		 * an omitted `paint` prop keep the existing `--kymo-waveform-*` CSS custom property defaults (`wave` ←
+		 * `--kymo-waveform-wave`, `played` ← `--kymo-waveform-played`, `buffered` ← `--kymo-waveform-buffered`,
+		 * `track` ← `--kymo-waveform-track`) so solid-color theming stays backward compatible. Optional `palette`
+		 * supplies role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ←
+		 * `wave`, `buffered` ← `buffered`). An empty object `{}` uses the CSS-variable defaults.
+		 */
+		paint?: WaveformSeekerPaint;
 		/** Additional CSS class appended to the root `.kymo-waveform-seeker` element. */
 		class?: string;
 		/**
@@ -53,11 +68,14 @@
 		disabled = false,
 		label = 'Audio waveform position',
 		onseek,
+		paint = undefined,
 		class: className = '',
 		style = ''
 	}: ComponentProps = $props();
 
 	const clipId = $props.id();
+	const waveGradientId = `${clipId}-wave-gradient`;
+	const playedGradientId = `${clipId}-played-gradient`;
 	let root = $state<HTMLElement | null>(null);
 	let dragging = $state(false);
 	let dragFraction = $state(0);
@@ -86,6 +104,42 @@
 	);
 	const activeTimeText = $derived(formatWaveformTime(activeTime));
 	const durationText = $derived(formatWaveformTime(safeDuration));
+
+	const waveInput = $derived(resolveWaveformPaintInput(paint, 'wave'));
+	const playedInput = $derived(resolveWaveformPaintInput(paint, 'played'));
+	const bufferedInput = $derived(resolveWaveformPaintInput(paint, 'buffered'));
+	const trackInput = $derived(resolveWaveformPaintInput(paint, 'track'));
+	const wavePaint = $derived(waveInput === undefined ? null : resolveWaveformPaint(waveInput));
+	const playedPaint = $derived(
+		playedInput === undefined ? null : resolveWaveformPaint(playedInput)
+	);
+	const bufferedPaint = $derived(
+		bufferedInput === undefined ? null : resolveWaveformPaint(bufferedInput)
+	);
+	const trackPaint = $derived(trackInput === undefined ? null : resolveWaveformPaint(trackInput));
+	const waveFillStyle = $derived(
+		wavePaint === null
+			? undefined
+			: `fill: ${wavePaint.gradient ? `url(#${waveGradientId})` : wavePaint.css}`
+	);
+	const playedFillStyle = $derived(
+		playedPaint === null
+			? undefined
+			: `fill: ${playedPaint.gradient ? `url(#${playedGradientId})` : playedPaint.css}`
+	);
+	const trackStyle = $derived(
+		trackPaint === null ? undefined : `background: ${trackPaint.background}`
+	);
+
+	function regionStyle(fraction: number, resolved: ResolvedWaveformPaint | null): string {
+		const width = `${fraction * 100}%`;
+		if (resolved === null) return `width: ${width}`;
+		if (!resolved.gradient || fraction <= 0) {
+			return `width: ${width}; background: ${resolved.background}`;
+		}
+		const span = 100 / fraction;
+		return `width: ${width}; background: ${resolved.background}; background-size: ${span}% 100%; background-repeat: no-repeat`;
+	}
 
 	function fractionFromPointer(event: PointerEvent): number {
 		const rect = root?.getBoundingClientRect();
@@ -182,6 +236,13 @@
 		onkeydown={handleKeyDown}
 	>
 		{#if path}
+			{#if bufferedFraction > 0}
+				<div
+					class="kymo-waveform-buffered-region"
+					style={regionStyle(bufferedFraction, bufferedPaint)}
+					aria-hidden="true"
+				></div>
+			{/if}
 			<svg
 				class="kymo-waveform-svg kymo-waveform-muted"
 				viewBox="0 0 100 100"
@@ -189,7 +250,27 @@
 				aria-hidden="true"
 				focusable="false"
 			>
-				<path d={path} />
+				{#if wavePaint?.gradient}
+					<defs>
+						<linearGradient
+							id={waveGradientId}
+							gradientUnits="userSpaceOnUse"
+							x1="0"
+							y1="0"
+							x2="100"
+							y2="0"
+						>
+							{#each wavePaint.stops as stop (stop.offset)}
+								<stop
+									offset={stop.offset}
+									stop-color={stop.color}
+									stop-opacity={stop.opacity}
+								></stop>
+							{/each}
+						</linearGradient>
+					</defs>
+				{/if}
+				<path d={path} style={waveFillStyle}></path>
 			</svg>
 			<svg
 				class="kymo-waveform-svg kymo-waveform-played"
@@ -202,27 +283,38 @@
 					<clipPath id={clipId}>
 						<rect x="0" y="0" width={activeFraction * 100} height="100"></rect>
 					</clipPath>
+					{#if playedPaint?.gradient}
+						<linearGradient
+							id={playedGradientId}
+							gradientUnits="userSpaceOnUse"
+							x1="0"
+							y1="0"
+							x2="100"
+							y2="0"
+						>
+							{#each playedPaint.stops as stop (stop.offset)}
+								<stop
+									offset={stop.offset}
+									stop-color={stop.color}
+									stop-opacity={stop.opacity}
+								></stop>
+							{/each}
+						</linearGradient>
+					{/if}
 				</defs>
-				<path d={path} clip-path={`url(#${clipId})`} />
+				<path d={path} clip-path={`url(#${clipId})`} style={playedFillStyle}></path>
 			</svg>
-			{#if bufferedFraction > 0}
-				<div
-					class="kymo-waveform-buffer-line"
-					style={`width: ${bufferedFraction * 100}%`}
-					aria-hidden="true"
-				></div>
-			{/if}
 		{:else}
-			<div class="kymo-waveform-bar" aria-hidden="true">
+			<div class="kymo-waveform-bar" style={trackStyle} aria-hidden="true">
 				{#if bufferedFraction > 0}
 					<div
 						class="kymo-waveform-bar-buffered"
-						style={`width: ${bufferedFraction * 100}%`}
+						style={regionStyle(bufferedFraction, bufferedPaint)}
 					></div>
 				{/if}
 				<div
 					class="kymo-waveform-bar-played"
-					style={`width: ${activeFraction * 100}%`}
+					style={regionStyle(activeFraction, playedPaint)}
 				></div>
 			</div>
 		{/if}
@@ -301,12 +393,12 @@
 		color: var(--kymo-waveform-played, #7c8cf8);
 	}
 
-	.kymo-waveform-buffer-line {
+	.kymo-waveform-buffered-region {
 		position: absolute;
-		left: 0;
+		top: 0;
 		bottom: 0;
-		height: 2px;
-		border-radius: 2px;
+		left: 0;
+		border-radius: 8px;
 		background: var(--kymo-waveform-buffered, rgba(255, 255, 255, 0.16));
 		pointer-events: none;
 	}

@@ -5,6 +5,7 @@
 	import SkipForward from '@lucide/svelte/icons/skip-forward';
 	import Volume2 from '@lucide/svelte/icons/volume-2';
 	import VolumeX from '@lucide/svelte/icons/volume-x';
+	import { RainbowPalette } from '#lib/index.js';
 	import { WaveformSeeker } from '#lib/svelte/index.js';
 	import { DEMO_TRACKS, type DemoTrack } from './demo-audio.js';
 
@@ -99,7 +100,15 @@
 		onchange={handleFileChange}
 	/>
 
-	<WaveformSeeker {peaks} {duration} {position} {buffered} {onseek} label="Playback position" />
+	<WaveformSeeker
+		{peaks}
+		{duration}
+		{position}
+		{buffered}
+		{onseek}
+		label="Playback position"
+		paint={{ palette: RainbowPalette }}
+	/>
 
 	<div class="controls">
 		<button
