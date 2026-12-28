@@ -53,18 +53,23 @@ SvelteKit convention; they are installed once in `.agents/skills/` and pinned in
   `src/lib/svelte/`. ESLint flat-config overrides in `eslint.config.js` enforce this with `no-restricted-imports` and
   `no-restricted-globals`; detection libraries are forbidden outside `src/lib/analysis`.
 - `WaveformSeeker` is a standalone controlled seeker exported from `kymo/svelte` with props `peaks`, `duration`,
-  `position`, `buffered`, `disabled`, `label`, required `onseek`, optional `playedGradient?: ColorInput` and `paint`
-  (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `track` `ColorInput` fields and optional `palette` role
-  fallbacks), `class` and `style`; `playedGradient` takes precedence over `paint.played` and omitted fields fall back
-  to `--kymo-waveform-*` CSS custom properties. Keep
-  its pure peak normalization/bucketing, SVG path, paint input selection, OKLCH-ramp gradient sampling (SVG stop/CSS
-  helpers), fraction/time, keyboard target, drag throttle and clock helpers in `src/lib/svelte/waveform.ts`, test them
-  with `bun test`, and test rendered accessibility/pointer/keyboard/disabled/gradient/SSR behavior through Playwright
-  fixtures. It has no audio-element, analyzer or icon dependency, keeps `--kymo-waveform-*` CSS custom properties as
-  the fallback when `paint` fields are omitted (so existing solid-color theming is backward compatible), renders
-  supplied gradients as sampled SVG `<linearGradient>` stops/CSS `linear-gradient` across the full seeker width, draws
-  `buffered` as a background region behind the waveform (never a bottom border line), and doubles as a fallback seek
-  bar when `peaks` is empty.
+  `position`, `buffered`, `bufferedMode`, `disabled`, `label`, required `onseek`, optional `playedGradient?:
+ColorInput` and `paint` (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `track` `ColorInput` fields and
+  optional `palette` role fallbacks), `class` and `style`; `playedGradient` takes precedence over `paint.played` and
+  omitted fields fall back to `--kymo-waveform-*` CSS custom properties. `bufferedMode` is the exported
+  `WaveformBufferedMode = 'none' | 'line' | 'region' | 'waveform'` from `src/lib/svelte/types.ts` and defaults to
+  `'line'`: a thin ~2px vertical buffered edge marker (hidden at `0`, right edge at `1`, resolved buffered
+  paint/palette), while `'region'` keeps the full-height shaded band, `'waveform'` renders no full-height block and
+  paints muted/bright-buffered/played waveform tiers (bright tier lightened from `buffered` or `wave` paint/palette,
+  played clipped on top, no bright tier when buffered does not exceed played), and `'none'` renders no buffered
+  indication; the fallback bar honors all four modes. Keep its pure peak normalization/bucketing, SVG path, paint
+  input selection, OKLCH-ramp gradient sampling (SVG stop/CSS helpers), buffered presentation/segment/brightening
+  helpers, fraction/time, keyboard target, drag throttle and clock helpers in `src/lib/svelte/waveform.ts`, test them
+  with `bun test`, and test rendered accessibility/pointer/keyboard/disabled/gradient/buffered-mode/SSR behavior
+  through Playwright fixtures. It has no audio-element, analyzer or icon dependency, keeps `--kymo-waveform-*` CSS
+  custom properties as the fallback when `paint` fields are omitted (so existing solid-color theming is backward
+  compatible), renders supplied gradients as sampled SVG `<linearGradient>` stops/CSS `linear-gradient` across the
+  full seeker width, and doubles as a fallback seek bar when `peaks` is empty.
 - Pure logic is tested with `bun test --isolate` inside `src/`; browser and WebGL behaviour is tested with Playwright
   on the demo routes. Tests must not require a DOM shim for pure analysis/core logic. Benchmarks use `mitata` in a
   command kept out of the fast verify gate once benchmarks exist.

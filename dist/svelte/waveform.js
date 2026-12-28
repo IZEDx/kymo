@@ -1,4 +1,4 @@
-import { isColorValue, paletteColor, resolveColor, sampleColor, toHex } from '../core/paint.js';
+import { isColorValue, paletteColor, parseHex, resolveColor, sampleColor, toHex } from '../core/paint.js';
 /** Maximum number of peak samples drawn by `WaveformSeeker`; longer inputs are bucketed. */
 export const MAX_WAVEFORM_SAMPLES = 400;
 /** Default number of sampled stops used to approximate a Kymo gradient in SVG/CSS; clamped to `2..64`. */
@@ -9,6 +9,10 @@ export const KEY_SEEK_SECONDS = 5;
 export const PAGE_SEEK_SECONDS = 30;
 /** Minimum interval between pointer-drag seek callbacks in milliseconds. */
 export const DRAG_SEEK_INTERVAL_MS = 120;
+/** Default amount (`0..1`) the buffered waveform tier is lightened toward white from its source paint. */
+export const WAVEFORM_BUFFERED_LIGHTEN = 0.3;
+/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays brighter than the muted remainder. */
+export const WAVEFORM_BUFFERED_MIN_OPACITY = 0.65;
 const PATH_WIDTH = 100;
 const PATH_HEIGHT = 100;
 const MIN_HALF_HEIGHT = 0.6;
@@ -134,6 +138,50 @@ export function formatWaveformTime(seconds) {
     const hours = Math.floor(minutes / 60);
     return `${hours}:${String(minutes % 60).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
 }
+/** Whether `value` is one of the supported `WaveformSeeker` buffered display modes. */
+export function isWaveformBufferedMode(value) {
+    return value === 'none' || value === 'line' || value === 'region' || value === 'waveform';
+}
+/** Resolve a buffered mode input to a supported mode, falling back to the `'line'` default. */
+export function resolveWaveformBufferedMode(value) {
+    return isWaveformBufferedMode(value) ? value : 'line';
+}
+/**
+ * Resolve the buffered-but-not-yet-played waveform segment in `'waveform'` mode. Returns `null` when the buffered
+ * fraction does not extend past the played fraction (including `0`), so played content is never duplicated or
+ * darkened and the played tier stays on top.
+ */
+export function resolveWaveformBufferedSegment(activeFraction, bufferedFraction) {
+    const active = clampFraction(activeFraction);
+    const buffered = clampFraction(bufferedFraction);
+    if (buffered <= active)
+        return null;
+    return { start: active, width: buffered - active };
+}
+/**
+ * Resolve how the buffered zone should render for a mode and the current fractions. `'line'` shows a thin marker
+ * at the buffered position (including the right edge at `1`), `'region'` shows the band up to buffered, `'waveform'`
+ * shows the clipped bright waveform segment beyond played, and `'none'` or `buffered <= 0` shows nothing.
+ */
+export function resolveWaveformBufferedPresentation(mode, activeFraction, bufferedFraction) {
+    const normalized = resolveWaveformBufferedMode(mode);
+    const fraction = clampFraction(bufferedFraction);
+    const active = clampFraction(activeFraction);
+    const hidden = {
+        mode: normalized,
+        fraction,
+        lineFraction: null,
+        regionFraction: null,
+        waveSegment: null
+    };
+    if (normalized === 'none' || fraction <= 0)
+        return hidden;
+    if (normalized === 'line')
+        return { ...hidden, lineFraction: fraction };
+    if (normalized === 'region')
+        return { ...hidden, regionFraction: fraction };
+    return { ...hidden, waveSegment: resolveWaveformBufferedSegment(active, fraction) };
+}
 const WAVEFORM_PAINT_ROLE_FALLBACKS = {
     wave: ['wave'],
     played: ['played', 'foreground', 'accent'],
@@ -220,5 +268,53 @@ export function resolveWaveformPaint(input, steps = WAVEFORM_GRADIENT_STEPS) {
         css: cssFromRgba(sampleColor(ramp, 0)),
         background: `linear-gradient(90deg, ${parts.join(', ')})`,
         key: ramp.key
+    };
+}
+/**
+ * Derive a brighter waveform paint for the buffered-but-not-yet-played tier from a resolved paint role (normally
+ * `paint.buffered`/palette `buffered`, falling back to `paint.wave`). Stops are lightened toward white by `lighten`
+ * (default `WAVEFORM_BUFFERED_LIGHTEN`) and opacity is raised to at least `minOpacity` (default
+ * `WAVEFORM_BUFFERED_MIN_OPACITY`), preserving solid/gradient shape, offsets and gradient background string.
+ */
+export function brightenWaveformPaint(input, options = {}) {
+    const lighten = clampFraction(options.lighten ?? WAVEFORM_BUFFERED_LIGHTEN);
+    const minOpacity = clampFraction(options.minOpacity ?? WAVEFORM_BUFFERED_MIN_OPACITY);
+    const sourceStops = input.stops.length > 0 ? input.stops : [{ offset: 0, color: '#7c8cf8', opacity: 1 }];
+    const stops = sourceStops.map((stop) => {
+        const rgb = parseHex(stop.color) ?? [0, 0, 0];
+        const brightened = [
+            rgb[0] + (1 - rgb[0]) * lighten,
+            rgb[1] + (1 - rgb[1]) * lighten,
+            rgb[2] + (1 - rgb[2]) * lighten
+        ];
+        return {
+            offset: stop.offset,
+            color: toHex(brightened),
+            opacity: Math.round(Math.max(clampAlpha(stop.opacity), minOpacity) * 1000) / 1000
+        };
+    });
+    const rgbaFromStop = (stop) => {
+        const rgb = parseHex(stop.color) ?? [0, 0, 0];
+        return [rgb[0], rgb[1], rgb[2], clampAlpha(stop.opacity)];
+    };
+    const first = stops[0];
+    const gradient = input.gradient && stops.length > 1;
+    if (!gradient) {
+        const css = cssFromRgba(rgbaFromStop(first));
+        return {
+            gradient: false,
+            stops: [first],
+            css,
+            background: css,
+            key: `${input.key}:buffered`
+        };
+    }
+    const parts = stops.map((stop) => `${cssFromRgba(rgbaFromStop(stop))} ${(stop.offset * 100).toFixed(2)}%`);
+    return {
+        gradient: true,
+        stops,
+        css: cssFromRgba(rgbaFromStop(first)),
+        background: `linear-gradient(90deg, ${parts.join(', ')})`,
+        key: `${input.key}:buffered`
     };
 }

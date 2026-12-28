@@ -1,5 +1,5 @@
 import type { ColorInput } from '../core/paint.js';
-import type { WaveformSeekerPaint } from './types.js';
+import type { WaveformBufferedMode, WaveformSeekerPaint } from './types.js';
 type ComponentProps = {
     /**
      * Normalized waveform peak amplitudes (usually `0..1`; absolute values are used). Omitted, `null` or empty
@@ -12,10 +12,18 @@ type ComponentProps = {
     /** Current playback position in seconds, clamped to `0..duration` and otherwise treated as `0` when non-finite. */
     position?: number;
     /**
-     * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle background region behind the
-     * waveform and as the buffered segment of the fallback bar; non-finite values are ignored.
+     * Buffered media position in seconds, clamped to `0..duration`; non-finite values are ignored. Rendered
+     * according to `bufferedMode` (default `'line'`: a thin marker at the buffered position; `'region'`: full-height
+     * shaded band; `'waveform'`: brighter buffered waveform tier; `'none'`: no indication).
      */
     buffered?: number;
+    /**
+     * How the buffered zone renders. Defaults to `'line'` (thin ~2px vertical marker at the buffered position,
+     * hidden when buffered is `0`, at the right edge when fully buffered). `'region'` restores the full-height
+     * shaded band; `'waveform'` paints no band and splits the waveform into muted, brighter buffered-only and played
+     * tiers; `'none'` renders no buffered indication at all. Reactive; invalid runtime values fall back to `'line'`.
+     */
+    bufferedMode?: WaveformBufferedMode;
     /** Force the seeker into its disabled, non-focusable state even when a duration is available. */
     disabled?: boolean;
     /** Accessible name for the `role="slider"` element. Defaults to `'Audio waveform position'`. */
@@ -41,9 +49,10 @@ type ComponentProps = {
      * map left-to-right across the full seeker width and clip to the played/buffered fraction. Omitted fields and
      * an omitted `paint` prop keep the existing `--kymo-waveform-*` CSS custom property defaults (`wave` ←
      * `--kymo-waveform-wave`, `played` ← `--kymo-waveform-played`, `buffered` ← `--kymo-waveform-buffered`,
-     * `track` ← `--kymo-waveform-track`) so solid-color theming stays backward compatible. Optional `palette`
-     * supplies role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ←
-     * `wave`, `buffered` ← `buffered`). An empty object `{}` uses the CSS-variable defaults.
+     * `track` ← `--kymo-waveform-track`, and the bright `'waveform'` tier ← `--kymo-waveform-buffered-wave`) so
+     * solid-color theming stays backward compatible. Optional `palette` supplies role fallbacks (`played` ←
+     * `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`).
+     * An empty object `{}` uses the CSS-variable defaults.
      */
     paint?: WaveformSeekerPaint;
     /** Additional CSS class appended to the root `.kymo-waveform-seeker` element. */

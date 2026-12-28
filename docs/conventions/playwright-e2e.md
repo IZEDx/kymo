@@ -35,9 +35,11 @@ Do not install a second conflicting Playwright skill.
   canvas stays contained inside the content area beside the sidebar, the absence of a bottom player bar and back
   links, narrow/mobile controls staying visible without horizontal overflow, and no console/page errors.
 - `e2e/waveform.e2e.ts` mounts `WaveformSeeker` in a Vite fixture to cover its props, accessible slider attributes,
-  SVG/fallback rendering, gradient paint in SVG/CSS regions, buffered background region and absence of a bottom border
-  line, pointer drag and hover time, keyboard seeking, disabled/empty states and SSR output. Demo routes only need to
-  cover integration with the shared player. `e2e/video.e2e.ts` mounts the `<Video>` wrapper with a mock scene
+  SVG/fallback rendering, gradient paint in SVG/CSS regions, all four `bufferedMode` renderings (default `line` thin
+  edge marker, `region` full-height band, `waveform` three-path tiers with no full-height block/rect outside clip
+  definitions, `none`) plus buffered edge cases and fallback-bar modes, pointer drag and hover time, keyboard seeking,
+  disabled/empty states and SSR output. Demo routes cover integration with the shared player, the buffered display
+  selector options and the `/waveform` four-mode showcase. `e2e/video.e2e.ts` mounts the `<Video>` wrapper with a mock scene
   context to cover its `type: 'video'` registration, `src`/params/paint/transform precedence and reactive updates,
   no DOM output and SSR output.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not

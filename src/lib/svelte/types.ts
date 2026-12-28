@@ -410,6 +410,18 @@ export type SignalProps = {
 };
 
 /**
+ * How `<WaveformSeeker>` renders the buffered zone (`buffered` prop):
+ * - `'none'`: no buffered indication anywhere (including the fallback bar).
+ * - `'line'` (default): a thin ~2px vertical edge line at the buffered position (right edge at `1`), never a band.
+ * - `'region'`: the full-height shaded buffered background band behind the waveform and the buffered segment of the
+ *   fallback bar.
+ * - `'waveform'`: no block/band; the waveform path is painted in three brightness tiers so buffered-only peaks form a
+ *   brighter segment between played and buffered, while the unbuffered tail stays muted. The fallback bar (no peaks)
+ *   paints a brighter buffered segment under the played bar.
+ */
+export type WaveformBufferedMode = 'none' | 'line' | 'region' | 'waveform';
+
+/**
  * Paint roles for `<WaveformSeeker>`. Every color field accepts `ColorInput` (a color string, `Color` or `Gradient`)
  * and resolves through the core OKLCh ramp; gradients map left-to-right across the entire seeker width so the
  * played clip reveals a stable section of the same ramp as playback advances. Explicit fields win, omitted fields
@@ -430,9 +442,11 @@ export type WaveformSeekerPaint = {
 	 */
 	played?: ColorInput;
 	/**
-	 * Buffered region color or gradient behind the waveform and in the fallback bar (sampled across the full seeker
-	 * width and clipped to the buffered fraction). Palette fallback: `buffered` only. Omitted:
-	 * `--kymo-waveform-buffered` CSS custom property.
+	 * Buffered-zone color or gradient (sampled across the full seeker width). Used by the `'line'` marker, the
+	 * `'region'` band behind the waveform and buffered fallback-bar segment, and as the source paint lightened for
+	 * the bright `'waveform'` tier; the bright tier falls back to the `wave` role lightened toward white when
+	 * omitted. Palette fallback: `buffered` only. Omitted: `--kymo-waveform-buffered` CSS custom property (and
+	 * `--kymo-waveform-buffered-wave` for the bright waveform tier).
 	 */
 	buffered?: ColorInput;
 	/**
@@ -467,10 +481,18 @@ export type WaveformSeekerProps = {
 	/** Current playback position in seconds, clamped to `0..duration` and otherwise treated as `0` when non-finite. */
 	position?: number;
 	/**
-	 * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle progress track behind the
-	 * waveform or bar; non-finite values are ignored.
+	 * Buffered media position in seconds, clamped to `0..duration`; non-finite values are ignored. Rendered
+	 * according to `bufferedMode` (default `'line'`: a thin marker at the buffered position; `'region'`: full-height
+	 * shaded band; `'waveform'`: brighter buffered waveform tier; `'none'`: no indication).
 	 */
 	buffered?: number;
+	/**
+	 * How the buffered zone renders. Defaults to `'line'` (thin ~2px vertical marker at the buffered position,
+	 * hidden when buffered is `0`, at the right edge when fully buffered). `'region'` restores the full-height
+	 * shaded band; `'waveform'` paints no band and splits the waveform into muted, brighter buffered-only and played
+	 * tiers; `'none'` renders no buffered indication at all. Reactive; invalid runtime values fall back to `'line'`.
+	 */
+	bufferedMode?: WaveformBufferedMode;
 	/** Force the seeker into its disabled, non-focusable state even when a duration is available. */
 	disabled?: boolean;
 	/** Accessible name for the `role="slider"` element. Defaults to `'Audio waveform position'`. */

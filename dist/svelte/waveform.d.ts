@@ -1,5 +1,5 @@
 import { type ColorInput } from '../core/paint.js';
-import type { WaveformSeekerPaint } from './types.js';
+import type { WaveformBufferedMode, WaveformSeekerPaint } from './types.js';
 /** Maximum number of peak samples drawn by `WaveformSeeker`; longer inputs are bucketed. */
 export declare const MAX_WAVEFORM_SAMPLES = 400;
 /** Default number of sampled stops used to approximate a Kymo gradient in SVG/CSS; clamped to `2..64`. */
@@ -10,6 +10,10 @@ export declare const KEY_SEEK_SECONDS = 5;
 export declare const PAGE_SEEK_SECONDS = 30;
 /** Minimum interval between pointer-drag seek callbacks in milliseconds. */
 export declare const DRAG_SEEK_INTERVAL_MS = 120;
+/** Default amount (`0..1`) the buffered waveform tier is lightened toward white from its source paint. */
+export declare const WAVEFORM_BUFFERED_LIGHTEN = 0.3;
+/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays brighter than the muted remainder. */
+export declare const WAVEFORM_BUFFERED_MIN_OPACITY = 0.65;
 /**
  * Normalize a peak amplitude list for drawing: non-finite values become `0`, values are converted to magnitudes
  * clamped to `0..1`, and lists longer than `max` are reduced by taking the loudest value in each bucket.
@@ -41,6 +45,42 @@ export declare function isSeekDue(lastSeekAt: number, now: number, interval?: nu
 export declare function formatWaveformTime(seconds: number): string;
 /** Paintable regions of `WaveformSeeker`. */
 export type WaveformPaintRole = 'wave' | 'played' | 'buffered' | 'track';
+/** Whether `value` is one of the supported `WaveformSeeker` buffered display modes. */
+export declare function isWaveformBufferedMode(value: unknown): value is WaveformBufferedMode;
+/** Resolve a buffered mode input to a supported mode, falling back to the `'line'` default. */
+export declare function resolveWaveformBufferedMode(value: unknown): WaveformBufferedMode;
+/** One clipped fraction range of the waveform used by `'waveform'` buffered rendering. */
+export type WaveformBufferedSegment = {
+    /** Start fraction (`0..1`) along the waveform. */
+    start: number;
+    /** Non-zero width fraction of the segment. */
+    width: number;
+};
+/**
+ * Resolve the buffered-but-not-yet-played waveform segment in `'waveform'` mode. Returns `null` when the buffered
+ * fraction does not extend past the played fraction (including `0`), so played content is never duplicated or
+ * darkened and the played tier stays on top.
+ */
+export declare function resolveWaveformBufferedSegment(activeFraction: number, bufferedFraction: number): WaveformBufferedSegment | null;
+/** Resolved rendering details for one `bufferedMode` and the current played/buffered fractions. */
+export type WaveformBufferedPresentation = {
+    /** Normalized mode (`'line'` when the input is omitted or invalid). */
+    mode: WaveformBufferedMode;
+    /** Clamped buffered fraction (`0..1`). */
+    fraction: number;
+    /** Fraction at which to draw the `'line'` edge indicator, or `null` when no line is shown. */
+    lineFraction: number | null;
+    /** Width fraction of the `'region'` band, or `null` when no region is shown. */
+    regionFraction: number | null;
+    /** Clip segment of the bright `'waveform'` tier, or `null` when there is no buffered space past played. */
+    waveSegment: WaveformBufferedSegment | null;
+};
+/**
+ * Resolve how the buffered zone should render for a mode and the current fractions. `'line'` shows a thin marker
+ * at the buffered position (including the right edge at `1`), `'region'` shows the band up to buffered, `'waveform'`
+ * shows the clipped bright waveform segment beyond played, and `'none'` or `buffered <= 0` shows nothing.
+ */
+export declare function resolveWaveformBufferedPresentation(mode: WaveformBufferedMode | null | undefined, activeFraction: number, bufferedFraction: number): WaveformBufferedPresentation;
 /** One sampled stop of a resolved waveform paint ramp. */
 export type WaveformGradientStop = {
     /** Position along the ramp from `0` (left) to `1` (right). */
@@ -82,3 +122,13 @@ export declare function resolveWaveformPaintInput(paint: WaveformSeekerPaint | n
  * on browser sRGB gradient interpolation.
  */
 export declare function resolveWaveformPaint(input: ColorInput, steps?: number): ResolvedWaveformPaint;
+/**
+ * Derive a brighter waveform paint for the buffered-but-not-yet-played tier from a resolved paint role (normally
+ * `paint.buffered`/palette `buffered`, falling back to `paint.wave`). Stops are lightened toward white by `lighten`
+ * (default `WAVEFORM_BUFFERED_LIGHTEN`) and opacity is raised to at least `minOpacity` (default
+ * `WAVEFORM_BUFFERED_MIN_OPACITY`), preserving solid/gradient shape, offsets and gradient background string.
+ */
+export declare function brightenWaveformPaint(input: ResolvedWaveformPaint, options?: {
+    lighten?: number;
+    minOpacity?: number;
+}): ResolvedWaveformPaint;

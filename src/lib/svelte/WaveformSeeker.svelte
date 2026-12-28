@@ -1,13 +1,16 @@
 <script lang="ts">
 	import type { ColorInput } from '../core/paint.js';
-	import type { WaveformSeekerPaint } from './types.js';
+	import type { WaveformBufferedMode, WaveformSeekerPaint } from './types.js';
 	import {
+		brightenWaveformPaint,
 		buildWaveformPath,
 		fractionAtClientX,
 		fractionAtTime,
 		formatWaveformTime,
 		isSeekDue,
 		normalizeWaveformPeaks,
+		resolveWaveformBufferedMode,
+		resolveWaveformBufferedPresentation,
 		resolveWaveformPaint,
 		resolveWaveformPaintInput,
 		seekTargetForKey,
@@ -27,10 +30,18 @@
 		/** Current playback position in seconds, clamped to `0..duration` and otherwise treated as `0` when non-finite. */
 		position?: number;
 		/**
-		 * Buffered media position in seconds, clamped to `0..duration`. Drawn as a subtle background region behind the
-		 * waveform and as the buffered segment of the fallback bar; non-finite values are ignored.
+		 * Buffered media position in seconds, clamped to `0..duration`; non-finite values are ignored. Rendered
+		 * according to `bufferedMode` (default `'line'`: a thin marker at the buffered position; `'region'`: full-height
+		 * shaded band; `'waveform'`: brighter buffered waveform tier; `'none'`: no indication).
 		 */
 		buffered?: number;
+		/**
+		 * How the buffered zone renders. Defaults to `'line'` (thin ~2px vertical marker at the buffered position,
+		 * hidden when buffered is `0`, at the right edge when fully buffered). `'region'` restores the full-height
+		 * shaded band; `'waveform'` paints no band and splits the waveform into muted, brighter buffered-only and played
+		 * tiers; `'none'` renders no buffered indication at all. Reactive; invalid runtime values fall back to `'line'`.
+		 */
+		bufferedMode?: WaveformBufferedMode;
 		/** Force the seeker into its disabled, non-focusable state even when a duration is available. */
 		disabled?: boolean;
 		/** Accessible name for the `role="slider"` element. Defaults to `'Audio waveform position'`. */
@@ -56,9 +67,10 @@
 		 * map left-to-right across the full seeker width and clip to the played/buffered fraction. Omitted fields and
 		 * an omitted `paint` prop keep the existing `--kymo-waveform-*` CSS custom property defaults (`wave` ←
 		 * `--kymo-waveform-wave`, `played` ← `--kymo-waveform-played`, `buffered` ← `--kymo-waveform-buffered`,
-		 * `track` ← `--kymo-waveform-track`) so solid-color theming stays backward compatible. Optional `palette`
-		 * supplies role fallbacks (`played` ← `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ←
-		 * `wave`, `buffered` ← `buffered`). An empty object `{}` uses the CSS-variable defaults.
+		 * `track` ← `--kymo-waveform-track`, and the bright `'waveform'` tier ← `--kymo-waveform-buffered-wave`) so
+		 * solid-color theming stays backward compatible. Optional `palette` supplies role fallbacks (`played` ←
+		 * `played`/`foreground`/`accent`, `track` ← `track`/`background`, `wave` ← `wave`, `buffered` ← `buffered`).
+		 * An empty object `{}` uses the CSS-variable defaults.
 		 */
 		paint?: WaveformSeekerPaint;
 		/** Additional CSS class appended to the root `.kymo-waveform-seeker` element. */
@@ -75,6 +87,7 @@
 		duration = 0,
 		position = 0,
 		buffered = 0,
+		bufferedMode = 'line',
 		disabled = false,
 		label = 'Audio waveform position',
 		onseek,
@@ -87,6 +100,8 @@
 	const clipId = $props.id();
 	const waveGradientId = `${clipId}-wave-gradient`;
 	const playedGradientId = `${clipId}-played-gradient`;
+	const bufferedClipId = `${clipId}-buffered-clip`;
+	const bufferedWaveGradientId = `${clipId}-buffered-wave-gradient`;
 	let root = $state<HTMLElement | null>(null);
 	let dragging = $state(false);
 	let dragFraction = $state(0);
@@ -110,6 +125,10 @@
 		dragging ? timeAtFraction(dragFraction, safeDuration) : safePosition
 	);
 	const bufferedFraction = $derived(fractionAtTime(safeBuffered, safeDuration));
+	const bufferedModeValue = $derived(resolveWaveformBufferedMode(bufferedMode));
+	const bufferedPresentation = $derived(
+		resolveWaveformBufferedPresentation(bufferedModeValue, activeFraction, bufferedFraction)
+	);
 	const hoverTime = $derived(
 		hoverFraction === null ? null : timeAtFraction(hoverFraction, safeDuration)
 	);
@@ -127,6 +146,13 @@
 	const bufferedPaint = $derived(
 		bufferedInput === undefined ? null : resolveWaveformPaint(bufferedInput)
 	);
+	const bufferedWavePaint = $derived(
+		bufferedPaint !== null
+			? brightenWaveformPaint(bufferedPaint)
+			: wavePaint !== null
+				? brightenWaveformPaint(wavePaint)
+				: null
+	);
 	const trackPaint = $derived(trackInput === undefined ? null : resolveWaveformPaint(trackInput));
 	const waveFillStyle = $derived(
 		wavePaint === null
@@ -138,6 +164,13 @@
 			? undefined
 			: `fill: ${playedPaint.gradient ? `url(#${playedGradientId})` : playedPaint.css}`
 	);
+	const bufferedWaveFillStyle = $derived(
+		bufferedWavePaint === null
+			? undefined
+			: `fill: ${bufferedWavePaint.gradient ? `url(#${bufferedWaveGradientId})` : bufferedWavePaint.css}`
+	);
+	const bufferedSegmentStart = $derived((bufferedPresentation.waveSegment?.start ?? 0) * 100);
+	const bufferedSegmentWidth = $derived((bufferedPresentation.waveSegment?.width ?? 0) * 100);
 	const trackStyle = $derived(
 		trackPaint === null ? undefined : `background: ${trackPaint.background}`
 	);
@@ -150,6 +183,12 @@
 		}
 		const span = 100 / fraction;
 		return `width: ${width}; background: ${resolved.background}; background-size: ${span}% 100%; background-repeat: no-repeat`;
+	}
+
+	function lineStyle(fraction: number, resolved: ResolvedWaveformPaint | null): string {
+		const left = `left: ${fraction * 100}%`;
+		if (resolved === null) return left;
+		return `${left}; background: ${resolved.background}`;
 	}
 
 	function fractionFromPointer(event: PointerEvent): number {
@@ -247,10 +286,10 @@
 		onkeydown={handleKeyDown}
 	>
 		{#if path}
-			{#if bufferedFraction > 0}
+			{#if bufferedPresentation.regionFraction !== null}
 				<div
 					class="kymo-waveform-buffered-region"
-					style={regionStyle(bufferedFraction, bufferedPaint)}
+					style={regionStyle(bufferedPresentation.regionFraction, bufferedPaint)}
 					aria-hidden="true"
 				></div>
 			{/if}
@@ -283,6 +322,49 @@
 				{/if}
 				<path d={path} style={waveFillStyle}></path>
 			</svg>
+			{#if bufferedPresentation.waveSegment}
+				<svg
+					class="kymo-waveform-svg kymo-waveform-buffered-wave"
+					viewBox="0 0 100 100"
+					preserveAspectRatio="none"
+					aria-hidden="true"
+					focusable="false"
+				>
+					<defs>
+						<clipPath id={bufferedClipId}>
+							<rect
+								x={bufferedSegmentStart}
+								y="0"
+								width={bufferedSegmentWidth}
+								height="100"
+							></rect>
+						</clipPath>
+						{#if bufferedWavePaint?.gradient}
+							<linearGradient
+								id={bufferedWaveGradientId}
+								gradientUnits="userSpaceOnUse"
+								x1="0"
+								y1="0"
+								x2="100"
+								y2="0"
+							>
+								{#each bufferedWavePaint.stops as stop (stop.offset)}
+									<stop
+										offset={stop.offset}
+										stop-color={stop.color}
+										stop-opacity={stop.opacity}
+									></stop>
+								{/each}
+							</linearGradient>
+						{/if}
+					</defs>
+					<path
+						d={path}
+						clip-path={`url(#${bufferedClipId})`}
+						style={bufferedWaveFillStyle}
+					></path>
+				</svg>
+			{/if}
 			<svg
 				class="kymo-waveform-svg kymo-waveform-played"
 				viewBox="0 0 100 100"
@@ -317,10 +399,15 @@
 			</svg>
 		{:else}
 			<div class="kymo-waveform-bar" style={trackStyle} aria-hidden="true">
-				{#if bufferedFraction > 0}
+				{#if bufferedPresentation.regionFraction !== null}
 					<div
 						class="kymo-waveform-bar-buffered"
-						style={regionStyle(bufferedFraction, bufferedPaint)}
+						style={regionStyle(bufferedPresentation.regionFraction, bufferedPaint)}
+					></div>
+				{:else if bufferedPresentation.mode === 'waveform' && bufferedPresentation.fraction > 0}
+					<div
+						class="kymo-waveform-bar-buffered kymo-waveform-bar-buffered-wave"
+						style={regionStyle(bufferedPresentation.fraction, bufferedWavePaint)}
 					></div>
 				{/if}
 				<div
@@ -328,6 +415,14 @@
 					style={regionStyle(activeFraction, playedPaint)}
 				></div>
 			</div>
+		{/if}
+
+		{#if bufferedPresentation.lineFraction !== null}
+			<div
+				class="kymo-waveform-buffer-line"
+				style={lineStyle(bufferedPresentation.lineFraction, bufferedPaint)}
+				aria-hidden="true"
+			></div>
 		{/if}
 
 		<div
@@ -404,6 +499,24 @@
 		color: var(--kymo-waveform-played, #7c8cf8);
 	}
 
+	.kymo-waveform-buffered-wave {
+		color: var(
+			--kymo-waveform-buffered-wave,
+			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 55%, #ffffff)
+		);
+	}
+
+	.kymo-waveform-buffer-line {
+		position: absolute;
+		top: 2px;
+		bottom: 2px;
+		width: 2px;
+		border-radius: 2px;
+		background: var(--kymo-waveform-buffered, rgba(255, 255, 255, 0.16));
+		transform: translateX(-100%);
+		pointer-events: none;
+	}
+
 	.kymo-waveform-buffered-region {
 		position: absolute;
 		top: 0;
@@ -437,6 +550,13 @@
 
 	.kymo-waveform-bar-buffered {
 		background: var(--kymo-waveform-buffered, rgba(255, 255, 255, 0.16));
+	}
+
+	.kymo-waveform-bar-buffered-wave {
+		background: var(
+			--kymo-waveform-buffered-wave,
+			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 55%, #ffffff)
+		);
 	}
 
 	.kymo-waveform-bar-played {

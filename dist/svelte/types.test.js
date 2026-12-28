@@ -241,11 +241,13 @@ describe('WaveformSeekerProps', () => {
             track: '#111111',
             palette: { foreground: gradient(['#22d3ee', '#a78bfa']) }
         };
+        const modes = ['none', 'line', 'region', 'waveform'];
         const full = {
             peaks: [0, 0.5, 1],
             duration: 120,
             position: 30,
             buffered: 60,
+            bufferedMode: 'waveform',
             disabled: false,
             label: 'Playback position',
             playedGradient: gradient(['#22d3ee', '#a78bfa']),
@@ -266,7 +268,9 @@ describe('WaveformSeekerProps', () => {
             onseek: (seconds) => void seconds
         };
         const emptyPaint = { onseek: () => undefined, paint: {} };
+        expect(modes).toHaveLength(4);
         expect(full.peaks).toHaveLength(3);
+        expect(full.bufferedMode).toBe('waveform');
         expect(full.paint?.played).toBe(paint.played);
         expect(full.playedGradient).toBeDefined();
         expect(solidPlayed.playedGradient).toBe('#ff0000');
@@ -300,6 +304,11 @@ describe('WaveformSeekerProps', () => {
             // @ts-expect-error -- playedGradient must be a ColorInput.
             playedGradient: 2
         };
+        const badBufferedMode = {
+            onseek: () => undefined,
+            // @ts-expect-error -- bufferedMode must be one of none, line, region or waveform.
+            bufferedMode: 'band'
+        };
         expect([
             missingSeek,
             badPeaks,
@@ -308,7 +317,8 @@ describe('WaveformSeekerProps', () => {
             badPaint,
             badPaintColor,
             badPaintField,
-            badPlayedGradient
-        ]).toHaveLength(8);
+            badPlayedGradient,
+            badBufferedMode
+        ]).toHaveLength(9);
     });
 });

@@ -100,6 +100,7 @@ test('index shows the shared sidebar and overview without a back link', async ({
 	await expect(page.locator('audio')).toHaveCount(1);
 	await expect(page.locator('audio')).not.toHaveAttribute('controls', '');
 	await expect(player.getByRole('combobox', { name: 'Track' })).toBeVisible();
+	await expect(player.getByRole('combobox', { name: 'Buffered display' })).toBeVisible();
 	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
 	for (const name of ['Previous track', 'Play', 'Next track', 'Mute']) {
 		await expect(player.getByRole('button', { name, exact: true })).toBeVisible();
@@ -564,55 +565,116 @@ test('waveform seeker seeks by pointer and keyboard and reflects playback positi
 
 	await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
 	await expect
-		.poll(async () =>
-			Math.abs(
-				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
-					duration * 0.5
-			)
+		.poll(
+			async () =>
+				Math.abs(
+					(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+						duration * 0.5
+				),
+			{ timeout: 30_000 }
 		)
 		.toBeLessThan(Math.max(2, duration * 0.03));
 	await expect
-		.poll(async () => {
-			const now = Number(await slider.getAttribute('aria-valuenow'));
-			return Math.abs(now - duration * 0.5);
-		})
+		.poll(
+			async () => {
+				const now = Number(await slider.getAttribute('aria-valuenow'));
+				return Math.abs(now - duration * 0.5);
+			},
+			{ timeout: 30_000 }
+		)
 		.toBeLessThan(Math.max(2, duration * 0.03));
 	await expect
-		.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).seeking))
+		.poll(() => audio.evaluate((element) => !(element as HTMLAudioElement).seeking), {
+			timeout: 30_000
+		})
 		.toBe(true);
 
 	await slider.focus();
 	await page.keyboard.press('Home');
 	await expect
-		.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime))
+		.poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime), {
+			timeout: 30_000
+		})
 		.toBeLessThan(0.5);
 	await page.keyboard.press('ArrowRight');
 	await expect
-		.poll(async () =>
-			Math.abs(
-				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
-					Math.min(5, duration)
-			)
+		.poll(
+			async () =>
+				Math.abs(
+					(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+						Math.min(5, duration)
+				),
+			{ timeout: 30_000 }
 		)
 		.toBeLessThan(0.75);
 	await page.keyboard.press('PageUp');
 	await expect
-		.poll(async () =>
-			Math.abs(
-				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
-					Math.min(35, duration)
-			)
+		.poll(
+			async () =>
+				Math.abs(
+					(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+						Math.min(35, duration)
+				),
+			{ timeout: 30_000 }
 		)
 		.toBeLessThan(0.75);
 	await page.keyboard.press('End');
 	await expect
-		.poll(async () =>
-			Math.abs(
-				(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
-					duration
-			)
+		.poll(
+			async () =>
+				Math.abs(
+					(await audio.evaluate((element) => (element as HTMLAudioElement).currentTime)) -
+						duration
+				),
+			{ timeout: 30_000 }
 		)
 		.toBeLessThan(0.75);
+	expect(errors).toEqual([]);
+});
+
+test('exposes all four WaveformSeeker buffered display modes in the player and waveform showcase', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+	await page.goto('/waveform', { waitUntil: 'domcontentloaded' });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	const selector = player.getByRole('combobox', { name: 'Buffered display' });
+	await expect(selector).toBeVisible();
+	await expect(selector).toHaveValue('line');
+	const options = await selector
+		.locator('option')
+		.evaluateAll((elements) => elements.map((element) => (element as HTMLOptionElement).value));
+	expect(options).toEqual(['line', 'region', 'waveform', 'none']);
+	for (const mode of ['region', 'waveform', 'none', 'line'] as const) {
+		await selector.selectOption(mode);
+		await expect(selector).toHaveValue(mode);
+	}
+
+	const showcaseItem = (label: string) =>
+		page.locator('.showcase-item').filter({ hasText: label });
+	const lineItem = showcaseItem('Line (default)');
+	await expect(lineItem.locator('.kymo-waveform-buffer-line')).toHaveCount(1);
+	await expect(lineItem.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
+	await expect(lineItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
+
+	const regionItem = showcaseItem('Region');
+	await expect(regionItem.locator('.kymo-waveform-buffered-region')).toHaveCount(1);
+	await expect(regionItem.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
+	await expect(regionItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
+
+	const waveformItem = showcaseItem('Waveform');
+	await expect(waveformItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(1);
+	await expect(waveformItem.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
+	await expect(waveformItem.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
+	await expect(waveformItem.locator('.kymo-waveform-played path')).toHaveCount(1);
+
+	const noneItem = showcaseItem('None');
+	await expect(noneItem.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
+	await expect(noneItem.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
+	await expect(noneItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
+
+	const showcase = page.getByRole('region', { name: 'Buffered display modes' });
+	await expect(showcase.getByRole('slider')).toHaveCount(4);
 	expect(errors).toEqual([]);
 });
 

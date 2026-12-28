@@ -348,15 +348,19 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   `Text`'s `src`/`text` props override their `params` fields only when explicitly provided (including explicit `''`
   to clear; omitted leaves the param intact).
 - `WaveformSeeker.svelte` is a standalone controlled seeker exported from `kymo/svelte`: props `peaks`
-  (normalized amplitudes), `duration`, `position`, `buffered`, `disabled`, `label`, required `onseek`, optional
+  (normalized amplitudes), `duration`, `position`, `buffered`, `bufferedMode` (`WaveformBufferedMode = 'none' |
+'line' | 'region' | 'waveform'`, default `'line'`), `disabled`, `label`, required `onseek`, optional
   `playedGradient` (`ColorInput`) and `paint` (`WaveformSeekerPaint` with `wave`/`played`/`buffered`/`track`
   `ColorInput` fields plus optional `palette` role fallbacks), `class` and `style`. Pure helpers in `src/lib/svelte/waveform.ts` normalize/bucket peaks, build the
-  mirrored SVG path, resolve paint inputs through the core OKLCh ramp into sampled gradient stops/CSS and convert
+  mirrored SVG path, resolve paint inputs through the core OKLCh ramp into sampled gradient stops/CSS, resolve
+  buffered mode presentation/segments and brighten the buffered waveform tier, and convert
   pointer/time fractions, resolve keyboard targets, throttle drag seeks and format clocks. It renders a `role="slider"`
-  with pointer click/drag and keyboard seeking, time readouts, hover time, a buffered background region behind the
-  waveform, a fallback bar when peaks are absent, and SVG `<linearGradient>`/CSS gradient paint for supplied
-  `ColorInput` gradients (solid colors and omitted paint fields fall back to `--kymo-waveform-*` CSS custom properties).
-  It has no audio-element, analyzer or icon dependency.
+  with pointer click/drag and keyboard seeking, time readouts, hover time, a fallback bar when peaks are absent, and
+  SVG `<linearGradient>`/CSS gradient paint for supplied `ColorInput` gradients (solid colors and omitted paint fields
+  fall back to `--kymo-waveform-*` CSS custom properties). Buffered display defaults to a thin ~2px vertical edge line
+  at the buffered position (`'region'` restores the full-height shaded band, `'waveform'` paints muted/brighter
+  buffered-only/played waveform tiers with no full-height block, and `'none'` renders nothing; the fallback bar honors
+  all four modes). It has no audio-element, analyzer or icon dependency.
 - `useMediaAnalyzer(media, options)` is a `.svelte.ts` rune module implementing the local `MaybeGetter<T>` getter
   convention without `runed`: it accepts static values or getters, read inside effects so reactive inputs stay
   tracked. Creation-time inputs (`media`, `context`, `clock`) rebuild/dispose the analyzer; `fftSize`,
@@ -372,9 +376,11 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   (`src/routes/DemoPlayer.svelte`) owns controls for the single hidden `<audio preload="auto">` element (no native
   controls): a selector for all four tracks in `static/tracks/` (metadata via `DEMO_TRACKS` with base-aware `asset()`
   URLs; see [CREDITS.md](../CREDITS.md)) plus an `Open local file…` option backed by a hidden `audio/*` input,
-  `WaveformSeeker` fed by the low-resolution pre-analysis peak tier, previous/play-pause/next transport wrapping at
+  `WaveformSeeker` fed by the low-resolution pre-analysis peak tier, a buffered display mode selector
+  (`line`/`region`/`waveform`/`none`), previous/play-pause/next transport wrapping at
   the ends, and a volume icon button that toggles mute plus a slider expanded on hover/focus and visible on coarse
-  pointers; mute preserves the previous volume. Demo chrome imports
+  pointers; mute preserves the previous volume. The `/waveform` route also shows a four-mode `WaveformSeeker`
+  showcase. Demo chrome imports
   icons per-icon from `@lucide/svelte` as a dev dependency (see
   [conventions/lucide-svelte.md](conventions/lucide-svelte.md)); the library bundle has no icon dependency. The layout
   exposes the audio element as a live getter through `createContext<() => HTMLAudioElement | null>()` in

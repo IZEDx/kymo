@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { color, gradient, resolveColor, sampleColor, toHex } from '../core/paint.js';
-import { DRAG_SEEK_INTERVAL_MS, KEY_SEEK_SECONDS, MAX_WAVEFORM_SAMPLES, PAGE_SEEK_SECONDS, WAVEFORM_GRADIENT_STEPS, buildWaveformPath, fractionAtClientX, fractionAtTime, formatWaveformTime, isSeekDue, normalizeWaveformPeaks, resolveWaveformPaint, resolveWaveformPaintInput, seekTargetForKey, timeAtFraction } from './waveform.js';
+import { DRAG_SEEK_INTERVAL_MS, KEY_SEEK_SECONDS, MAX_WAVEFORM_SAMPLES, PAGE_SEEK_SECONDS, WAVEFORM_BUFFERED_LIGHTEN, WAVEFORM_BUFFERED_MIN_OPACITY, WAVEFORM_GRADIENT_STEPS, brightenWaveformPaint, buildWaveformPath, fractionAtClientX, fractionAtTime, formatWaveformTime, isSeekDue, isWaveformBufferedMode, normalizeWaveformPeaks, resolveWaveformBufferedMode, resolveWaveformBufferedPresentation, resolveWaveformBufferedSegment, resolveWaveformPaint, resolveWaveformPaintInput, seekTargetForKey, timeAtFraction } from './waveform.js';
 describe('normalizeWaveformPeaks', () => {
     test('returns null for missing or empty peak lists', () => {
         expect(normalizeWaveformPeaks(null)).toBeNull();
@@ -237,5 +237,110 @@ describe('resolveWaveformPaint', () => {
         expect(invalid.gradient).toBe(false);
         expect(invalid.stops[0]?.color).toBe('#7c8cf8');
         expect(invalid.stops[0]?.opacity).toBe(1);
+    });
+});
+describe('buffered display modes', () => {
+    test('validates and normalizes buffered modes with line as the default', () => {
+        expect(isWaveformBufferedMode('none')).toBe(true);
+        expect(isWaveformBufferedMode('line')).toBe(true);
+        expect(isWaveformBufferedMode('region')).toBe(true);
+        expect(isWaveformBufferedMode('waveform')).toBe(true);
+        expect(isWaveformBufferedMode('band')).toBe(false);
+        expect(isWaveformBufferedMode(undefined)).toBe(false);
+        expect(resolveWaveformBufferedMode(undefined)).toBe('line');
+        expect(resolveWaveformBufferedMode('region')).toBe('region');
+        expect(resolveWaveformBufferedMode('bogus')).toBe('line');
+    });
+    test('resolves line, region and waveform presentations for all four modes', () => {
+        expect(resolveWaveformBufferedPresentation('none', 0.25, 0.5)).toEqual({
+            mode: 'none',
+            fraction: 0.5,
+            lineFraction: null,
+            regionFraction: null,
+            waveSegment: null
+        });
+        expect(resolveWaveformBufferedPresentation('line', 0.25, 0.5)).toEqual({
+            mode: 'line',
+            fraction: 0.5,
+            lineFraction: 0.5,
+            regionFraction: null,
+            waveSegment: null
+        });
+        expect(resolveWaveformBufferedPresentation('region', 0.25, 0.5)).toEqual({
+            mode: 'region',
+            fraction: 0.5,
+            lineFraction: null,
+            regionFraction: 0.5,
+            waveSegment: null
+        });
+        expect(resolveWaveformBufferedPresentation('waveform', 0.25, 0.5)).toEqual({
+            mode: 'waveform',
+            fraction: 0.5,
+            lineFraction: null,
+            regionFraction: null,
+            waveSegment: { start: 0.25, width: 0.25 }
+        });
+        // Default/invalid mode behaves like line.
+        expect(resolveWaveformBufferedPresentation(undefined, 0.25, 0.5).lineFraction).toBe(0.5);
+        expect(resolveWaveformBufferedPresentation('bogus', 0.25, 0.5).mode).toBe('line');
+    });
+    test('hides buffered geometry at zero and caps fractions at the track ends', () => {
+        for (const mode of ['line', 'region', 'waveform']) {
+            expect(resolveWaveformBufferedPresentation(mode, 0.25, 0)).toEqual({
+                mode,
+                fraction: 0,
+                lineFraction: null,
+                regionFraction: null,
+                waveSegment: null
+            });
+        }
+        const full = resolveWaveformBufferedPresentation('line', 0.25, 1.5);
+        expect(full.fraction).toBe(1);
+        expect(full.lineFraction).toBe(1);
+        const region = resolveWaveformBufferedPresentation('region', 0.25, -1);
+        expect(region.regionFraction).toBeNull();
+    });
+    test('waveform tier only covers buffered space beyond played', () => {
+        expect(resolveWaveformBufferedSegment(0.25, 0.5)).toEqual({ start: 0.25, width: 0.25 });
+        expect(resolveWaveformBufferedSegment(0, 0.5)).toEqual({ start: 0, width: 0.5 });
+        expect(resolveWaveformBufferedSegment(0.5, 1)).toEqual({ start: 0.5, width: 0.5 });
+        expect(resolveWaveformBufferedSegment(0.5, 0.5)).toBeNull();
+        expect(resolveWaveformBufferedSegment(0.75, 0.5)).toBeNull();
+        expect(resolveWaveformBufferedSegment(0.25, 0)).toBeNull();
+        expect(resolveWaveformBufferedSegment(Number.NaN, 0.5)).toEqual({ start: 0, width: 0.5 });
+        expect(resolveWaveformBufferedSegment(0.5, 2)).toEqual({ start: 0.5, width: 0.5 });
+        expect(resolveWaveformBufferedPresentation('waveform', 0.75, 0.5).waveSegment).toBeNull();
+    });
+    test('brightens solid and gradient paint for the buffered waveform tier', () => {
+        const wave = resolveWaveformPaint(color('#8b93b5', { opacity: 0.45 }));
+        const bright = brightenWaveformPaint(wave);
+        expect(bright.gradient).toBe(false);
+        expect(bright.stops).toHaveLength(1);
+        expect(bright.stops[0]?.opacity).toBe(WAVEFORM_BUFFERED_MIN_OPACITY);
+        expect(bright.stops[0]?.opacity).toBeGreaterThan(wave.stops[0]?.opacity ?? 0);
+        expect(bright.stops[0]?.color).not.toBe(wave.stops[0]?.color);
+        expect(bright.css).toBe(bright.background);
+        expect(bright.key).toContain(':buffered');
+        const baseRgb = [0x8b / 255, 0x93 / 255, 0xb5 / 255];
+        const expected = baseRgb.map((channel) => Math.round((channel + (1 - channel) * WAVEFORM_BUFFERED_LIGHTEN) * 255));
+        expect(bright.stops[0]?.color).toBe(`#${expected.map((value) => value.toString(16).padStart(2, '0')).join('')}`);
+        const gradientPaint = resolveWaveformPaint(gradient([
+            { color: '#112233', at: 0 },
+            { color: '#445566', at: 1 }
+        ], { opacity: 0.4 }), 4);
+        const brightGradient = brightenWaveformPaint(gradientPaint, {
+            lighten: 0.5,
+            minOpacity: 0.9
+        });
+        expect(brightGradient.gradient).toBe(true);
+        expect(brightGradient.stops).toHaveLength(4);
+        expect(brightGradient.stops.every((stop) => stop.opacity === 0.9)).toBe(true);
+        expect(brightGradient.background.startsWith('linear-gradient(90deg, ')).toBe(true);
+        expect(brightGradient.background).toContain('%');
+        // A bright opaque paint is not dimmed, and non-finite options clamp safely.
+        const alreadyBright = resolveWaveformPaint('#ffffff');
+        expect(brightenWaveformPaint(alreadyBright).stops[0]?.opacity).toBe(1);
+        expect(brightenWaveformPaint(alreadyBright, { lighten: Number.NaN, minOpacity: 99 }).stops[0]
+            ?.opacity).toBe(1);
     });
 });
