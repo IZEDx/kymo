@@ -23,19 +23,15 @@ implementation changes, update the architecture; change a decision only when the
 
 **Context.** Multiple scenes and layers need spectrum, waveform, stereo and pre-analysis data without repeating FFTs.
 
-**Decision.** One analyzer per audio source owns the transform configuration (default window 16384, configurable) and
-one shared analysis pass. One or dual/per-channel FFTs are acceptable; the choice is driven by measured performance.
-Layers declare their own `view` schema and opt into folded spectral readings via `data.spectrum`; the engine reuses
-one ref-counted `AnalyzerView` per distinct normalized spectral view and allocates none for non-spectral layers. Mix
-spectrum comes from the mix tap, not an average of channel spectra; side is `|L - R| / 2`.
+**Decision.** One analyzer per audio source owns the transform configuration (default window 16384, configurable) and one shared analysis pass. One or dual/per-channel FFTs are acceptable; the choice is driven by measured performance.
+Layers declare their own `view` schema and opt into folded spectral readings via `data.spectrum`; the engine reuses one ref-counted `AnalyzerView` per distinct normalized spectral view and allocates none for non-spectral layers.
+Mix spectrum comes from the mix tap, not an average of channel spectra; side is `|L - R| / 2`.
 
-**Why.** Native `AnalyserNode` taps, per-bin weighting before peak-in-band folding, one real-time smoothing stage
-and NaN-safe clamping are proven low-cost patterns. The strict "single FFT call" reading was rejected because the
-rule is that work which does not need repeating is computed once per source.
+**Why.** Native `AnalyserNode` taps, per-bin weighting before peak-in-band folding, one real-time smoothing stage and NaN-safe clamping are proven low-cost patterns.
+The strict "single FFT call" reading was rejected because the rule is that work which does not need repeating is computed once per source.
 
-**Alternatives and consequences.** An AudioWorklet/custom FFT backend is deferred because it adds packaging and
-audio-thread deadline risk without measured need. The transform source sits behind an interface so a single-FFT or
-worklet backend can replace native taps later. Low-frequency resolution remains bounded by the chosen FFT size.
+**Alternatives and consequences.** An AudioWorklet/custom FFT backend is deferred because it adds packaging and audio-thread deadline risk without measured need.
+The transform source sits behind an interface so a single-FFT or worklet backend can replace native taps later. Low-frequency resolution remains bounded by the chosen FFT size.
 
 ## Native analyser taps, AudioWorklet deferred
 
@@ -44,16 +40,13 @@ worklet backend can replace native taps later. Low-frequency resolution remains 
 
 **Context.** The analyzer needs spectrum, waveform, loudness and spatial data from one source.
 
-**Decision.** Use native `AnalyserNode` taps (mix plus split left/right) for v1 and pull them on the frame loop. Do not
-put the base analyzer in an AudioWorklet yet. Leave the transform source and time-domain capture behind interfaces so a
-future worklet can be added.
+**Decision.** Use native `AnalyserNode` taps (mix plus split left/right) for v1 and pull them on the frame loop. Do not put the base analyzer in an AudioWorklet yet.
+Leave the transform source and time-domain capture behind interfaces so a future worklet can be added.
 
-**Why.** Native FFT runs in the browser audio engine, needs no worklet bundling/CSP/SAB, and fits a rAF pull model.
-A JavaScript FFT in the worklet competes for the render quantum deadline.
+**Why.** Native FFT runs in the browser audio engine, needs no worklet bundling/CSP/SAB, and fits a rAF pull model. A JavaScript FFT in the worklet competes for the render quantum deadline.
 
-**Alternatives and consequences.** A future metering-only worklet or a single-complex-FFT worklet backend remains
-possible. The beat-synced scope needs a rolling time-domain buffer longer than one analysis window; the analyzer owns
-that buffer.
+**Alternatives and consequences.** A future metering-only worklet or a single-complex-FFT worklet backend remains possible.
+The beat-synced scope needs a rolling time-domain buffer longer than one analysis window; the analyzer owns that buffer.
 
 ## Loudness deferred to the backlog
 
@@ -65,24 +58,20 @@ that buffer.
 **Decision.** Defer loudness detection and the loudness layer to the backlog. Leave an extensible signal registry and
 analyzer extension seam so a later loudness meter can request loudness signals computed once by the analyzer.
 
-**Why.** The initial scope deliberately stays smaller. The researched standard is ITU-R BS.1770-5 with
-EBU R 128 v5.0 (momentary/short-term ungated, integrated gated, 4x oversampled true peak, LRA) and should not be
-reopened when implemented.
+**Why.** The initial scope deliberately stays smaller.
+The researched standard is ITU-R BS.1770-5 with EBU R 128 v5.0 (momentary/short-term ungated, integrated gated, 4x oversampled true peak, LRA) and should not be reopened when implemented.
 
-**Alternatives and consequences.** No loudness demo or milestone in v1. When added, use one shared streaming DSP core
-for offline and live measurements.
+**Alternatives and consequences.** No loudness demo or milestone in v1. When added, use one shared streaming DSP core for offline and live measurements.
 
 ## Flexible multi-resolution peaks
 
 - **Date:** 2026-12-19
 - **Status:** accepted
 
-**Context.** A seeker or small waveform needs few peaks, while a running lookahead or beat-synced waveform display
-needs much higher resolution.
+**Context.** A seeker or small waveform needs few peaks, while a running lookahead or beat-synced waveform display needs much higher resolution.
 
-**Decision.** Pre-analysis peaks are multi-resolution. The generator accepts requested resolutions/tiers and returns
-multiple peak tracks; consumers pick the tier they need. Low-resolution and high-resolution tracks can be generated
-in one ingestion pass.
+**Decision.** Pre-analysis peaks are multi-resolution. The generator accepts requested resolutions/tiers and returns multiple peak tracks; consumers pick the tier they need.
+Low-resolution and high-resolution tracks can be generated in one ingestion pass.
 
 **Why.** Peak resolution should follow the display use case rather than forcing one global resolution or
 duplicating decoding.
@@ -795,3 +784,16 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Why.** Generic engine effects avoid per-layer shader code, and one typed tempo-synced signal covers subdivided deterministic LFO shapes.
 
 **Alternatives and consequences.** `beatPhase` and `LayerFrame.beatPhase` are removed with no alias; callers use `'lfo'` or `frame.signal('lfo')`. Separate effect metadata/catalogue APIs and stateful/random LFOs were rejected for scope and determinism.
+
+## Radial spectrum seam blending
+
+- **Date:** 2026-12-29
+- **Status:** accepted
+
+**Context.** The radial spectrum's left/right halves meet at the top/bottom joins, where switching channels and colour ramps jumped whenever stereo channels differed.
+
+**Decision.** Blend channel levels and colour ramps across a smoothstep angular band (`RADIAL_SEAM_WIDTH = 0.05` of each half-circle) near both joins to a shared 50/50 midpoint, preserving pure left/right channels away from the seam; bars use the same height blend without changing 18% gaps. Pure helpers in `src/lib/render/layers/radial-helpers.ts` mirror the shader constants/formulas.
+
+**Why.** Both halves already share the same band coordinate at the joins, so only the channel/ramp switch caused the step; a narrow blend keeps stereo separation and frequency orientation intact.
+
+**Alternatives and consequences.** Hard channel switching, flattening to mono, and remapping the angular coordinate were rejected. Only ~5% of each half near the joins is blended; curve styles, bars/gapped, radius/mirror/gain and resting ring/cover behavior stay intact.

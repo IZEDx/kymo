@@ -272,11 +272,14 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
       labels, dB lines/labels at configurable step on both/left/right sides, responsive label thinning; spectrum data
       is drawn into the same plot rectangle; grid colors/visibility/minor opacity/db step come from paint).
     - `radial-spectrum` (spectral view; stereo split left/right halves plus mix around a circle; styles including
-      bars and `gapped` arrangement; radius/mirror/gain params; optional `cover` image URL rendered as a textured mesh
-      clipped to the same clamped inner radius, centre-cropped aspect-preserving cover fit, beneath traces/ring,
-      follows layer transform/effects; async image texture lifecycle disposes stale loads/textures and reports errors
-      through the layer error path; resting-ring paint is drawn only in curve modes, and bars/gapped rendering ignores
-      both `restingRing` and `thickness`).
+      bars and `gapped` arrangement; radius/mirror/gain params; left/right channel levels and colour ramps blend across
+      a smoothstep angular band near the top/bottom joins to a shared 50/50 seam midpoint while stereo separation stays
+      intact away from the seam, with pure angular/seam helpers in `src/lib/render/layers/radial-helpers.ts` matching
+      the shader; optional `cover` image URL rendered as a textured mesh clipped to the same clamped inner radius,
+      centre-cropped aspect-preserving cover fit, beneath traces/ring, follows layer transform/effects; async image
+      texture lifecycle disposes stale loads/textures and reports errors through the layer error path; resting-ring
+      paint is drawn only in curve modes, and bars/gapped rendering ignores both `restingRing` and `thickness`, keeps
+      its 18% angular gaps and applies the same seam height blend).
     - `oscilloscope` (no spectral view; raw time-domain snapshot or zero-crossing trigger lock via `triggerWindow`
       from `src/lib/core/trigger.ts`; default rising/falling crossing search with hysteresis/noise gate/level and
       configurable horizontal trigger position, `off` free-running mode, centred raw fallback when no crossing

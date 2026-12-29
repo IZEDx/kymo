@@ -24,6 +24,7 @@ import {
 } from '../gfx.js';
 import { asRenderer, quadMesh } from './helpers.js';
 import { coverFitScale, radialBaseRadius } from './cover.js';
+import { RADIAL_BAR_GAP, RADIAL_SEAM_WIDTH, RADIAL_T_INSET } from './radial-helpers.js';
 import {
 	asRecord,
 	booleanFrom,
@@ -52,9 +53,36 @@ const FRAGMENT = /* glsl */ `
 	uniform vec2 uSize;
 	varying vec2 vUv;
 
-	float channelValue(float t, float halfSide) {
+	const float RADIAL_PI = 3.14159265359;
+	const float RADIAL_HALF_PI = 1.57079632679;
+	const float RADIAL_TAU = 6.28318530718;
+	const float RADIAL_T_INSET = ${RADIAL_T_INSET.toFixed(4)};
+	const float RADIAL_SEAM_WIDTH = ${RADIAL_SEAM_WIDTH.toFixed(4)};
+	const float RADIAL_BAR_GAP = ${RADIAL_BAR_GAP.toFixed(4)};
+
+	float radialHalfCoordinate(float ang, float halfSide) {
+		float u;
+		if (halfSide > 0.5) {
+			u = (ang + RADIAL_HALF_PI) / RADIAL_PI;
+		} else {
+			float a = ang > 0.0 ? ang - RADIAL_TAU : ang;
+			u = (-RADIAL_HALF_PI - a) / RADIAL_PI;
+		}
+		return clamp(u, 0.0, 1.0);
+	}
+
+	float radialSeamWeight(float u) {
+		float d = min(u, 1.0 - u);
+		return smoothstep(0.0, RADIAL_SEAM_WIDTH, d);
+	}
+
+	float radialSideMix(float u, float halfSide) {
+		return 0.5 + (halfSide > 0.5 ? 0.5 : -0.5) * radialSeamWeight(u);
+	}
+
+	float channelValue(float t, float sideMix) {
 		vec4 v = viewAt(uData, uDataWidth, t, 0.0);
-		return halfSide > 0.5 ? v.b : v.g;
+		return mix(v.g, v.b, sideMix);
 	}
 
 	void main() {
@@ -64,24 +92,19 @@ const FRAGMENT = /* glsl */ `
 		if (r > 0.5) discard;
 
 		float halfSide = q.x >= 0.0 ? 1.0 : 0.0;
-		float ang = atan(q.y, q.x);
-		float t;
-		if (halfSide > 0.5) {
-			t = (ang + 1.5707963) / 3.1415926;
-		} else {
-			float a = ang > 0.0 ? ang - 6.2831853 : ang;
-			t = (-1.5707963 - a) / 3.1415926;
-		}
-		t = clamp(t, 0.0, 1.0);
-		// Small opening at the bottom where the two channels start.
-		t = 0.025 + t * 0.975;
+		float ang = r > 0.0 ? atan(q.y, q.x) : 0.0;
+		float u = radialHalfCoordinate(ang, halfSide);
+		float sideMix = radialSideMix(u, halfSide);
+		float t = RADIAL_T_INSET + u * (1.0 - RADIAL_T_INSET);
 		if (uMirror > 0.5) t = 1.0 - t;
 
 		float base = clamp(uRadius, 0.08, 0.46);
 		float maxReach = max(0.5 - base, 0.02);
 		float gain = clamp(uGain, 0.0, 3.0);
 		float radialT = clamp(r / 0.5, 0.0, 1.0);
-		vec4 sideColor = halfSide > 0.5 ? rampAt(uRight, radialT) : rampAt(uLeft, radialT);
+		vec4 leftColor = rampAt(uLeft, radialT);
+		vec4 rightColor = rampAt(uRight, radialT);
+		vec4 sideColor = mix(leftColor, rightColor, sideMix);
 		vec4 ringColor = rampAt(uResting, 0.0);
 		vec3 col = sideColor.rgb;
 		float alpha = 0.0;
@@ -92,17 +115,17 @@ const FRAGMENT = /* glsl */ `
 		if (bars) {
 			float bands = max(1.0, floor(uDataWidth));
 			float bx = t * bands;
-			float idx = floor(bx);
-			float local = fract(bx);
+			float rawIdx = floor(bx);
+			float local = bx - rawIdx;
+			float idx = min(rawIdx, bands - 1.0);
 			vec4 bandSample = viewAt(uData, uDataWidth, (idx + 0.5) / bands, 0.0);
-			float level = clamp(mix(bandSample.g, bandSample.b, halfSide) * gain, 0.0, 1.0);
+			float level = clamp(mix(bandSample.g, bandSample.b, sideMix) * gain, 0.0, 1.0);
 			float outer = base + level * maxReach;
-			float gap = 0.18;
-			float angularMask = step(abs(local - 0.5), 0.5 - gap * 0.5);
+			float angularMask = step(abs(local - 0.5), 0.5 - RADIAL_BAR_GAP * 0.5);
 			float radialMask = smoothstep(base - aa, base + aa, r) * (1.0 - smoothstep(outer - aa, outer + aa, r));
 			alpha = angularMask * radialMask * step(0.001, level) * sideColor.a;
 		} else {
-			float level = clamp(channelValue(t, halfSide) * gain, 0.0, 1.0);
+			float level = clamp(channelValue(t, sideMix) * gain, 0.0, 1.0);
 			float curveR = base + level * maxReach;
 			float halfWidth = max(uThickness * 0.5, 0.75) / minDim;
 			float lineMask = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(r - curveR));
@@ -246,7 +269,8 @@ export type ResolvedRadialPaint = {
 /**
  * Validated parameters for the `radial-spectrum` layer. The layer splits the stereo spectrum around a circle: left
  * channel on the left half, right on the right half, with a 2.5% opening at the bottom where the halves start and a
- * mirrored angular direction when `mirror` is true.
+ * mirrored angular direction when `mirror` is true. A smooth angular band near the top/bottom joins blends the
+ * left/right channel levels and colour ramps to a shared seam value while preserving stereo separation elsewhere.
  */
 export type RadialParams = {
 	/**
@@ -355,9 +379,9 @@ function resolvePaint(paint: RadialPaint): ResolvedRadialPaint {
 /**
  * Built-in `radial-spectrum` layer definition (cost `'low'`, anchors `center`/`fill`). Requests spectral bands via
  * `data: spectralViewData`, draws left/right stereo channels on the two halves of a circle with an optional resting
- * ring (curve modes only; bars/gapped ignore it), and asynchronously loads an optional URL cover image clipped to the
- * same base radius beneath the traces, following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and
- * `RadialView`.
+ * ring (curve modes only; bars/gapped ignore it), blends the channels across a smooth angular band at the top/bottom
+ * joins, and asynchronously loads an optional URL cover image clipped to the same base radius beneath the traces,
+ * following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and `RadialView`.
  */
 export const radialDefinition = defineLayer<
 	RadialParams,

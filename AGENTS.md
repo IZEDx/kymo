@@ -184,7 +184,10 @@ peaks remain backlog extensions via the documented seams.
   anti-aliased rectangle/ellipse primitive with `cornerRadius` and fill paint; `text` renders user-supplied text
   (with placeholder, wrapping, alignment and typography params) as a cached canvas-mask shader tinted by
   `paint.foreground`. None of the four declares a view or spectral data request. Keep their wrapper prop docs aligned
-  with their layer schema types.
+  with their layer schema types. The radial spectrum blends left/right channel levels and colour ramps across a
+  smoothstep angular band at the top/bottom joins (shared 50/50 seam midpoint, stereo separation preserved away from
+  the seam; pure `src/lib/render/layers/radial-helpers.ts` constants/formulas match the shader) while bars keep their
+  18% gaps with the same height blend.
 - The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
   documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
   rather than treating it as a target.

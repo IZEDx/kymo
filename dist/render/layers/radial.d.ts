@@ -88,7 +88,8 @@ export type ResolvedRadialPaint = {
 /**
  * Validated parameters for the `radial-spectrum` layer. The layer splits the stereo spectrum around a circle: left
  * channel on the left half, right on the right half, with a 2.5% opening at the bottom where the halves start and a
- * mirrored angular direction when `mirror` is true.
+ * mirrored angular direction when `mirror` is true. A smooth angular band near the top/bottom joins blends the
+ * left/right channel levels and colour ramps to a shared seam value while preserving stereo separation elsewhere.
  */
 export type RadialParams = {
     /**
@@ -127,8 +128,8 @@ export type RadialView = SpectralView;
 /**
  * Built-in `radial-spectrum` layer definition (cost `'low'`, anchors `center`/`fill`). Requests spectral bands via
  * `data: spectralViewData`, draws left/right stereo channels on the two halves of a circle with an optional resting
- * ring (curve modes only; bars/gapped ignore it), and asynchronously loads an optional URL cover image clipped to the
- * same base radius beneath the traces, following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and
- * `RadialView`.
+ * ring (curve modes only; bars/gapped ignore it), blends the channels across a smooth angular band at the top/bottom
+ * joins, and asynchronously loads an optional URL cover image clipped to the same base radius beneath the traces,
+ * following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and `RadialView`.
  */
 export declare const radialDefinition: import("../../index.js").LayerDefinition<RadialParams, RadialPaint, SpectralView, ResolvedRadialPaint>;
