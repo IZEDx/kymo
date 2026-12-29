@@ -97,7 +97,7 @@ function makeFrame(options: FrameOptions): PsyscopeFrame {
 		params: resolveLayerParams(psyscopeDefinition, { gain: 1 }),
 		paint,
 		transform: { opacity: 1 },
-		effects: { blur: 0, hue: 0 },
+		effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
 		width: 400,
 		height: 200,
 		aspect: 2,
@@ -108,7 +108,6 @@ function makeFrame(options: FrameOptions): PsyscopeFrame {
 		preAnalysis,
 		playhead,
 		playing,
-		beatPhase: 0,
 		bpm: preAnalysis?.beat?.bpm ?? 0,
 		signal: () => 0,
 		waveformSnapshot: () => ({

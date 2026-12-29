@@ -69,7 +69,7 @@ export type AnalyzerOptions = {
     waveformHistorySeconds?: number;
     /** Optional transport clock; when omitted (`null`), playhead and playing state come from the manual `setPlayhead`/`setPlaying` API (initial playhead `0`, playing `true`). */
     clock?: PlaybackClock;
-    /** Optional pre-analysis supplying onsets, beat grid and BPM for trigger/phase signals, beat-aligned windows and layer frames. Default `null`. */
+    /** Optional pre-analysis supplying onsets, beat grid and BPM for trigger/LFO signals, beat-aligned windows and layer frames. Default `null`. */
     preAnalysis?: PreAnalysis | null;
 };
 /**
@@ -277,8 +277,8 @@ export declare class Analyzer {
     signal(ref: SignalRef): SignalHandle;
     /**
      * Resolve the current value of a signal reference. Values are cached per canonical ref key until the next pull
-     * clears the cache; triggers (`onset`/`beat`) are therefore one-shot per pull. Unknown custom names return `0`.
-     * Also refreshes a matching `SignalHandle.value` when one exists.
+     * clears the cache; triggers (`onset`/`beat`) are therefore one-shot per pull. Unknown names (including the retired
+     * `beatPhase` without a custom signal) return `0`. Also refreshes a matching `SignalHandle.value` when one exists.
      */
     getSignal(ref: SignalRef): number;
     /**

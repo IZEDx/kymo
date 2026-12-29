@@ -8,7 +8,7 @@
 export const BUILTIN_SIGNAL_NAMES = [
     'energy',
     'bpm',
-    'beatPhase',
+    'lfo',
     'onset',
     'beat',
     'waveformPeak',

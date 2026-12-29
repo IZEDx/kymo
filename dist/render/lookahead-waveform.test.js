@@ -40,7 +40,7 @@ function makeFrame(options) {
         params,
         paint,
         transform: { opacity: 1 },
-        effects: { blur: 0, hue: 0 },
+        effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
         width: 400,
         height: 200,
         aspect: 2,
@@ -51,7 +51,6 @@ function makeFrame(options) {
         preAnalysis,
         playhead,
         playing: true,
-        beatPhase: 0,
         bpm: 120,
         signal: () => 0,
         waveformSnapshot: () => {

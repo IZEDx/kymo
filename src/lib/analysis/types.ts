@@ -45,7 +45,7 @@ export type Onset = {
 export type BeatGrid = {
 	/** Estimated tempo in beats per minute. `0` means no tempo was detected; positive values are constrained near the requested BPM range. */
 	bpm: number;
-	/** Time in seconds of the first beat phase, within `[0, 60 / bpm)`. Used as the grid anchor for `beatPhase` and beat-locked windows. `0` when no grid exists. */
+	/** Time in seconds of the first beat, within `[0, 60 / bpm)`. Used as the grid anchor for tempo-synced signals and beat-locked windows. `0` when no grid exists. */
 	offset: number;
 	/** Confidence in `0..1`, combining the grid fit score (weight 0.7) and onset phase concentration (weight 0.3). */
 	confidence: number;

@@ -36,9 +36,29 @@
 				src={asset('backdrop.mp4')}
 				params={{ ripple: 0, speed: 1, strength: 2 }}
 				paint={{ tint: RainbowGradient }}
-				effects={{ blur: 0 }}
+				effects={{ blur: 0, brightness: 0, saturation: 1 }}
 				transform={{ anchor: 'fill', opacity: 0.3 }}
 			>
+				<Reaction
+					target="effects:brightness"
+					mode="replace"
+					signals={[
+						{
+							signal: { name: 'lfo', params: { rate: '1/2', shape: 'sine' } },
+							to: [-0.12, 0.12]
+						}
+					]}
+				/>
+				<Reaction
+					target="effects:saturation"
+					mode="replace"
+					signals={[
+						{
+							signal: { name: 'lfo', params: { rate: '1', shape: 'triangle' } },
+							to: [0.65, 1.35]
+						}
+					]}
+				/>
 				<Reaction
 					target="effects:blur"
 					mode="replace"

@@ -274,11 +274,13 @@ textures/images. Applications own `blob:` URLs and revoke them themselves. Pure 
   fixed ratio across `1..22000` Hz independent of view bounds). Folded band arrays reallocate when a pull's exact
   count differs.
 - `LayerFrame` provides `spectrum`, `view`, `params`, `paint`, `transform`, `effects`, `width`, `height`, `aspect`,
-  `time`, `dt`, `frame`, `layerId`, `preAnalysis`, `playhead`, `playing`, `beatPhase`, `bpm`, `signal(ref)`,
-  `waveformSnapshot(options)`, `waveformRaw(options)` and `waveformWindow(options)`. Read `frame.signal(ref)` for
-  named signals, `frame.waveformSnapshot` for a resampled analyser snapshot, `frame.waveformRaw` for native-rate
-  history and `frame.waveformWindow` for rolling/beat-aligned or explicit `startTime`/`endTime` windows. Reused
-  waveform buffers must be copied if they need to outlive the update.
+  `time`, `dt`, `frame`, `layerId`, `preAnalysis`, `playhead`, `playing`, `bpm`, `signal(ref)`,
+  `waveformSnapshot(options)`, `waveformRaw(options)` and `waveformWindow(options)`. `frame.effects` carries the
+  normalized per-frame effects after `effects:*` reactions: `blur` `0..100`, `hue` degrees, `brightness` `-1..1`
+  (default `0`) and `saturation` `0..2` (default `1`). Read `frame.signal(ref)` for named signals (for example
+  `frame.signal('lfo')` instead of the removed `beatPhase` field), `frame.waveformSnapshot` for a resampled analyser
+  snapshot, `frame.waveformRaw` for native-rate history and `frame.waveformWindow` for rolling/beat-aligned or
+  explicit `startTime`/`endTime` windows. Reused waveform buffers must be copied if they need to outlive the update.
 - `create(context)` receives `canvas`, `renderer`, `scene`, `width`, `height` and `onError(error)` (typed as
   `unknown` in core; cast in the browser layer). Keep heavy work out of `update`; the analyzer already computes the
   shared FFT and views.
@@ -371,10 +373,12 @@ bundle. Preset metadata records third-party source, URL, license and modificatio
 
 Reactions are data; they do not require layer code. Targets are numeric engine properties (`transform:scale`,
 `transform:x`, `transform:y`, `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`,
-`effects:hue`) or dot-separated numeric leaves in a layer's resolved paint or params (`paint:foreground.hue`,
-`paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a string path or an explicit
-`{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform blend modes are `normal`,
-`add`, `multiply` and `screen`; unknown runtime values fall back to `normal`.
+`effects:hue`, `effects:brightness`, `effects:saturation`) or dot-separated numeric leaves in a layer's resolved paint
+or params (`paint:foreground.hue`, `paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a
+string path or an explicit `{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform
+blend modes are `normal`, `add`, `multiply` and `screen`; unknown runtime values fall back to `normal`.
+`effects:*` reactions combine with the layer's base effect via `mode` and are then clamped by the final effect
+normalization (`blur` `0..100`, `brightness` `-1..1`, `saturation` `0..2`, `hue` finite/unbounded).
 
 A `Reaction` binds one numeric target to an ordered `signals` array:
 
@@ -500,13 +504,27 @@ Edge and lifecycle semantics:
 ## Add a signal
 
 Signals are computed once per analyzer and shared by every scene and layer. Built-ins include `energy` (optional
-`{ minHz?, maxHz? }` frequency bounds in Hz), `onset`, `beat`, `beatPhase`, `bpm`, `waveformPeak`,
-`stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` without finite bounds is the default-view overall
-mix RMS (`0` in silence); with finite bounds it is the band RMS in the analyzer's default signal view (20 Hz..20 kHz
-clipped to Nyquist, independent of any layer `view`). A missing or non-finite bound defaults to `20`/`20000`,
-reversed bounds are treated as a range between them, bounds outside the view clamp to the nearest edge band rather
-than returning `0`, and full-range bounds are bit-identical to unbounded `energy`. `bandEnergy` is removed with no
-alias; a custom signal named `bandEnergy` can still be registered because it no longer collides with a built-in.
+`{ minHz?, maxHz? }` frequency bounds in Hz), `lfo` (optional `{ rate?, shape? }`), `onset`, `beat`, `bpm`,
+`waveformPeak`, `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` without finite bounds is the
+default-view overall mix RMS (`0` in silence); with finite bounds it is the band RMS in the analyzer's default signal
+view (20 Hz..20 kHz clipped to Nyquist, independent of any layer `view`). A missing or non-finite bound defaults to
+`20`/`20000`, reversed bounds are treated as a range between them, bounds outside the view clamp to the nearest edge
+band rather than returning `0`, and full-range bounds are bit-identical to unbounded `energy`. `bandEnergy` is removed
+with no alias; a custom signal named `bandEnergy` can still be registered because it no longer collides with a
+built-in. `beatPhase` is also removed with no alias; `'lfo'` with default params (`rate: '1'`, `shape: 'saw-up'`)
+matches its old saw ramp and layers read it through `frame.signal('lfo')` instead of a dedicated frame field.
+
+`lfo` is tempo-synced from pre-analysis `beat.offset`/`beat.bpm` and the analyzer playhead: `cycles = ((playhead -
+offset) / (60 / bpm)) * rate` where `rate` is cycles per beat (`'1/8' | '1/4' | '1/2' | '1' | '2' | '4' | '8'`,
+default `'1'`), phase is `cycles - floor(cycles)` in `[0, 1)`, and every shape is unipolar `0..1`:
+`saw-up` = phase (default), `saw-down` = `1 - phase`, `triangle` = `2 * phase` below `0.5` else `2 - 2 * phase`,
+`square` = `1` below `0.5` else `0`, `sine` = `0.5 - 0.5 * cos(2π * phase)`, and `random` linearly interpolates a
+fixed deterministic per-cycle integer hash from `value(floor(cycles))` to `value(floor(cycles) + 1)` by phase (smooth
+ramp between random targets, continuous at cycle boundaries, no `Math.random` or mutable state, deterministic for
+negative cycle indices across seeks/pauses/repeats). Missing/invalid params fall back to `'1'`/`'saw-up`; when BPM is
+missing or `<= 0` every shape returns `0`. Export `LFO_RATES`, `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE`
+and types `LfoRate`, `LfoShape`, `LfoSignalParams` from `kymo` for UI option lists. `lfo` accepts shorthand `'lfo'`
+and `{ name: 'lfo', params: { rate?, shape? } }`; different param refs cache independently.
 
 ```ts
 const unregister = analyzer.registerSignal({
@@ -527,9 +545,10 @@ than analysing audio inside a layer.
 
 `SignalRef` checks built-in names and params: paramless built-ins and signals whose params are all optional
 (including `energy`, which accepts `'energy'`, `{ name: 'energy' }`, `{ name: 'energy', params: {} }`,
-`{ name: 'energy', params: { minHz } }` and both bounds) accept shorthand strings or `{ name }` objects with
-optional `params`; signals with any required param require `{ name, params }`. Unknown keys inside `params` and
-params on paramless signals are rejected. In reactions and layer code, reference a registered custom signal with
+`{ name: 'energy', params: { minHz } }` and both bounds, and `lfo`, which accepts `'lfo'` or
+`{ name: 'lfo', params: { rate?, shape? } }`) accept shorthand strings or `{ name }` objects with optional `params`;
+signals with any required param require `{ name, params }`. Unknown keys inside `params` and params on paramless
+signals are rejected. In reactions and layer code, reference a registered custom signal with
 `customSignal('kickDrive')` from `kymo`, which returns the same runtime string. To give a custom signal a typed
 literal name too, declaration-merge it into `SignalParamsMap`: all-optional or `undefined` params gain the
 shorthand/optional-object forms automatically, while any required field requires `params`:
@@ -612,6 +631,6 @@ immediately instead of awaiting pre-analysis at top level.
 - `Color`/`Gradient`/`Palette` data values, helper factories, frozen built-in presets and the `PresetRegistry`
   discovery/override API from `kymo` for styling.
 - `analyzer.registerSignal(...)` for named signals; typed reaction refs use built-in names including `energy` with
-  optional `{ minHz?, maxHz? }` bounds, `customSignal('name')`, or `SignalParamsMap` declaration merging; equivalent
-  refs share a canonical cache key, handle and trigger state.
+  optional `{ minHz?, maxHz? }` bounds and `lfo` with optional `{ rate?, shape? }`, `customSignal('name')`, or
+  `SignalParamsMap` declaration merging; equivalent refs share a canonical cache key, handle and trigger state.
 - `Analyzer.source`/tap in `kymo` for alternate audio inputs or a future AudioWorklet/single-FFT backend.

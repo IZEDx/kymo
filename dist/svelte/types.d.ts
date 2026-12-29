@@ -70,10 +70,13 @@ export type LayerProps = {
     transform?: Transform;
     /**
      * Optional per-layer post effects: `blur` in CSS pixels (clamped 0..100; the composite caps the applied
-     * radius at 60) and `hue` rotation in degrees. A non-zero value routes the layer through a lazy offscreen
-     * render target and composite shader; zero renders directly. Omitted/`undefined` uses no effects on creation
-     * and leaves the current effects unchanged on updates; a provided object replaces the effects in place
-     * (missing fields are zero), and `{}` resets to zero. Reactions can target `effects:blur` or `effects:hue`.
+     * radius at 60), `hue` rotation in degrees, additive `brightness` (clamped -1..1, default 0) and Rec.709 luma
+     * `saturation` multiplier (clamped 0..2, default 1; 0 grayscale, 1 identity, 2 double). The composite applies
+     * un-premultiplied hue rotation, saturation, additive brightness and blur in that order; any non-identity effect
+     * routes the layer through a lazy offscreen render target and composite shader. Omitted/`undefined` uses
+     * defaults on creation and leaves the current effects unchanged on updates; a provided object replaces effects
+     * in place (missing fields default to 0 for blur/hue/brightness and 1 for saturation), and `{}` resets to
+     * defaults. Reactions can target `effects:blur`, `effects:hue`, `effects:brightness` or `effects:saturation`.
      */
     effects?: EffectInput;
     /**
@@ -147,10 +150,13 @@ export type WrapperLayerProps = {
     transform?: Transform;
     /**
      * Optional per-layer post effects: `blur` in CSS pixels (clamped 0..100; the composite caps the applied
-     * radius at 60) and `hue` rotation in degrees. A non-zero value routes the layer through a lazy offscreen
-     * render target and composite shader; zero renders directly. Omitted/`undefined` uses no effects on creation
-     * and leaves the current effects unchanged on updates; a provided object replaces effects in place (missing
-     * fields are zero), and `{}` resets to zero. Reactions can target `effects:blur` or `effects:hue`.
+     * radius at 60), `hue` rotation in degrees, additive `brightness` (clamped -1..1, default 0) and Rec.709 luma
+     * `saturation` multiplier (clamped 0..2, default 1; 0 grayscale, 1 identity, 2 double). The composite applies
+     * un-premultiplied hue rotation, saturation, additive brightness and blur in that order; any non-identity effect
+     * routes the layer through a lazy offscreen render target and composite shader. Omitted/`undefined` uses
+     * defaults on creation and leaves the current effects unchanged on updates; a provided object replaces effects
+     * in place (missing fields default to 0 for blur/hue/brightness and 1 for saturation), and `{}` resets to
+     * defaults. Reactions can target `effects:blur`, `effects:hue`, `effects:brightness` or `effects:saturation`.
      */
     effects?: EffectInput;
     /**
@@ -254,8 +260,9 @@ export type ReactionProps = {
     /**
      * Numeric target as a `ReactionTarget`: either a string path or an explicit `{ kind, property }` object
      * (`kind`: `'transform' | 'effects' | 'paint' | 'param'`). String paths are `transform:<property>` (`scale`,
-     * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`, `z`), `effects:blur`/`effects:hue`,
-     * `paint:<dot.path>` (numeric leaf in resolved paint, for example `paint:foreground.hue`), or
+     * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`, `z`), `effects:blur`/`effects:hue`/
+     * `effects:brightness`/`effects:saturation`, `paint:<dot.path>` (numeric leaf in resolved paint, for example
+     * `paint:foreground.hue`), or
      * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized
      * prefix is treated as a `param:` path. Object targets are used as-is without parsing. Unknown transform or
      * effects properties are ignored; paint path writes refresh resolved color LUTs. Changing `target` tears down
@@ -265,8 +272,9 @@ export type ReactionProps = {
     /**
      * How the reaction's composed signal value combines with the target's base value: `'replace'` (default)
      * overrides the base, `'add'` computes `base + composed`, and `'multiply'` computes `base * composed`. Non-finite
-     * operands are treated as `0`; the scene still clamps transform opacity to `0..1` and blur to `0..100` after
-     * reactions. Multiple reactions on one layer apply sequentially in insertion order over the layer's base config.
+     * operands are treated as `0`; the scene still clamps transform opacity to `0..1` and engine effects after
+     * reactions (blur `0..100`, brightness `-1..1`, saturation `0..2`). Multiple reactions on one layer apply
+     * sequentially in insertion order over the layer's base config.
      * Reaction-level only (distinct from `compose`); changing it tears down and re-adds the reaction, resetting
      * per-signal state. Unknown runtime values fall back to `replace`.
      */
@@ -320,13 +328,14 @@ export type ReactionProps = {
 export type SignalProps = {
     /**
      * Typed signal reference whose per-frame raw value feeds this entry's shaping pipeline. Paramless built-ins
-     * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` also accepts
-     * optional `{ name: 'energy', params: { minHz?, maxHz? } }` frequency bounds in Hz (defaults `20`/`20000` when
-     * one bound is finite, analyzer default view when neither is finite, bounds clamped to nearest edge band;
-     * `bandEnergy` is removed); custom registered signals use `customSignal(name)` or a declaration-merged
-     * `SignalParamsMap` name. Trigger signals (`onset`, `beat`) emit `1` for one pull when the playhead crosses an
-     * event and emit nothing while paused. Changing `signal` tears down and re-adds the parent reaction, resetting
-     * all per-signal state.
+     * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` and `lfo` also
+     * accept optional params (`energy`: `{ minHz?, maxHz? }` frequency bounds in Hz, defaults `20`/`20000` when one
+     * bound is finite, analyzer default view when neither is finite, bounds clamped to nearest edge band;
+     * `bandEnergy` is removed; `lfo`: `{ rate?, shape? }`, defaults `'1'`/`'saw-up'`); custom registered signals use
+     * `customSignal(name)` or a declaration-merged `SignalParamsMap` name. Trigger signals (`onset`, `beat`) emit `1`
+     * for one pull when the playhead crosses an event and emit nothing while paused. `beatPhase` is removed; use the
+     * default `lfo` (`rate: '1'`, `shape: 'saw-up'`) for the same ramp. Changing `signal` tears down and re-adds the
+     * parent reaction, resetting all per-signal state.
      */
     signal: SignalRef;
     /**

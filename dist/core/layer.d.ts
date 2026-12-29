@@ -32,16 +32,21 @@ export type LayerParamMeta = {
 };
 /**
  * Resolved per-layer pixel effects applied by the scene around the layer's own render. Values are normalized from
- * `EffectInput` (`blur` clamped `0..100`, `hue` finite) and can be overridden per frame by `effects:blur` /
- * `effects:hue` reactions.
+ * `EffectInput` (`blur` clamped `0..100`, `hue` finite, `brightness` clamped `-1..1`, `saturation` clamped `0..2`)
+ * and can be overridden per frame by `effects:blur` / `effects:hue` / `effects:brightness` / `effects:saturation`
+ * reactions.
  */
 export type Effects = {
     /** Blur radius in CSS pixels, clamped `0..100`; default `0` (no blur). A value above `0.001` activates the per-layer render target and composite shader. */
     blur: number;
     /** Generic post-effect hue rotation in degrees; default `0`. A non-zero value above `0.001` degrees activates the per-layer composite shader. */
     hue: number;
+    /** Additive RGB offset applied after saturation, clamped `-1..1`; default `0`. A magnitude above `0.001` activates the per-layer composite shader. */
+    brightness: number;
+    /** RGB saturation multiplier via Rec.709 luma mix, clamped `0..2` (`0` grayscale, `1` identity, `2` double); default `1`. A difference from `1` above `0.001` activates the per-layer composite shader. */
+    saturation: number;
 };
-/** Partial input form of `Effects` accepted in `LayerConfig.effects` and `<Layer effects>`; missing fields default to `0` when normalized. */
+/** Partial input form of `Effects` accepted in `LayerConfig.effects` and `<Layer effects>`; missing fields default to `0` for `blur`/`hue`/`brightness` and `1` for `saturation` when normalized. */
 export type EffectInput = Partial<Effects>;
 /**
  * Layer-owned paint schema: default paint input, optional validation of stored input and optional resolution into
@@ -111,7 +116,7 @@ export type LayerFrame<P = Record<string, unknown>, Paint = Record<string, unkno
     paint: Paint;
     /** Resolved transform rig box/rotation/mirror/opacity/z/blend after transform reactions. When pixel effects are active, `opacity` here is `1` because the composite shader applies layer opacity. */
     transform: ResolvedTransform;
-    /** Resolved per-layer pixel effects for this frame after `effects:*` reactions. */
+    /** Resolved per-layer pixel effects for this frame after `effects:*` reactions: `blur` `0..100`, `hue` degrees, `brightness` `-1..1`, `saturation` `0..2`. The composite shader applies hue rotation, saturation, additive brightness and blur; non-identity effects route the layer through the offscreen composite. */
     effects: Effects;
     /** Layer box width in CSS pixels after anchor/scale; equal to `transform.width`. */
     width: number;
@@ -133,11 +138,9 @@ export type LayerFrame<P = Record<string, unknown>, Paint = Record<string, unkno
     playhead: number;
     /** Whether the analyzer transport is currently playing. */
     playing: boolean;
-    /** Beat phase in `0..1` derived from `preAnalysis.beat.offset`/`bpm` and `playhead`; `0` when no positive BPM is available. */
-    beatPhase: number;
     /** Effective pre-analysis BPM, or `0` when unavailable. */
     bpm: number;
-    /** Read a named signal value through the analyzer; values are cached per pull. See `SignalRef` for built-in (including `energy` with optional frequency bounds), declaration-merged and branded custom references. */
+    /** Read a named signal value through the analyzer; values are cached per pull. See `SignalRef` for built-in (including `energy` with optional frequency bounds and `lfo` with optional rate/shape), declaration-merged and branded custom references. */
     signal(ref: SignalRef): number;
     /** Re-sampled latest time-domain snapshot (reused buffer; copy if it must outlive `update`). */
     waveformSnapshot(options?: WaveformSnapshotOptions): WaveformSnapshot;
@@ -217,7 +220,7 @@ export type LayerConfig = {
     paint?: Record<string, unknown>;
     /** Transform input; omitted fields use `DEFAULT_TRANSFORM` (`fill`, offset 0, scale 1, rotation 0, no mirror, opacity 1, z 0, blend `'normal'`). */
     transform?: Transform;
-    /** Per-layer pixel effects input; normalized to `blur` `0..100` px (default `0`) and `hue` degrees (default `0`). */
+    /** Per-layer pixel effects input; normalized to `blur` `0..100` px (default `0`), `hue` degrees (default `0`), `brightness` `-1..1` (default `0`) and `saturation` `0..2` (default `1`). */
     effects?: EffectInput;
     /** Multi-signal reactions to add to this layer; installed on creation (or replacing existing reactions on a config patch) with the layer id attached. Each reaction snapshots its signals, parses its target once and resets per-signal state when added. */
     reactions?: Reaction[];

@@ -157,7 +157,7 @@ function makeFrame(options?: {
 		params: resolveLayerParams(textDefinition, options?.params ?? {}),
 		paint: resolveLayerPaint(textDefinition.paint, options?.paint ?? {}),
 		transform: resolveTransform({ opacity: options?.opacity ?? 1 }, { width, height }),
-		effects: { blur: 0, hue: 0 },
+		effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
 		width,
 		height,
 		aspect: width / height,
@@ -168,7 +168,6 @@ function makeFrame(options?: {
 		preAnalysis: null,
 		playhead: 0,
 		playing: true,
-		beatPhase: 0,
 		bpm: 0,
 		signal: () => 0,
 		waveformSnapshot: () => {

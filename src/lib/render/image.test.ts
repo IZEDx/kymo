@@ -39,7 +39,7 @@ function makeFrame(
 		params,
 		paint,
 		transform,
-		effects: { blur: 0, hue: 0 },
+		effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
 		width: transform.width,
 		height: transform.height,
 		aspect: transform.width / Math.max(1, transform.height),
@@ -50,7 +50,6 @@ function makeFrame(
 		preAnalysis: null,
 		playhead: 0,
 		playing: true,
-		beatPhase: 0,
 		bpm: 0,
 		signal: () => 0,
 		waveformSnapshot: () => {

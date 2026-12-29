@@ -35,8 +35,9 @@ Per frame:
 2. `Scene.frame` resolves each layer's reactions against its layer-owned base params/paint plus transform/effects,
    resolves the shared transform rig, and calls the layer instance's `update(frame)` with resolved layer-owned
    `params`/`paint`/`view`, optional spectral readings, pre-analysis, playhead, signals and waveform helpers.
-3. Layers with active pixel effects (`effects.blur`/`effects.hue`) render to a lazy per-layer `WebGLRenderTarget`; a
-   composite shader applies hue/blur and opacity. Backdrop-role layers (`role: 'backdrop'`) sort below data layers;
+3. Layers with active pixel effects (`effects.blur`/`effects.hue`/`effects.brightness`/`effects.saturation`) render
+   to a lazy per-layer `WebGLRenderTarget`; a composite shader applies blur, hue rotation, Rec.709 saturation,
+   additive brightness and opacity. Backdrop-role layers (`role: 'backdrop'`) sort below data layers;
    other layers render directly in resolved z/insertion order. The main scene is cleared and rendered once per frame. `Scene.frame(now)`
    measures `frameStats.drawMs`/fps with an internal wall clock independent of caller-supplied `now`; `now` still
    drives scene time/dt and the analyzer playhead.
@@ -65,8 +66,8 @@ minor = `1m`), a factual key-labelling mapping computed by `openKeyOf` from the 
 multiplicative attenuation (ratios 2/3/5, 0.35 semitone tolerance, lower peaks from 20 Hz) while keeping the disabled
 path unchanged; temporal median/HPSS, frequency-range restriction and per-frame L2 normalization are intentionally not
 implemented. `parsePreAnalysis` preserves `key.profile` and normalizes legacy key data without it to
-`'krumhansl-kessler'`. It is supplied to the analyzer and its playhead drives onset/beat triggers and
-beat phase without touching the audio thread. The demo decodes the supplied track in the browser once and runs
+`'krumhansl-kessler'`. It is supplied to the analyzer and its playhead drives onset/beat triggers and the tempo-synced
+`lfo` signal without touching the audio thread. The demo decodes the supplied track in the browser once and runs
 `analyzeAudioAsync` with progress/cancellation; applications may compute and store the same JSON server-side with
 either `analyzeAudio` or cooperative `analyzeAudioAsync`. Serialized results validate
 through `parsePreAnalysis`; peak tiers expect `max(1, ceil(duration * peaksPerSecond))` buckets, matching the
@@ -120,8 +121,15 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   nominal only: numeric specs return the clamped rounded count, `'discrete'` returns 0, and octave specs count
   fixed-ratio bands over `1..22000` Hz independent of view bounds.
 - Signals are resolved once per pull and cached by canonical reference key: `energy` (with optional
-  `minHz`/`maxHz` frequency bounds in Hz), `onset`, `beat`, `beatPhase`, `bpm`, `waveformPeak`,
-  `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` with no finite bounds is the default-view
+  `minHz`/`maxHz` frequency bounds in Hz), `lfo` (with optional `rate`/`shape`), `onset`, `beat`, `bpm`,
+  `waveformPeak`, `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `lfo` is a unipolar `0..1` tempo-synced
+  LFO from pre-analysis `offset`/BPM and the analyzer playhead: `rate` is cycles per beat
+  (`'1/8'|'1/4'|'1/2'|'1'|'2'|'4'|'8'`, default `'1'`) and `shape` is
+  `'saw-up'|'saw-down'|'triangle'|'square'|'sine'|'random'` (default `'saw-up'`); missing/invalid params fall back to
+  the defaults and the signal returns `0` for every shape when BPM is unavailable/non-positive. `random` linearly
+  interpolates deterministic per-cycle integer-hash targets (no `Math.random` or mutable state) and is continuous
+  across cycle boundaries, including negative cycle indices. `beatPhase` was removed with no alias; the default
+  `lfo` (`rate: '1'`, `shape: 'saw-up'`) matches its old saw ramp. `energy` with no finite bounds is the default-view
   overall mix RMS (`clamp01(readings.energy)`); with finite bounds it is the band RMS over that range in the
   analyzer's default signal view (20 Hz..20 kHz clipped to Nyquist, independent of any layer `view`). A missing or
   non-finite bound defaults to `20`/`20000`, reversed bounds are treated as a range between them, and bounds
@@ -195,8 +203,9 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   `palette` convenience field. The engine defines no global paint token, paint mode/direction unions or `resolvePaint`;
   each layer owns its style names, widths/thicknesses, gradient mapping and color roles.
 - `frame.params`, `frame.paint` and `frame.view` are resolved, validated layer-owned config. Reactions override numeric
-  leaves per frame: `transform:<property>`, `effects:<blur|hue>`, `paint:<dot.path>` and `param:<dot.path>` (string or
-  `{kind, property}` target; numeric-path helpers `readNumericPath`/`writeNumericPath`/`parseReactionTarget`). For
+  leaves per frame: `transform:<property>`, `effects:<blur|hue|brightness|saturation>`, `paint:<dot.path>` and
+  `param:<dot.path>` (string or `{kind, property}` target; numeric-path helpers
+  `readNumericPath`/`writeNumericPath`/`parseReactionTarget`). For
   example `paint:foreground.hue` changes a resolved color's hue leaf and triggers `refreshResolvedColors` so ramp
   textures rebuild, refreshed once after all reactions for the layer. A `Reaction` has `target`, optional `mode`,
   optional `compose` and ordered `signals: ReactionSignal[]`: `mode` (`replace|add|multiply`, default `replace`)
@@ -309,9 +318,13 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
       fraction, split overlong words between codepoints and position lines; canvas/DPR/typography/content changes
       redraw in place on the same texture while paint changes only update the ramp; both blank text and placeholder
       hide the mesh, and all owned resources are disposed).
-- Effects: `blur` (CSS px) and `hue` (degrees) per layer; active effects use a per-layer render target rendered with
-  the same camera/rig and a composite shader (9-tap blur + hue rotation + opacity/blend). Inactive layers render
-  directly; effect targets/materials are lazily allocated and retained for reuse while the layer lives, then
+- Effects: per-layer `blur` (CSS px, clamped `0..100`, default `0`), `hue` (degrees, default `0`), `brightness`
+  (additive RGB offset, clamped `-1..1`, default `0`) and `saturation` (Rec.709 luma-mix multiplier, clamped `0..2`,
+  default `1`; `0` grayscale, `1` identity, `2` double). Any non-identity value past the `0.001` activation threshold
+  (`|brightness| > 0.001` or `|saturation - 1| > 0.001`) uses a lazy per-layer render target rendered with the same
+  camera/rig and a composite shader: 9-tap blur, un-premultiply, hue rotation, saturation (`mix(vec3(luma), rgb,
+uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend and final clamp. Inactive layers
+  render directly; effect targets/materials are lazily allocated and retained for reuse while the layer lives, then
   disposed on layer removal or scene disposal. Text/grids/labels use cached high-DPI `CanvasTexture`s keyed on size,
   config and resolved paint color keys; dynamic data uses `DataTexture`s and shaders; tick/layout helpers are pure
   (`ticks.ts`, `grid.ts`).
@@ -408,8 +421,9 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
 - The fullscreen demo root fills the layout content area beside the sidebar (the layout grid gives the stage a
   definite height; there is no fixed viewport overlay). Its `Video` layer uses `static/backdrop.mp4` and the radial
   spectrum cover uses `static/pentransgram.png`. Its reactions use `signals` arrays for the energy-driven
-  video/spectrum mappings and a child `<Signal>` for the speed onset pulse; the psyscope demo drives its mix hue
-  through a single-entry `signals` array. The `/image` demo shows the same `static/pentransgram.png` artwork as a
+  video/spectrum mappings, LFO-driven `effects:brightness`/`effects:saturation` reactions and a child `<Signal>` for
+  the speed onset pulse; the psyscope demo drives its mix hue through a single-entry `signals` array. The `/image`
+  demo shows the same `static/pentransgram.png` artwork as a
   rounded, bordered, shadowed `cover` album cover with a beat scale reaction plus a wide `contain` sample.
 - `src/routes/demo-audio.ts` caches one browser decode/analyze task per track URL, runs `analyzeAudioAsync` with
   progress listeners and abortable in-flight work, and the layout passes `preAnalysis?.waveform ?? null` straight to

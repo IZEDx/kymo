@@ -26,6 +26,8 @@ const EFFECT_FRAGMENT = /* glsl */ `
 	uniform vec2 uTexel;
 	uniform float uBlur;
 	uniform float uHue;
+	uniform float uBrightness;
+	uniform float uSaturation;
 	uniform float uOpacity;
 	varying vec2 vUv;
 
@@ -56,6 +58,9 @@ const EFFECT_FRAGMENT = /* glsl */ `
 		float alpha = source.a;
 		vec3 rgb = alpha > 0.0001 ? source.rgb / alpha : source.rgb;
 		rgb = hueRotate(rgb, uHue);
+		float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+		rgb = mix(vec3(luma), rgb, uSaturation);
+		rgb += vec3(uBrightness);
 		alpha *= uOpacity;
 		if (alpha <= 0.001) discard;
 		gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
@@ -64,11 +69,24 @@ const EFFECT_FRAGMENT = /* glsl */ `
 function finiteOr(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
-function normalizeEffects(input) {
+/**
+ * Normalize per-layer effects from untrusted input: finite/valid fields clamp to their documented ranges with
+ * deterministic fallbacks (`blur` `0..100` default `0`, `hue` finite default `0`, `brightness` `-1..1` default `0`,
+ * `saturation` `0..2` default `1`).
+ */
+export function normalizeEffects(input) {
     return {
         blur: Math.min(100, Math.max(0, finiteOr(input?.blur, 0))),
-        hue: finiteOr(input?.hue, 0)
+        hue: finiteOr(input?.hue, 0),
+        brightness: Math.min(1, Math.max(-1, finiteOr(input?.brightness, 0))),
+        saturation: Math.min(2, Math.max(0, finiteOr(input?.saturation, 1)))
     };
+}
+function effectsActive(effects) {
+    return (effects.blur > 0.001 ||
+        Math.abs(effects.hue) > 0.001 ||
+        Math.abs(effects.brightness) > 0.001 ||
+        Math.abs(effects.saturation - 1) > 0.001);
 }
 function cloneTransform(t) {
     return {
@@ -98,12 +116,12 @@ function clipAlpha(value) {
  * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
  * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
  * layers (backdrop-role layers first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
- * per-layer blur/hue render-target composites, and renders the main scene once.
+ * per-layer effect render-target composites (blur, hue, brightness, saturation), and renders the main scene once.
  *
  * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
  * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
- * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time blur or
- * hue is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
+ * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time any
+ * effect is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
  * mesh is removed from the main scene), and disposed on layer removal or scene disposal. Call {@link dispose} when
  * done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL context loss pauses
  * frames until restoration; the rAF loop resumes automatically.
@@ -506,8 +524,8 @@ export class Scene {
      * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
      * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
      * update hook (isolating per-layer errors through `onError`), sorts backdrop-role layers below data layers then by resolved
-     * `z` and insertion order, renders active blur/hue layers into lazy per-layer targets and composites them in the
-     * main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
+     * `z` and insertion order, renders layers with active blur/hue/brightness/saturation effects into lazy per-layer
+     * targets and composites them in the main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
      * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
      * analyzer pull. When called externally, rendering errors propagate unless routed through the internal animation
      * loop's catch-all.
@@ -562,7 +580,7 @@ export class Scene {
                 child.renderOrder = baseOrder + local;
                 void mesh;
             });
-            const effectActive = live.resolvedEffects.blur > 0.001 || Math.abs(live.resolvedEffects.hue) > 0.001;
+            const effectActive = effectsActive(live.resolvedEffects);
             live.effectActive = effectActive;
             applyMaterialState(rig, effectActive ? 1 : transform.opacity, effectActive ? 'normal' : transform.blend);
             if (effectActive) {
@@ -594,6 +612,8 @@ export class Scene {
                     material.uniforms.uBlur.value =
                         Math.min(live.resolvedEffects.blur, 60) * this.#pixelRatio;
                     material.uniforms.uHue.value = (live.resolvedEffects.hue * Math.PI) / 180;
+                    material.uniforms.uBrightness.value = live.resolvedEffects.brightness;
+                    material.uniforms.uSaturation.value = live.resolvedEffects.saturation;
                     material.uniforms.uOpacity.value = transform.opacity;
                     applyBlendMode(material, transform.blend);
                     runtime.mesh.position.set(this.#width / 2, this.#height / 2, 0);
@@ -714,6 +734,12 @@ export class Scene {
                 else if (target.property === 'hue') {
                     effectsState.hue = applyReactionMode(effectsState.hue, mapped, mode);
                 }
+                else if (target.property === 'brightness') {
+                    effectsState.brightness = applyReactionMode(effectsState.brightness, mapped, mode);
+                }
+                else if (target.property === 'saturation') {
+                    effectsState.saturation = applyReactionMode(effectsState.saturation, mapped, mode);
+                }
             }
             else if (target.kind === 'paint') {
                 const base = readNumericPath(paintState, target.property) ?? 0;
@@ -744,18 +770,14 @@ export class Scene {
             height: this.#height
         });
         const resolvedEffects = normalizeEffects(effectsState);
-        const effectActive = resolvedEffects.blur > 0.001 || Math.abs(resolvedEffects.hue) > 0.001;
+        const effectActive = effectsActive(resolvedEffects);
         live.resolvedTransform = resolved;
         live.resolvedEffects = resolvedEffects;
         const pre = live.config.preAnalysis !== undefined
             ? live.config.preAnalysis
             : this.#analyzer.preAnalysis;
         const bpm = finiteOr(pre?.beat?.bpm, 0);
-        const interval = bpm > 0 ? 60 / bpm : 0;
-        const offset = finiteOr(pre?.beat?.offset, 0);
         const playhead = this.#analyzer.playhead;
-        const beatPhaseRaw = bpm > 0 ? (playhead - offset) / interval : 0;
-        const beatPhase = clipAlpha(beatPhaseRaw - Math.floor(beatPhaseRaw));
         const frameTransform = effectActive
             ? {
                 ...resolved,
@@ -779,7 +801,6 @@ export class Scene {
             preAnalysis: pre,
             playhead,
             playing: this.#analyzer.playing,
-            beatPhase,
             bpm,
             signal: (ref) => this.#analyzer.getSignal(ref),
             waveformSnapshot: (options) => this.#analyzer.waveformSnapshot(options),
@@ -793,9 +814,9 @@ export class Scene {
         return { live, frame: layerFrame };
     }
     /**
-     * Lazily allocate and cache the layer's effect render target and composite material the first time blur/hue is
-     * active. The runtime is retained for reuse while the layer lives, even while effects are inactive, and released
-     * only by {@link #disposeEffect} on layer removal or scene disposal.
+     * Lazily allocate and cache the layer's effect render target and composite material the first time any effect
+     * (blur/hue/brightness/saturation) is active. The runtime is retained for reuse while the layer lives, even while
+     * effects are inactive, and released only by {@link #disposeEffect} on layer removal or scene disposal.
      */
     #ensureEffect(live) {
         if (live.effectRuntime)
@@ -814,6 +835,8 @@ export class Scene {
                 uTexel: { value: new THREE.Vector2(1 / 2, 1 / 2) },
                 uBlur: { value: 0 },
                 uHue: { value: 0 },
+                uBrightness: { value: 0 },
+                uSaturation: { value: 1 },
                 uOpacity: { value: 1 }
             },
             transparent: true,

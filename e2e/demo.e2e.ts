@@ -231,6 +231,27 @@ test('fullscreen video layer load failure reports once and keeps the scene rende
 	expect(unexpected).toEqual([]);
 });
 
+test('fullscreen LFO-driven brightness and saturation effects render after pre-analysis loads', async ({
+	page
+}) => {
+	const errors = collectErrors(page);
+	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
+	const canvas = page.locator('canvas.kymo-canvas');
+	await expect(canvas).toBeVisible({ timeout: 60_000 });
+	const player = page.getByRole('region', { name: 'Audio player' });
+	await expect(player.getByRole('progressbar', { name: 'Pre-analysis progress' })).toHaveCount(
+		0,
+		{
+			timeout: 60_000
+		}
+	);
+	await page.waitForTimeout(1200);
+	expect(await hasActiveWebGLContext(page)).toBe(true);
+	await expect(page.locator('body > video')).toHaveCount(1);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
 test('fullscreen canvas fills the content area beside the sidebar player', async ({ page }) => {
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
 	const canvas = page.locator('canvas.kymo-canvas');

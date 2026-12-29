@@ -526,14 +526,14 @@ describe('onset detection and beat grids', () => {
 							throw new Error(`${label}: candidates omit octave alternate`);
 						}
 
-						// Beat phase aligns with the grid (within 25 ms modulo period).
+						// Beat grid alignment holds within 25 ms modulo the beat period.
 						const period = 60 / bpm;
 						let phaseError = result.beat.offset - offset;
 						phaseError = ((phaseError % period) + period) % period;
 						phaseError = Math.min(phaseError, period - phaseError);
 						if (phaseError > 0.025) {
 							throw new Error(
-								`${label}: beat phase off by ${(phaseError * 1000).toFixed(1)} ms`
+								`${label}: beat grid alignment off by ${(phaseError * 1000).toFixed(1)} ms`
 							);
 						}
 						if (result.beat.beats.length < 2) {

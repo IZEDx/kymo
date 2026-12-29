@@ -78,7 +78,7 @@ function makeFrame(input: {
 		params,
 		paint,
 		transform,
-		effects: { blur: 0, hue: 0 },
+		effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
 		width: 320,
 		height: 180,
 		aspect: 320 / 180,
@@ -89,7 +89,6 @@ function makeFrame(input: {
 		preAnalysis: null,
 		playhead: 0,
 		playing: true,
-		beatPhase: 0,
 		bpm: 0,
 		signal: () => 0,
 		waveformSnapshot: (options: unknown) => {

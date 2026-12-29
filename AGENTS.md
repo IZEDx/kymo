@@ -36,8 +36,9 @@ and 3D visualizers. See
 All v1 and follow-up work is implemented: in-house pre-analysis, the shared analyzer/views/signals/reactions engine
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
 their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
-reactions and multi-signal reactions with reaction-level `mode`/`compose` and
-merged `energy` optional bounds), three.js rendering with the twelve built-in layers (`video`, `image`, `level`,
+reactions and multi-signal reactions with reaction-level `mode`/`compose`, merged `energy` optional bounds, and the
+tempo-synced `lfo` signal replacing the retired `beatPhase`), per-layer `blur`/`hue`/`brightness`/`saturation`
+effects, three.js rendering with the twelve built-in layers (`video`, `image`, `level`,
 `shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
 `spatial-meters`), a discoverable layer catalogue with flat `params` UI metadata (including the video layer's
 video-only `src` URL and validation/fallback, the image layer's `src`/`fit` controls and `options` select metadata),
@@ -163,6 +164,17 @@ peaks remain backlog extensions via the documented seams.
   `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), neither emits DOM, and any
   reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
   optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
+- `beatPhase` is removed from `SignalParamsMap`, `BUILTIN_SIGNAL_NAMES`, the analyzer and `LayerFrame` (no alias; use
+  `'lfo'` default rate `'1'`/shape `'saw-up'` or `frame.signal('lfo')`). `lfo` takes optional `rate`
+  (`LFO_RATES` `'1/8'`..`'8'` cycles per beat, default `'1'`) and `shape` (`LFO_SHAPES` `'saw-up'`/`'saw-down'`/
+  `'triangle'`/`'square'`/`'sine'`/`'random'`, default `'saw-up'`), returns `0` without positive BPM, and `random`
+  interpolates a fixed deterministic per-cycle integer hash (no `Math.random` or mutable state). Keep `LFO_RATES`,
+  `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE` and the Lfo types exported from the root.
+- Per-layer effects are `blur` (`0..100` CSS px, default `0`), `hue` (degrees, default `0`), `brightness` (`-1..1`,
+  default `0`, additive RGB after saturation) and `saturation` (`0..2`, default `1`, Rec.709 luma mix; `0` grayscale,
+  `1` identity, `2` double). Non-identity effects activate the lazy composite; `effects:blur`/`hue`/`brightness`/
+  `saturation` reactions are clamped by final normalization. Keep the composite order un-premultiplied hue rotation →
+  saturation → additive brightness → opacity/blend/clamp and update `Effects`/`EffectInput` docs with ranges/defaults.
 - Built-in layer types are `video`, `image`, `level`, `shape`, `text`, `spectrum`, `radial-spectrum`,
   `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer` and `spatial-meters`. There is no combined `spatial`
   layer or `SpatialAnalyzer` wrapper. `image` renders a URL image with `cover`/`contain`/`fill`/`none` fit, rounded

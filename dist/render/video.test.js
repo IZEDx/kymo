@@ -11,7 +11,7 @@ function makeFrame(src) {
         params,
         paint,
         transform: resolveTransform({}, { width: 320, height: 180 }),
-        effects: { blur: 0, hue: 0 },
+        effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
         width: 320,
         height: 180,
         aspect: 320 / 180,
@@ -22,7 +22,6 @@ function makeFrame(src) {
         preAnalysis: null,
         playhead: 0,
         playing: true,
-        beatPhase: 0,
         bpm: 0,
         signal: () => 0,
         waveformSnapshot: () => {

@@ -27,8 +27,9 @@
 		/**
 		 * Numeric target as a `ReactionTarget`: either a string path or an explicit `{ kind, property }` object
 		 * (`kind`: `'transform' | 'effects' | 'paint' | 'param'`). String paths are `transform:<property>` (`scale`,
-		 * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`, `z`), `effects:blur`/`effects:hue`,
-		 * `paint:<dot.path>` (numeric leaf in resolved paint, for example `paint:foreground.hue`), or
+		 * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`, `z`), `effects:blur`/`effects:hue`/
+		 * `effects:brightness`/`effects:saturation`, `paint:<dot.path>` (numeric leaf in resolved paint, for example
+		 * `paint:foreground.hue`), or
 		 * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized
 		 * prefix is treated as a `param:` path. Object targets are used as-is without parsing. Unknown transform or
 		 * effects properties are ignored; paint path writes refresh resolved color LUTs. Changing `target` tears down

@@ -77,7 +77,7 @@ describe('radial restingRing is curve-only', () => {
 			params: resolveLayerParams(radialDefinition, {}),
 			paint: resolveLayerPaint(radialDefinition.paint, paint),
 			transform: resolveTransform({}, { width: 200, height: 200 }),
-			effects: { blur: 0, hue: 0 },
+			effects: { blur: 0, hue: 0, brightness: 0, saturation: 1 },
 			width: 200,
 			height: 200,
 			aspect: 1,
@@ -88,7 +88,6 @@ describe('radial restingRing is curve-only', () => {
 			preAnalysis: null,
 			playhead: 0,
 			playing: true,
-			beatPhase: 0,
 			bpm: 0,
 			signal: () => 0,
 			waveformSnapshot: () => {

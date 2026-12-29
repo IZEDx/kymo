@@ -261,15 +261,15 @@ to `replace`):
 </RadialSpectrum>
 ```
 
-A continuous one-turn sweep can use `beatPhase` directly, because its `1 -> 0` reset is the same orientation as
-`360 -> 0`:
+A continuous one-turn sweep can use the default `lfo` (`rate: '1'`, `shape: 'saw-up'`) directly, because its
+`0 -> 1` ramp with a `1 -> 0` reset is the same orientation as `0 -> 360` (`360 -> 0`):
 
 ```svelte
 <Layer type="text" params={{ text: 'kymo' }} transform={{ anchor: 'center', rotation: 15 }}>
 	<Reaction
 		target="transform:rotation"
 		mode="rotate"
-		signals={[{ signal: 'beatPhase', to: [0, 360] }]}
+		signals={[{ signal: 'lfo', to: [0, 360] }]}
 	/>
 </Layer>
 ```

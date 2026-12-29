@@ -70,11 +70,13 @@
 		transform?: Transform;
 		/**
 		 * Optional per-layer post effects: `blur` in CSS pixels (clamped 0..100; the composite caps applied
-		 * radius at 60) and `hue` rotation in degrees. A non-zero value routes the layer through a lazy
-		 * offscreen render target and composite shader; zero renders directly. Omitted/`undefined` uses no
-		 * effects on creation and leaves the current effects unchanged on updates; a provided object replaces
-		 * effects in place (missing fields are zero), and `{}` resets to zero. Reactions can target
-		 * `effects:blur` or `effects:hue`.
+		 * radius at 60), `hue` rotation in degrees, additive `brightness` (clamped -1..1, default 0) and
+		 * Rec.709 luma `saturation` multiplier (clamped 0..2, default 1). The composite applies hue rotation,
+		 * saturation, additive brightness and blur; any non-identity effect routes the layer through a lazy
+		 * offscreen render target and composite shader. Omitted/`undefined` uses defaults on creation and leaves
+		 * the current effects unchanged on updates; a provided object replaces effects in place (missing fields
+		 * default to 0 for blur/hue/brightness and 1 for saturation), and `{}` resets to defaults. Reactions can
+		 * target `effects:blur`, `effects:hue`, `effects:brightness` or `effects:saturation`.
 		 */
 		effects?: EffectInput;
 		/**

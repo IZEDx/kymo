@@ -8,20 +8,13 @@ implementation changes, update the architecture; change a decision only when the
 - **Date:** 2026-12-19
 - **Status:** accepted
 
-**Context.** `kymo/analysis` must provide key, BPM/beat grid, onsets and peaks, run in Node and the browser, and stay
-tree-shakeable and publishable.
+**Context.** `kymo/analysis` must provide key, BPM/beat grid, onsets and peaks, run in Node and the browser, and stay tree-shakeable and publishable.
 
-**Decision.** Implement onset detection, tempo/beat tracking, key detection and peak extraction in-house as pure
-TypeScript with no runtime detection dependency. Detection libraries, if ever added, are restricted to
-`src/lib/analysis`.
+**Decision.** Implement onset detection, tempo/beat tracking, key detection and peak extraction in-house as pure TypeScript with no runtime detection dependency. Detection libraries, if ever added, are restricted to `src/lib/analysis`.
 
-**Why.** Essentia.js is AGPL-3.0 and heavy, aubiojs has a GPL-3.0 ambiguity, `web-audio-beat-detector` and
-`realtime-bpm-analyzer` are browser/realtime BPM-only tools, and the new `@audio/*` packages are too young with an
-ambiguous additional licence text. In-house code shares one STFT, keeps licence control and matches the JSON result
-shape directly.
+**Why.** Essentia.js is AGPL-3.0 and heavy, aubiojs has a GPL-3.0 ambiguity, `web-audio-beat-detector` and `realtime-bpm-analyzer` are browser/realtime BPM-only tools, and the new `@audio/*` packages are too young with an ambiguous additional licence text. In-house code shares one STFT, keeps licence control and matches the JSON result shape directly.
 
-**Alternatives and consequences.** We own detection quality and must prove it with fixture tracks and synthetic
-signals. Optional external adapters can be added behind the analysis API later.
+**Alternatives and consequences.** We own detection quality and must prove it with fixture tracks and synthetic signals. Optional external adapters can be added behind the analysis API later.
 
 ## Shared analyzer transform and views
 
@@ -105,12 +98,7 @@ tier's rate/shape.
 **Context.** Kymo needs one-canvas detailed displays and fullscreen stylistic visualizers, extensible to future 3D
 layers, with reactions that can affect one layer.
 
-**Decision.** One three.js scene/renderer per scene instance; layers are `Object3D` subtrees wrapped in a shared
-transform rig (anchors/offset/scale/rotation/mirror/opacity/z). Data is uploaded as small `DataTexture`s and drawn by
-shaders/geometry; scales and labels use cached high-DPI `CanvasTexture`s. Per-layer pixel effects use lazy
-`WebGLRenderTarget`s and a composite shader; global post-processing is reserved for scene-wide looks. Shared render
-helpers are opt-in (ramp/data/wave textures, generic shader materials and GLSL snippets); each layer owns its paint
-schema and color roles rather than a global paint vocabulary.
+**Decision.** One three.js scene/renderer per scene instance; layers are `Object3D` subtrees wrapped in a shared transform rig (anchors/offset/scale/rotation/mirror/opacity/z). Data is uploaded as small `DataTexture`s and drawn by shaders/geometry; scales and labels use cached high-DPI `CanvasTexture`s. Per-layer pixel effects use lazy `WebGLRenderTarget`s and a composite shader; global post-processing is reserved for scene-wide looks. Shared render helpers are opt-in (ramp/data/wave textures, generic shader materials and GLSL snippets); each layer owns its paint schema and color roles rather than a global paint vocabulary.
 
 **Why.** Global post-processing cannot target one layer; per-layer targets every frame are too expensive; DOM/SVG
 overlays break the single-canvas contract. Lazy targets keep the simple path cheap while remaining generic.
@@ -794,3 +782,16 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Why.** 256 stays under `WaveformSeeker`'s 400-sample budget (no loudest-of-N downsampling), the RMS envelope avoids cancellation and spike saturation, and the curve with headroom keeps quiet sections visible while capping each bundled track at one bucket (0.39%) at `>= 0.9` (median 0.76-0.86, max 0.90, rendered max height 86.4% vs 96% old).
 
 **Alternatives and consequences.** Raw peak magnitudes, changing `WaveformSeeker` downsampling or geometry, a fixed non-normalised amplitude curve, and per-duration bucket counts were rejected. `waveform` is required serialized data: old stored analyses without it fail `parsePreAnalysis` and must be re-analysed.
+
+## Per-layer brightness/saturation effects and LFO signal replacing beatPhase
+
+- **Date:** 2026-12-29
+- **Status:** accepted
+
+**Context.** Per-layer effects covered only blur/hue, and `beatPhase` exposed one saw-up beat ramp with no tempo divisions or shapes.
+
+**Decision.** Add `brightness` (additive RGB, clamped `-1..1`, default `0`) and `saturation` (Rec.709 luma mix, clamped `0..2`, default `1`) to `Effects`/`EffectInput`, applied un-premultiplied in the composite after hue rotation as saturation then brightness, with `effects:brightness`/`effects:saturation` reactions. Replace `beatPhase` and `LayerFrame.beatPhase` with `lfo` (`rate` `'1/8'`..`'8'` cycles per beat default `'1'`, `shape` `'saw-up'`/`'saw-down'`/`'triangle'`/`'square'`/`'sine'`/`'random'` default `'saw-up'`, unipolar `0..1`, `0` without positive BPM), whose default matches old `beatPhase`; `random` interpolates a deterministic integer hash per cycle, continuous across boundaries and stable across seeks.
+
+**Why.** Generic engine effects avoid per-layer shader code, and one typed tempo-synced signal covers subdivided deterministic LFO shapes.
+
+**Alternatives and consequences.** `beatPhase` and `LayerFrame.beatPhase` are removed with no alias; callers use `'lfo'` or `frame.signal('lfo')`. Separate effect metadata/catalogue APIs and stateful/random LFOs were rejected for scope and determinism.

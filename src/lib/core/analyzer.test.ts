@@ -158,7 +158,7 @@ describe('Analyzer', () => {
 		analyzer.setPlayhead(0.49);
 		analyzer.setPlaying(true);
 		analyzer.pull(1);
-		expect(analyzer.getSignal('beatPhase')).toBeCloseTo(0.98, 3);
+		expect(analyzer.getSignal('lfo')).toBeCloseTo(0.98, 3);
 		expect(analyzer.getSignal('bpm')).toBe(120);
 		analyzer.setPlayhead(0.51);
 		analyzer.pull(1.02);
@@ -170,7 +170,95 @@ describe('Analyzer', () => {
 		analyzer.pull(1.06);
 		expect(analyzer.getSignal('beat')).toBe(1);
 		expect(analyzer.getSignal('onset')).toBe(1);
-		expect(analyzer.getSignal('beatPhase')).toBeCloseTo(0.02, 2);
+		expect(analyzer.getSignal('lfo')).toBeCloseTo(0.02, 2);
+		analyzer.dispose();
+	});
+
+	test('lfo follows analyzer pulls, params, caching and missing-BPM fallback', () => {
+		const tap = new FakeTap();
+		const analyzer = new Analyzer(tap, { fftSize: 8192, preAnalysis: pre() });
+		analyzer.setPlayhead(0.25);
+		analyzer.setPlaying(true);
+		analyzer.pull(1);
+
+		// 120 BPM, offset 0, playhead 0.25s = half a beat.
+		expect(analyzer.getSignal('lfo')).toBeCloseTo(0.5, 8);
+		expect(analyzer.getSignal({ name: 'lfo' })).toBeCloseTo(0.5, 8);
+		expect(analyzer.getSignal({ name: 'lfo', params: {} })).toBeCloseTo(0.5, 8);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '2', shape: 'saw-up' } })
+		).toBeCloseTo(0, 8);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '1/2', shape: 'saw-up' } })
+		).toBeCloseTo(0.25, 8);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'saw-down' } })
+		).toBeCloseTo(0.5, 8);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'triangle' } })
+		).toBeCloseTo(1, 8);
+		expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'square' } })).toBe(0);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'sine' } })
+		).toBeCloseTo(1, 8);
+
+		// Invalid/missing runtime params fall back to rate '1', shape 'saw-up'.
+		const invalid = {
+			name: 'lfo',
+			params: { rate: '3', shape: 'pulse' }
+		} as unknown as SignalRef;
+		expect(analyzer.getSignal(invalid)).toBeCloseTo(0.5, 8);
+		const nonObject = { name: 'lfo', params: 42 } as unknown as SignalRef;
+		expect(analyzer.getSignal(nonObject)).toBeCloseTo(0.5, 8);
+
+		// Distinct param refs cache independently; equivalent refs share a handle.
+		const first = analyzer.signal({ name: 'lfo', params: { rate: '1', shape: 'saw-up' } });
+		const second = analyzer.signal({ name: 'lfo', params: { rate: '1', shape: 'saw-up' } });
+		expect(second).toBe(first);
+		const other = analyzer.signal({ name: 'lfo', params: { rate: '1', shape: 'saw-down' } });
+		expect(other).not.toBe(first);
+		expect(first.value).toBeCloseTo(0.5, 8);
+		expect(other.value).toBeCloseTo(0.5, 8);
+		expect(analyzer.signal('lfo')).not.toBe(first);
+
+		// Advancing the playhead changes the next pull's phase.
+		analyzer.setPlayhead(0.375);
+		analyzer.pull(1.02);
+		expect(analyzer.getSignal('lfo')).toBeCloseTo(0.75, 8);
+
+		// Retired beatPhase is not a built-in; unknown names resolve to 0.
+		expect(analyzer.getSignal('beatPhase' as unknown as SignalRef)).toBe(0);
+		expect(() =>
+			analyzer.registerSignal({ name: 'lfo', kind: 'continuous', compute: () => 0 })
+		).toThrow();
+		analyzer.dispose();
+	});
+
+	test('lfo returns zero for every shape without a positive BPM', () => {
+		const tap = new FakeTap();
+		const analyzer = new Analyzer(tap, { fftSize: 8192 });
+		analyzer.setPlayhead(2.5);
+		analyzer.pull(1);
+		for (const shape of [
+			'saw-up',
+			'saw-down',
+			'triangle',
+			'square',
+			'sine',
+			'random'
+		] as const) {
+			expect(analyzer.getSignal({ name: 'lfo', params: { rate: '8', shape } })).toBe(0);
+		}
+		analyzer.setPreAnalysis({
+			...pre(),
+			beat: { bpm: 0, offset: 0, confidence: 0, beats: [], candidates: [] }
+		});
+		analyzer.pull(1.02);
+		expect(analyzer.getSignal('lfo')).toBe(0);
+		expect(
+			analyzer.getSignal({ name: 'lfo', params: { rate: '1/2', shape: 'saw-down' } })
+		).toBe(0);
+		expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'square' } })).toBe(0);
 		analyzer.dispose();
 	});
 

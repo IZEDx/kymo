@@ -1,5 +1,5 @@
 import { Analyzer } from '../core/analyzer.js';
-import type { LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
+import type { Effects, LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
 import { type Reaction } from '../core/reactions.js';
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
@@ -55,17 +55,23 @@ export type FrameStats = {
     fps: number;
 };
 /**
+ * Normalize per-layer effects from untrusted input: finite/valid fields clamp to their documented ranges with
+ * deterministic fallbacks (`blur` `0..100` default `0`, `hue` finite default `0`, `brightness` `-1..1` default `0`,
+ * `saturation` `0..2` default `1`).
+ */
+export declare function normalizeEffects(input: Partial<Effects> | undefined): Effects;
+/**
  * Framework-agnostic Kymo rendering engine. Owns one three.js `WebGLRenderer` (antialias, alpha, high-performance,
  * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
  * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
  * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
  * layers (backdrop-role layers first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
- * per-layer blur/hue render-target composites, and renders the main scene once.
+ * per-layer effect render-target composites (blur, hue, brightness, saturation), and renders the main scene once.
  *
  * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
  * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
- * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time blur or
- * hue is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
+ * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time any
+ * effect is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
  * mesh is removed from the main scene), and disposed on layer removal or scene disposal. Call {@link dispose} when
  * done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL context loss pauses
  * frames until restoration; the rAF loop resumes automatically.
@@ -142,8 +148,8 @@ export declare class Scene {
      * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
      * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
      * update hook (isolating per-layer errors through `onError`), sorts backdrop-role layers below data layers then by resolved
-     * `z` and insertion order, renders active blur/hue layers into lazy per-layer targets and composites them in the
-     * main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
+     * `z` and insertion order, renders layers with active blur/hue/brightness/saturation effects into lazy per-layer
+     * targets and composites them in the main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
      * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
      * analyzer pull. When called externally, rendering errors propagate unless routed through the internal animation
      * loop's catch-all.

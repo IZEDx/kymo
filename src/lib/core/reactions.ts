@@ -2,6 +2,8 @@
 // output mapping, compose them with add or multiply, then combine the result with a layer property. Reactions are
 // data, reusable across layers; the engine composes them over each layer's base values.
 
+import type { LfoSignalParams } from './lfo.js';
+
 /**
  * Parameters for the built-in `energy` signal: optional frequency bounds in Hz selecting the band range whose folded
  * band energy is averaged. When neither bound is a finite number the signal measures the analyzer's default-view
@@ -46,8 +48,15 @@ export interface SignalParamsMap {
 	energy: EnergySignalParams;
 	/** Pre-analysis tempo in BPM; `0` when there is no pre-analysis or no tempo was detected. */
 	bpm: undefined;
-	/** Current beat phase in `0..1` from the pre-analysis `offset` and BPM at the analyzer playhead; `0` when BPM is unavailable. */
-	beatPhase: undefined;
+	/**
+	 * Tempo-synced unipolar `0..1` LFO from pre-analysis `offset`/BPM and the analyzer playhead. Optional `rate`
+	 * (`'1/8'|'1/4'|'1/2'|'1'|'2'|'4'|'8'` cycles per beat, default `'1'`) scales the tempo phase; optional `shape`
+	 * (`'saw-up'|'saw-down'|'triangle'|'square'|'sine'|'random'`, default `'saw-up'`) selects the waveform. Returns
+	 * `0` for every shape when BPM is unavailable/non-positive. `saw-up` at rate `'1'` matches the retired
+	 * `beatPhase`; `random` linearly interpolates deterministic per-cycle hash targets and is continuous across
+	 * cycle boundaries.
+	 */
+	lfo: LfoSignalParams;
 	/** Trigger pulse: `1` for one pull when the playhead crosses a pre-analysis onset time, otherwise `0`. Paused playheads emit nothing. */
 	onset: undefined;
 	/** Trigger pulse: `1` for one pull when the playhead crosses a beat time (pre-analysis `beats` or a synthesized BPM/offset grid), otherwise `0`. */
@@ -71,7 +80,7 @@ export interface SignalParamsMap {
 export const BUILTIN_SIGNAL_NAMES = [
 	'energy',
 	'bpm',
-	'beatPhase',
+	'lfo',
 	'onset',
 	'beat',
 	'waveformPeak',
@@ -112,9 +121,10 @@ type RequiredParamsSignalName = Exclude<SignalName, OptionalParamsSignalName>;
 /**
  * Typed reference to a signal consumed by reactions, layer code and custom-signal computes.
  *
- * Signals whose params are optional (all built-ins, including `energy` with its optional `minHz`/`maxHz` bounds, plus
- * declaration-merged custom signals whose params are all optional or `undefined`) accept a shorthand string
- * (`'energy'`) or a `{ name }` object with optional `params` (`{ name: 'energy', params: { minHz: 40 } }`). Signals
+ * Signals whose params are optional (all built-ins, including `energy` with its optional `minHz`/`maxHz` bounds and
+ * `lfo` with optional `rate`/`shape`, plus declaration-merged custom signals whose params are all optional or
+ * `undefined`) accept a shorthand string (`'energy'`, `'lfo'`) or a `{ name }` object with optional `params`
+ * (`{ name: 'energy', params: { minHz: 40 } }`, `{ name: 'lfo', params: { rate: '1/4', shape: 'sine' } }`). Signals
  * with required params require an object with `params`; registered custom signals without a declaration-merged name
  * use `customSignal(name)`. Adding unknown keys inside `params` or params on a paramless signal is rejected. The
  * analyzer resolves the same runtime values from shorthand strings and objects; unknown names resolve to `0` at
@@ -133,8 +143,9 @@ export type SignalRef =
 /**
  * Numeric path targeted by a reaction. As a string, use `<kind>:<property>` where `property` is a dot-separated
  * numeric leaf: `transform:scale`, `transform:scale.x`, `transform:scale.y`, `transform:x`, `transform:y`,
- * `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`, `effects:hue`, `paint:<dot.path>` (for
- * example `paint:foreground.hue`) or `param:<dot.path>` (for example `param:gain`). A string without a known kind
+ * `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`, `effects:hue`, `effects:brightness`,
+ * `effects:saturation`, `paint:<dot.path>` (for example `paint:foreground.hue`) or `param:<dot.path>` (for example
+ * `param:gain`). A string without a known kind
  * prefix is parsed as `param` with the whole string as its property. Alternatively pass an explicit
  * `{ kind, property }` object, which is used as-is without parsing.
  */
@@ -160,7 +171,8 @@ export type ReactionCurve =
 /**
  * How a reaction combines its composed signal value with the layer's current base value: `'replace'` (default)
  * overrides it, `'add'` adds the composed value, and `'multiply'` multiplies the base by it. Non-finite operands are
- * treated as `0` by `applyReactionMode`; the scene clamps transform opacity to `0..1` and blur to `0..100` afterwards.
+ * treated as `0` by `applyReactionMode`; the scene clamps transform opacity to `0..1` and engine effects afterwards
+ * (blur `0..100`, brightness `-1..1`, saturation `0..2`).
  */
 export type ReactionMode = 'replace' | 'add' | 'multiply';
 

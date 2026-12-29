@@ -53,11 +53,11 @@ Follow the installed three.js release and `@types/three` for API details.
   (`src/lib/render/layers/text-layout.ts`) and the smoothed playback clock
   (`src/lib/render/media-clock.ts`). Unit-test these rather than duplicating resampling/AA/trigger math in shaders or
   components; media-element playhead jitter belongs in the shared smoothed clock, not per-layer extrapolation.
-- Per-layer effects (blur, generic hue) use a lazy per-layer `WebGLRenderTarget` and a composite shader that also
-  applies opacity/blend/transform. Allocate targets/materials on first active effect, retain them for reuse while the
-  layer lives even when effects deactivate, and dispose them on layer removal or scene disposal. Global
-  post-processing is reserved for scene-wide looks; avoid an always-on render target per layer. Pure colour effects
-  prefer ramp/texture uniforms over a post pass.
+- Per-layer effects (blur, generic hue, additive brightness, Rec.709 luma saturation) use a lazy per-layer
+  `WebGLRenderTarget` and a composite shader that also applies opacity/blend/transform. Allocate targets/materials on
+  first active effect, retain them for reuse while the layer lives even when effects deactivate, and dispose them on
+  layer removal or scene disposal. Global post-processing is reserved for scene-wide looks; avoid an always-on render
+  target per layer. Pure colour effects prefer ramp/texture uniforms over a post pass.
 - 2D-style content: dynamic curves, scopes, rings and bars use shader geometry, triangle strips or instancing; thick
   lines use triangle-strip quads or `Line2`/`LineMaterial`, not core `Line` line width. Axes, grids and labels render
   into a cached high-DPI `CanvasTexture` and rebuild only when size/configuration/resolved paint keys change (include

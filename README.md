@@ -241,6 +241,10 @@ optional `to` defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `thresho
 follower/smoothing/hysteresis state; empty signals are inert, and multiple reactions apply sequentially in insertion
 order.
 
+Per-layer effects normalize `blur` (0..100 CSS px, default 0), `hue` (degrees, default 0), additive `brightness` (`-1..1`, default 0) and Rec.709 luma `saturation` (`0..2`, default 1; 0 grayscale, 1 identity, 2 double). Any non-identity effect activates a lazy offscreen composite applying 9-tap blur sampling, un-premultiply, hue rotation, saturation then additive brightness, opacity/blend and clamp; `effects:blur`/`effects:hue`/`effects:brightness`/`effects:saturation` reactions override them per frame before final clamping (`{}` resets to defaults).
+
+Signals are shared per analyzer pull and cached by canonical ref: `energy` (optional `minHz`/`maxHz` bounds), `lfo` (optional `rate`/`shape`), `onset`, `beat`, `bpm`, `waveformPeak`, `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `lfo` is a unipolar `0..1` tempo-synced LFO from pre-analysis offset/BPM and playhead: `rate` is cycles per beat (`LFO_RATES`: `'1/8'`, `'1/4'`, `'1/2'`, `'1'`, `'2'`, `'4'`, `'8'`, default `'1'`) and `shape` (`LFO_SHAPES`: `'saw-up'` default, `'saw-down'`, `'triangle'`, `'square'`, `'sine'`, `'random'`). `random` linearly interpolates deterministic per-cycle integer-hash targets (continuous at cycle boundaries, stable across seeks, no mutable state); missing/invalid params fall back to `'1'`/`'saw-up'` and missing/non-positive BPM returns `0`. Export `LFO_RATES`, `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE` and types `LfoRate`, `LfoShape`, `LfoSignalParams` from `kymo`. `beatPhase` and `LayerFrame.beatPhase` are removed with no alias: use `'lfo'` (defaults match the old saw-up beat ramp) or `frame.signal('lfo')` for layers.
+
 Discover the layer catalogue from an explicit registry: `types()` lists registered type keys, `get(type)` returns one
 definition and `list()` returns all definitions. Each definition carries metadata (`type`, `name`, `description`,
 `role`, `cost`, `anchors`), `defaults`/`validate`, optional `paint`/`view` schemas and flat `params` UI metadata
@@ -391,11 +395,10 @@ applications own their object URLs and should revoke them when replacing or unmo
 numeric leaves, and the demo `/image` route shows a rounded, shadowed, beat-pulsed album cover.
 
 Reaction signals use the typed `SignalRef`: paramless built-ins and signals with all-optional params (including
-`energy` with optional `minHz`/`maxHz` frequency bounds) accept shorthand strings (`'energy'`) or `{ name }` objects
-with optional `params`; `energy` with no finite bounds measures default-view energy, while bounds select a band range
-in the analyzer's default signal view (missing/non-finite bounds default to `20`/`20000`, reversed bounds act as a
-range between them, out-of-view bounds clamp to the nearest edge band). `bandEnergy` is removed. Required-param
-signals require `{ name, params }`; custom registered signals are referenced with `customSignal('name')` from `kymo`
+`energy` with optional `minHz`/`maxHz` frequency bounds and `lfo` with optional `rate`/`shape`) accept shorthand
+strings (`'energy'`, `'lfo'`) or `{ name }` objects with optional `params`; `energy` with no finite bounds measures
+default-view energy, while bounds select a band range in the analyzer's default signal view (missing/non-finite
+bounds default to `20`/`20000`, reversed bounds act as a range between them, out-of-view bounds clamp to the nearest edge band). `bandEnergy` and `beatPhase` are removed. Required-param signals require `{ name, params }`; custom registered signals are referenced with `customSignal('name')` from `kymo`
 or typed literals added by declaration-merging `SignalParamsMap`. Equivalent empty/undefined-only-param refs share
 one canonical cache key, handle and trigger state.
 
@@ -709,8 +712,9 @@ audio source and metadata/duration/position/buffered state on the same element, 
 aborts the previous cooperative analysis, clears stale pre-analysis and loads the new track's cached pre-analysis
 (pages and the sidebar player show loading progress and keep working if it fails). The fullscreen demo fills the
 layout content area beside the sidebar with no fixed viewport overlay; its video layer uses `static/backdrop.mp4` and
-the radial cover uses `static/pentransgram.png`. The `/image` demo uses the same artwork for a rounded, bordered,
-shadowed album cover with a beat reaction and a `contain` fit sample.
+the radial cover uses `static/pentransgram.png`; the video layer adds LFO-driven `effects:brightness` and
+`effects:saturation` reactions. The `/image` demo uses the same artwork for a rounded, bordered, shadowed album
+cover with a beat reaction and a `contain` fit sample.
 
 Pre-analysis is decoded and computed once per track URL in the browser by `src/routes/demo-audio.ts` using
 `analyzeAudioAsync`, so the demo shell and sidebar player keep rendering and reacting to input while slices yield. The

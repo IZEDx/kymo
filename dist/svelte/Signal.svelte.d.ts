@@ -2,13 +2,14 @@ import type { SignalProps } from './types.js';
 type ComponentProps = {
     /**
      * Typed signal reference whose per-frame raw value feeds this entry's shaping pipeline. Paramless built-ins
-     * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` also accepts
-     * optional `{ name: 'energy', params: { minHz?, maxHz? } }` frequency bounds in Hz (defaults `20`/`20000` when
+     * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` and `lfo` also
+     * accept optional params (`energy`: `{ minHz?, maxHz? }` frequency bounds in Hz, defaults `20`/`20000` when
      * one bound is finite, analyzer default view when neither is finite, bounds clamped to nearest edge band;
-     * `bandEnergy` is removed); custom registered signals use `customSignal(name)` or a declaration-merged
-     * `SignalParamsMap` name. Trigger signals (`onset`, `beat`) emit `1` for one pull when the playhead crosses an
-     * event and emit nothing while paused. Changing `signal` tears down and re-adds the parent reaction, resetting
-     * all per-signal state.
+     * `bandEnergy` is removed; `lfo`: `{ rate?, shape? }`, defaults `'1'`/`'saw-up'`); custom registered signals
+     * use `customSignal(name)` or a declaration-merged `SignalParamsMap` name. Trigger signals (`onset`, `beat`)
+     * emit `1` for one pull when the playhead crosses an event and emit nothing while paused. `beatPhase` is
+     * removed; use the default `lfo` (`rate: '1'`, `shape: 'saw-up'`) for the same ramp. Changing `signal` tears
+     * down and re-adds the parent reaction, resetting all per-signal state.
      */
     signal: SignalProps['signal'];
     /**

@@ -2,6 +2,7 @@
 // cached per-layer views and named signals. This module is pure TypeScript and DOM-free: the browser audio tap is
 // wired in render/audio.ts and passed in through the small AnalyzerTap interface.
 import { DEFAULT_FFT_SIZE, DEFAULT_VIEW, DEFAULT_WAVEFORM_HISTORY_SECONDS, HISTORY_FRAMES, LOOKAHEAD_FRAMES, WAVEFORM_SAMPLES, bandEdges, energyOf, easeInto, mapBands, normalizeView, peaksInto, projectLookahead, pushHistory, resampleWaveform, smoothingTau, viewKey } from './bands.js';
+import { computeLfoSignal } from './lfo.js';
 import { BUILTIN_SIGNAL_NAMES } from './reactions.js';
 import { WaveformRing } from './waveform.js';
 function finite(value, fallback = 0) {
@@ -323,8 +324,8 @@ export class Analyzer {
     }
     /**
      * Resolve the current value of a signal reference. Values are cached per canonical ref key until the next pull
-     * clears the cache; triggers (`onset`/`beat`) are therefore one-shot per pull. Unknown custom names return `0`.
-     * Also refreshes a matching `SignalHandle.value` when one exists.
+     * clears the cache; triggers (`onset`/`beat`) are therefore one-shot per pull. Unknown names (including the retired
+     * `beatPhase` without a custom signal) return `0`. Also refreshes a matching `SignalHandle.value` when one exists.
      */
     getSignal(ref) {
         const key = signalRefKey(ref);
@@ -452,7 +453,6 @@ export class Analyzer {
         const beat = pre?.beat;
         const bpm = finite(beat?.bpm, 0);
         const offset = finite(beat?.offset, 0);
-        const interval = bpm > 0 ? 60 / bpm : 0;
         const playhead = this.#playhead;
         const dt = this.#lastDt;
         switch (name) {
@@ -470,11 +470,9 @@ export class Analyzer {
             }
             case 'bpm':
                 return Math.max(0, bpm);
-            case 'beatPhase': {
-                if (bpm <= 0)
-                    return 0;
-                const phase = (playhead - offset) / interval;
-                return clamp01(phase - Math.floor(phase));
+            case 'lfo': {
+                const params = typeof ref === 'string' ? undefined : ref.params;
+                return computeLfoSignal(params, { playhead, offset, bpm });
             }
             case 'onset': {
                 const onsets = pre?.onsets ?? [];

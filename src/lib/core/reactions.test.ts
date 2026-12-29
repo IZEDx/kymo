@@ -41,6 +41,12 @@ function checkedSignalRefs(): { valid: SignalRef[]; rejected: SignalRef[] } {
 		'beat',
 		{ name: 'onset' },
 		{ name: 'onset', params: undefined },
+		'lfo',
+		{ name: 'lfo' },
+		{ name: 'lfo', params: {} },
+		{ name: 'lfo', params: { rate: '1/4' } },
+		{ name: 'lfo', params: { shape: 'sine' } },
+		{ name: 'lfo', params: { rate: '1/2', shape: 'triangle' } },
 		customSignal('kickDrive'),
 		'testOptional',
 		{ name: 'testOptional' },
@@ -53,6 +59,10 @@ function checkedSignalRefs(): { valid: SignalRef[]; rejected: SignalRef[] } {
 	const bandShorthand: SignalRef = 'bandEnergy';
 	// @ts-expect-error -- bandEnergy object references are rejected.
 	const bandObject: SignalRef = { name: 'bandEnergy', params: { minHz: 40, maxHz: 140 } };
+	// @ts-expect-error -- beatPhase is removed and no longer a built-in shorthand.
+	const beatPhaseShorthand: SignalRef = 'beatPhase';
+	// @ts-expect-error -- beatPhase object references are rejected.
+	const beatPhaseObject: SignalRef = { name: 'beatPhase' };
 	// @ts-expect-error -- unknown signal names are rejected.
 	const unknown: SignalRef = 'kickdrive';
 	// @ts-expect-error -- built-in signal names are checked for typos.
@@ -65,6 +75,10 @@ function checkedSignalRefs(): { valid: SignalRef[]; rejected: SignalRef[] } {
 	const typoEnergyKey: SignalRef = { name: 'energy', params: { minHzz: 40 } };
 	// @ts-expect-error -- energy bounds must be numbers.
 	const badEnergyType: SignalRef = { name: 'energy', params: { minHz: '40' } };
+	// @ts-expect-error -- lfo rate must be one of the LFO_RATES literals.
+	const badLfoRate: SignalRef = { name: 'lfo', params: { rate: '3' } };
+	// @ts-expect-error -- lfo shape must be one of the LFO_SHAPES literals.
+	const badLfoShape: SignalRef = { name: 'lfo', params: { shape: 'pulse' } };
 	// @ts-expect-error -- required-param custom signals cannot use shorthand strings.
 	const requiredShorthand: SignalRef = 'testRequired';
 	// @ts-expect-error -- required-param custom signals require params.
@@ -79,12 +93,16 @@ function checkedSignalRefs(): { valid: SignalRef[]; rejected: SignalRef[] } {
 		rejected: [
 			bandShorthand,
 			bandObject,
+			beatPhaseShorthand,
+			beatPhaseObject,
 			unknown,
 			typo,
 			paramlessParams,
 			unknownEnergyKey,
 			typoEnergyKey,
 			badEnergyType,
+			badLfoRate,
+			badLfoShape,
 			requiredShorthand,
 			requiredNoParams,
 			requiredEmptyParams,
@@ -100,6 +118,15 @@ describe('reactions', () => {
 			property: 'scale'
 		});
 		expect(parseReactionTarget('effects:blur')).toEqual({ kind: 'effects', property: 'blur' });
+		expect(parseReactionTarget('effects:hue')).toEqual({ kind: 'effects', property: 'hue' });
+		expect(parseReactionTarget('effects:brightness')).toEqual({
+			kind: 'effects',
+			property: 'brightness'
+		});
+		expect(parseReactionTarget('effects:saturation')).toEqual({
+			kind: 'effects',
+			property: 'saturation'
+		});
 		expect(parseReactionTarget('paint:foreground.hue')).toEqual({
 			kind: 'paint',
 			property: 'foreground.hue'
@@ -705,10 +732,12 @@ describe('reactions', () => {
 	test('typed signal references accept energy bounds, built-ins and custom names', () => {
 		expect(BUILTIN_SIGNAL_NAMES).toContain('energy');
 		expect(BUILTIN_SIGNAL_NAMES).not.toContain('bandEnergy');
+		expect(BUILTIN_SIGNAL_NAMES).not.toContain('beatPhase');
+		expect(BUILTIN_SIGNAL_NAMES).toContain('lfo');
 		expect(Array.from(BUILTIN_SIGNAL_NAMES)).toEqual([
 			'energy',
 			'bpm',
-			'beatPhase',
+			'lfo',
 			'onset',
 			'beat',
 			'waveformPeak',
