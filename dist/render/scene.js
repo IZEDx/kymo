@@ -4,10 +4,79 @@ import * as THREE from 'three';
 import { Analyzer } from '../core/analyzer.js';
 import { cloneLayerConfig, createSpectrumViewBinding, resolveLayerPaint, resolveLayerParams, resolveLayerView, syncSpectrumView } from '../core/layer.js';
 import { refreshResolvedColors } from '../core/paint.js';
+import { normalizeOutline } from '../core/outline.js';
 import { applyReactionMode, createReactionSignalState, parseReactionTarget, readNumericPath, resolveReaction, writeNumericPath } from '../core/reactions.js';
 import { resolveTransform } from '../core/transform.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
+function finiteCount(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+/**
+ * Read the WebGL renderer description from a context: prefers `WEBGL_debug_renderer_info`'s
+ * `UNMASKED_RENDERER_WEBGL`, falls back to the masked `RENDERER`/`VENDOR` parameters, and returns `''` when no
+ * context/string is available. Never throws.
+ */
+export function describeRenderer(gl) {
+    if (!gl || typeof gl !== 'object')
+        return '';
+    const context = gl;
+    if (typeof context.getExtension !== 'function' || typeof context.getParameter !== 'function') {
+        return '';
+    }
+    try {
+        const extension = context.getExtension('WEBGL_debug_renderer_info');
+        let renderer;
+        let vendor;
+        if (extension &&
+            typeof extension.UNMASKED_RENDERER_WEBGL === 'number' &&
+            Number.isFinite(extension.UNMASKED_RENDERER_WEBGL)) {
+            renderer = context.getParameter(extension.UNMASKED_RENDERER_WEBGL);
+        }
+        if (extension &&
+            typeof extension.UNMASKED_VENDOR_WEBGL === 'number' &&
+            Number.isFinite(extension.UNMASKED_VENDOR_WEBGL)) {
+            vendor = context.getParameter(extension.UNMASKED_VENDOR_WEBGL);
+        }
+        if (typeof renderer !== 'string' || renderer.trim().length === 0) {
+            renderer = context.getParameter(0x1f01);
+        }
+        if (typeof vendor !== 'string' || vendor.trim().length === 0) {
+            vendor = context.getParameter(0x1f00);
+        }
+        if (typeof renderer === 'string' && renderer.trim().length > 0)
+            return renderer.trim();
+        if (typeof vendor === 'string' && vendor.trim().length > 0)
+            return vendor.trim();
+    }
+    catch {
+        return '';
+    }
+    return '';
+}
+/**
+ * Build a normalized {@link SceneStats} snapshot from raw engine readings: non-finite counts clamp to `0`, strings
+ * pass through, and frame timing fields are copied unchanged so `Scene.getStats()` matches `frameStats`.
+ */
+export function createSceneStats(input) {
+    return {
+        frames: finiteCount(input.frame.frames),
+        drawMs: Number.isFinite(input.frame.drawMs) ? Math.max(0, input.frame.drawMs) : 0,
+        overBudget: Boolean(input.frame.overBudget),
+        fps: Number.isFinite(input.frame.fps) ? Math.max(0, input.frame.fps) : 0,
+        layerCount: finiteCount(input.layerCount),
+        width: finiteCount(input.width),
+        height: finiteCount(input.height),
+        pixelRatio: Number.isFinite(input.pixelRatio) ? Math.max(0, input.pixelRatio) : 0,
+        drawingBufferWidth: finiteCount(input.drawingBufferWidth),
+        drawingBufferHeight: finiteCount(input.drawingBufferHeight),
+        drawCalls: finiteCount(input.drawCalls),
+        triangles: finiteCount(input.triangles),
+        geometries: finiteCount(input.geometries),
+        textures: finiteCount(input.textures),
+        renderer: typeof input.renderer === 'string' ? input.renderer : ''
+    };
+}
 function cloneReactionSignal(entry) {
     const cloned = { ...entry };
     if (Array.isArray(entry.range))
@@ -156,6 +225,10 @@ export class Scene {
     #onError;
     #pixelRatioOption;
     #startedAt = 0;
+    #rendererLabel = '';
+    #outlineListeners = new Set();
+    #lastOutlineKey = '';
+    #activeOutlineCount = 0;
     /**
      * Create the renderer, camera, resize observer and context-loss listeners, perform an initial resize, and start
      * the animation loop unless `autoStart` is `false`. Throws when `registry` is missing and lets three.js surface
@@ -185,6 +258,7 @@ export class Scene {
             options.pixelRatio ??
                 Math.min(2, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1));
         this.#renderer.setPixelRatio(this.#pixelRatio);
+        this.#rendererLabel = describeRenderer(typeof this.#renderer.getContext === 'function' ? this.#renderer.getContext() : null);
         this.#camera.position.set(0, 0, 1000);
         this.#resizeObserver = new ResizeObserver(() => this.resize());
         this.#resizeObserver.observe(this.#canvas);
@@ -216,6 +290,94 @@ export class Scene {
             overBudget: this.#averageDrawMs > this.#budgetMs,
             fps: this.#averageDrawMs > 0 ? 1000 / this.#averageDrawMs : 0
         };
+    }
+    /**
+     * Snapshot of engine frame/GPU statistics for debug panels and telemetry: frame timing (same draw-time-smoothed
+     * values as `frameStats`), live layer count, CSS/drawing-buffer dimensions, DPR, renderer draw calls/triangles,
+     * GPU geometry/texture counts and the WebGL renderer string. Computed on read; no polling or per-frame allocation
+     * while nobody calls it.
+     */
+    getStats() {
+        const frame = this.frameStats;
+        const info = this.#renderer.info;
+        const drawing = this.#renderer.getDrawingBufferSize(new THREE.Vector2());
+        return createSceneStats({
+            frame,
+            layerCount: this.#layers.size,
+            width: this.#width,
+            height: this.#height,
+            pixelRatio: this.#pixelRatio,
+            drawingBufferWidth: drawing.x,
+            drawingBufferHeight: drawing.y,
+            drawCalls: info?.render?.calls ?? 0,
+            triangles: info?.render?.triangles ?? 0,
+            geometries: info?.memory?.geometries ?? 0,
+            textures: info?.memory?.textures ?? 0,
+            renderer: this.#rendererLabel
+        });
+    }
+    /**
+     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in layer
+     * insertion order, using each layer's resolved transform box/rotation (after anchors, scale, reactions and
+     * resize) and normalized outline options. Returns an empty array when no visible layer has an outline.
+     */
+    getOutlines() {
+        const outlines = [];
+        for (const live of this.#layers.values()) {
+            if (!live.visible || !live.outline)
+                continue;
+            const transform = live.resolvedTransform;
+            outlines.push({
+                layerId: live.id,
+                type: live.type,
+                centerX: transform.centerX,
+                centerY: transform.centerY,
+                width: transform.width,
+                height: transform.height,
+                rotation: transform.rotation,
+                style: live.outline.style,
+                thickness: live.outline.thickness,
+                color: live.outline.stroke
+            });
+        }
+        return outlines;
+    }
+    /**
+     * Subscribe to outline geometry changes. The listener is called immediately with the current snapshot, then after
+     * frames/config changes only when the snapshot actually changes (including becoming empty when the last outline is
+     * removed or a layer is hidden). Returns an idempotent unsubscribe function. Consumers can skip all overlay DOM
+     * and work while the initial snapshot is empty and no listener call updates it.
+     */
+    subscribeOutlines(listener) {
+        this.#outlineListeners.add(listener);
+        const initial = this.getOutlines();
+        if (this.#outlineListeners.size === 1)
+            this.#lastOutlineKey = outlineSnapshotKey(initial);
+        listener(initial);
+        return () => {
+            this.#outlineListeners.delete(listener);
+            if (this.#outlineListeners.size === 0)
+                this.#lastOutlineKey = '';
+        };
+    }
+    #refreshOutlineCount() {
+        let count = 0;
+        for (const live of this.#layers.values()) {
+            if (live.visible && live.outline)
+                count += 1;
+        }
+        this.#activeOutlineCount = count;
+    }
+    #emitOutlines(force = false) {
+        if (this.#outlineListeners.size === 0)
+            return;
+        const outlines = this.getOutlines();
+        const key = outlineSnapshotKey(outlines);
+        if (!force && key === this.#lastOutlineKey)
+            return;
+        this.#lastOutlineKey = key;
+        for (const listener of [...this.#outlineListeners])
+            listener(outlines);
     }
     /** Live layer ids in insertion order (map order), excluding removed layers. */
     get layerIds() {
@@ -363,6 +525,7 @@ export class Scene {
             spectrum,
             transform: cloneTransform(liveConfig.transform),
             effects: normalizeEffects(liveConfig.effects),
+            outline: normalizeOutline(liveConfig.outline),
             visible: liveConfig.visible ?? true,
             order: this.#layers.size,
             errorLogged: false,
@@ -375,6 +538,9 @@ export class Scene {
             effectActive: false
         };
         this.#layers.set(id, live);
+        this.#refreshOutlineCount();
+        if (live.outline)
+            this.#emitOutlines();
         if (liveConfig.reactions) {
             const handle = this.#makeHandle(live);
             for (const reaction of liveConfig.reactions)
@@ -409,6 +575,9 @@ export class Scene {
         this.#effectScene.remove(live.rig);
         live.rig.remove(live.object);
         this.#layers.delete(id);
+        this.#refreshOutlineCount();
+        if (live.outline)
+            this.#emitOutlines();
     }
     /**
      * Attach a multi-signal {@link Reaction} targeting a layer's transform, effects, resolved paint or resolved params
@@ -486,10 +655,22 @@ export class Scene {
             live.effects = normalizeEffects(patch.effects);
             live.config.effects = patch.effects;
         }
+        let outlineDirty = false;
+        if (patch.outline !== undefined) {
+            live.config.outline = patch.outline;
+            live.outline = normalizeOutline(patch.outline);
+            outlineDirty = true;
+        }
         if (patch.preAnalysis !== undefined)
             live.config.preAnalysis = patch.preAnalysis;
-        if (patch.visible !== undefined)
+        if (patch.visible !== undefined) {
             live.visible = patch.visible;
+            outlineDirty = true;
+        }
+        if (outlineDirty) {
+            this.#refreshOutlineCount();
+            this.#emitOutlines();
+        }
         if (patch.view !== undefined) {
             live.config.view = patch.view;
             live.rawView = resolveLayerView(live.definition.view, patch.view);
@@ -650,6 +831,8 @@ export class Scene {
         this.#renderer.clear(true, true, true);
         this.#renderer.render(this.#scene, this.#camera);
         this.#hasRendered = true;
+        if (this.#activeOutlineCount > 0 || this.#lastOutlineKey.length > 0)
+            this.#emitOutlines();
         this.#frames += 1;
         const drawMs = stopFrameTimer();
         this.#averageDrawMs = smoothDrawMs(this.#averageDrawMs, drawMs);
@@ -916,11 +1099,23 @@ export class Scene {
         this.#canvas.removeEventListener('webglcontextrestored', this.#handleContextRestored);
         for (const id of [...this.#layers.keys()])
             this.removeLayer(id);
+        if (this.#outlineListeners.size > 0) {
+            for (const listener of [...this.#outlineListeners])
+                listener([]);
+        }
+        this.#outlineListeners.clear();
+        this.#lastOutlineKey = '';
+        this.#activeOutlineCount = 0;
         this.#reactions.clear();
         this.#compositeGeometry.dispose();
         this.#renderer.dispose();
         this.#renderer.forceContextLoss();
     }
+}
+function outlineSnapshotKey(outlines) {
+    return outlines
+        .map((outline) => `${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.style}:${outline.thickness}:${outline.color}`)
+        .join('|');
 }
 function nowSeconds() {
     return typeof performance !== 'undefined' && typeof performance.now === 'function'

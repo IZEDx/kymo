@@ -6,13 +6,17 @@
 	import { setKymoSceneContext, type KymoSceneContextValue } from './context.js';
 	import type { PreAnalysis } from '../analysis/index.js';
 	import type { LayerRegistry } from '../core/layer.js';
+	import { buildOutlinePrimitives, type OutlinePrimitive } from '../core/outline.js';
 	import type { Snippet } from 'svelte';
+	import DebugPanel from './DebugPanel.svelte';
+	import { normalizeDebugOptions, type DebugOptions } from './debug.js';
 
 	let {
 		analyzer,
 		registry,
 		preAnalysis = undefined,
 		onready,
+		debug = undefined,
 		class: className = '',
 		style = '',
 		children
@@ -43,6 +47,19 @@
 		 */
 		onready?: (scene: KymoScene) => void;
 		/**
+		 * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and starts no timer, `true`
+		 * shows default options (`corner: 'topRight'`, expanded, all metric rows), and `DebugOptions` overrides
+		 * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
+		 * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
+		 * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
+		 * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`. The panel polls the
+		 * render `Scene.getStats()` snapshot at ~4 Hz; `corner`/`collapsed` seed initial panel state and runtime
+		 * corner/collapse clicks stay local (surviving reactive `rows`/`style`/`class` updates while mounted, with
+		 * offsets preserved across corner switches). Toggling `debug` false unmounts the panel; re-enabling remounts
+		 * it from current props.
+		 */
+		debug?: boolean | DebugOptions;
+		/**
 		 * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
 		 * empty.
 		 */
@@ -62,8 +79,10 @@
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let scene = $state<KymoScene | null>(null);
+	let outlinePrimitives = $state<OutlinePrimitive[]>([]);
 	const defaultRegistry = createDefaultRegistry();
 	const activeRegistry = $derived(registry ?? defaultRegistry);
+	const normalizedDebug = $derived(normalizeDebugOptions(debug));
 
 	const context: KymoSceneContextValue = {
 		get scene() {
@@ -100,6 +119,21 @@
 		if (preAnalysis !== undefined) analyzer.setPreAnalysis(preAnalysis ?? null);
 	});
 
+	$effect(() => {
+		const current = scene;
+		if (!current) {
+			outlinePrimitives = [];
+			return;
+		}
+		const unsubscribe = current.subscribeOutlines((outlines) => {
+			outlinePrimitives = buildOutlinePrimitives(outlines);
+		});
+		return () => {
+			unsubscribe();
+			outlinePrimitives = [];
+		};
+	});
+
 	onDestroy(() => {
 		scene = null;
 	});
@@ -107,7 +141,28 @@
 
 <div class="kymo-scene {className}" {style}>
 	<canvas bind:this={canvas} class="kymo-canvas" aria-label="Kymo visualizer"></canvas>
+	{#if outlinePrimitives.length > 0}
+		<svg class="kymo-outline-overlay" aria-hidden="true" focusable="false">
+			{#each outlinePrimitives as primitive (primitive.layerId)}
+				<path
+					data-layer-id={primitive.layerId}
+					data-outline-style={primitive.style}
+					d={primitive.d}
+					transform={primitive.transform}
+					fill="none"
+					stroke={primitive.color}
+					stroke-width={primitive.thickness}
+					stroke-dasharray={primitive.dashArray ?? undefined}
+					stroke-linecap={primitive.lineCap}
+					stroke-linejoin="miter"
+				/>
+			{/each}
+		</svg>
+	{/if}
 	{@render children?.()}
+	{#if normalizedDebug}
+		<DebugPanel {scene} options={normalizedDebug} />
+	{/if}
 </div>
 
 <style>
@@ -121,5 +176,15 @@
 		display: block;
 		width: 100%;
 		height: 100%;
+	}
+	.kymo-outline-overlay {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+		pointer-events: none;
 	}
 </style>

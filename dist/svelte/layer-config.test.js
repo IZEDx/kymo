@@ -10,6 +10,7 @@ describe('buildLayerConfigPatch', () => {
             paint: undefined,
             transform: undefined,
             effects: undefined,
+            outline: undefined,
             preAnalysis: undefined,
             visible: undefined
         })).toEqual({});
@@ -46,6 +47,14 @@ describe('buildLayerConfigPatch', () => {
     test('forwards a defined preAnalysis override', () => {
         const patch = buildLayerConfigPatch({ preAnalysis });
         expect(patch.preAnalysis).toBe(preAnalysis);
+    });
+    test('forwards outline true, false and object inputs while omitting undefined', () => {
+        expect(buildLayerConfigPatch({})).toEqual({});
+        expect(buildLayerConfigPatch({ outline: true })).toEqual({ outline: true });
+        expect(buildLayerConfigPatch({ outline: false })).toEqual({ outline: false });
+        const options = { style: 'dotted', thickness: 3 };
+        expect(buildLayerConfigPatch({ outline: options })).toEqual({ outline: options });
+        expect(buildLayerConfigPatch({ outline: {} })).toEqual({ outline: {} });
     });
     test('keeps explicit empty params/paint/view objects distinct from undefined', () => {
         const reset = buildLayerConfigPatch({ params: {}, paint: {}, view: {} });

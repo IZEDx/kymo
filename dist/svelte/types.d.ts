@@ -1,6 +1,8 @@
 import type { Snippet } from 'svelte';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { EffectInput, LayerConfig, LayerRegistry } from '../core/layer.js';
+import type { OutlineInput } from '../core/outline.js';
+import type { DebugOptions } from './debug.js';
 import type { Color, ColorInput, Gradient, Palette } from '../core/paint.js';
 import type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef } from '../core/reactions.js';
 import type { Transform } from '../core/transform.js';
@@ -79,6 +81,17 @@ export type LayerProps = {
      * defaults. Reactions can target `effects:blur`, `effects:hue`, `effects:brightness` or `effects:saturation`.
      */
     effects?: EffectInput;
+    /**
+     * Optional per-layer outline overlay rendered by the scene wrapper's non-interactive SVG (`pointer-events: none`,
+     * `aria-hidden="true"`) from the engine's resolved layer box and rotation, above the canvas and below the debug
+     * panel. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object
+     * overrides `color` (`ColorInput` resolved through core colors; gradients sample their midpoint), `thickness`
+     * (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border, `corners` four L brackets).
+     * Works identically for every layer type, follows transforms/reactions/size, and ignores hidden layers. On
+     * updates `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with
+     * omitted fields using defaults (`{}` resets to defaults).
+     */
+    outline?: OutlineInput;
     /**
      * Optional pre-analysis override for this layer. On creation, omitted/`undefined` inherits the analyzer's
      * current pre-analysis; `null` disables onset/beat/lookahead pre-analysis data for the layer. Passed to layer
@@ -160,6 +173,17 @@ export type WrapperLayerProps = {
      */
     effects?: EffectInput;
     /**
+     * Optional per-layer outline overlay rendered by the scene wrapper's non-interactive SVG (`pointer-events: none`,
+     * `aria-hidden="true"`) from the engine's resolved layer box and rotation, above the canvas and below the debug
+     * panel. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object
+     * overrides `color` (`ColorInput` resolved through core colors; gradients sample their midpoint), `thickness`
+     * (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border, `corners` four L brackets).
+     * Works identically for every layer type, follows transforms/reactions/size, and ignores hidden layers. On
+     * updates `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with
+     * omitted fields using defaults (`{}` resets to defaults).
+     */
+    outline?: OutlineInput;
+    /**
      * Optional pre-analysis override for this layer. On creation, omitted/`undefined` inherits the analyzer's
      * current pre-analysis; `null` disables onset/beat/lookahead pre-analysis data for the layer. Passed to layer
      * code as `frame.preAnalysis` and used as the default pre-analysis for its waveform window helpers. On
@@ -215,6 +239,21 @@ export type SceneProps = {
      * changes). Not called for layer prop updates or on disposal.
      */
     onready?: (scene: Scene) => void;
+    /**
+     * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and does no polling, `true`
+     * equals default options (`corner: 'topRight'`, expanded, all rows), and `DebugOptions` overrides initial corner
+     * (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, per-row boolean `rows`
+     * (`fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`,
+     * `resolution`, `dpr`, `frames`; `false` hides a row, omitted keys use defaults) and reactive `style`/`class`
+     * passthroughs for consumer CSS/custom properties (`--kymo-debug-offset-x`/`--kymo-debug-offset-y`, lengths
+     * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`). The panel polls the
+     * render `Scene.getStats()` snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not
+     * rAF-measured) and cleans up its timer on destroy. Runtime corner/collapse clicks live in panel state and
+     * survive corner switching (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling
+     * remounts it from current props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay
+     * reactive while mounted.
+     */
+    debug?: boolean | DebugOptions;
     /**
      * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to empty.
      */
@@ -562,6 +601,8 @@ export type MediaAnalyzerBinding = {
     readonly error: Error | null;
 };
 export type { LayerConfig };
+export type { DebugCorner, DebugOptions, DebugRowKey, DebugRows, NormalizedDebugOptions } from './debug.js';
+export type { OutlineInput, OutlineOptions, OutlineStyle, ResolvedOutline } from '../core/outline.js';
 export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from '../render/layers/spectrum.js';
 export type { RadialStyle, RadialArrangement, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from '../render/layers/radial.js';

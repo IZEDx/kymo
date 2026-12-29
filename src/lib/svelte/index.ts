@@ -19,4 +19,16 @@ export {
 	SpatialMeters
 } from './layers/index.js';
 export * from './context.js';
+export {
+	DEBUG_CORNERS,
+	DEBUG_CORNER_LABELS,
+	DEBUG_PLACEHOLDER,
+	DEBUG_REFRESH_MS,
+	DEBUG_ROW_KEYS,
+	DEBUG_ROW_LABELS,
+	DEFAULT_DEBUG_CORNER,
+	DEFAULT_DEBUG_ROWS,
+	formatDebugValue,
+	normalizeDebugOptions
+} from './debug.js';
 export type * from './types.js';

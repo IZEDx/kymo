@@ -4,15 +4,19 @@ import { customSignal, parseReactionTarget } from '../core/reactions.js';
 import { ANCHORS, type Transform } from '../core/transform.js';
 import { color, gradient, resolveColor } from '../core/paint.js';
 import type {
+	DebugOptions,
 	LayerProps,
+	OutlineOptions,
 	ReactionProps,
 	ResolvedVideoPaint,
+	SceneProps,
 	SignalProps,
 	VideoPaint,
 	VideoParams,
 	WaveformBufferedMode,
 	WaveformSeekerPaint,
-	WaveformSeekerProps
+	WaveformSeekerProps,
+	WrapperLayerProps
 } from './types.js';
 
 const snippet = (() => {}) as unknown as Snippet;
@@ -349,5 +353,53 @@ describe('WaveformSeekerProps', () => {
 			badPlayedGradient,
 			badBufferedMode
 		]).toHaveLength(9);
+	});
+});
+
+describe('Debug and outline types', () => {
+	test('accepts debug boolean, corners, row toggles and style/class passthroughs', () => {
+		const defaults: SceneProps = { analyzer: {} as never, debug: true };
+		const options: DebugOptions = {
+			corner: 'bottomRight',
+			collapsed: true,
+			rows: { fps: false, renderer: true, frameMs: true },
+			style: '--kymo-debug-offset-y: 24px',
+			class: 'qdd-debug'
+		};
+		const scene: SceneProps = { analyzer: {} as never, debug: options };
+		const disabled: SceneProps = { analyzer: {} as never, debug: false };
+		const corners = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const;
+		expect(defaults.debug).toBe(true);
+		expect(scene.debug).toBe(options);
+		expect(disabled.debug).toBe(false);
+		expect(corners).toHaveLength(4);
+
+		// @ts-expect-error -- debug corners are restricted to the four corner literals.
+		const badCorner: DebugOptions = { corner: 'center' };
+		// @ts-expect-error -- row keys are restricted to DebugRowKey.
+		const badRow: DebugOptions = { rows: { unknown: true } };
+		expect([badCorner, badRow]).toHaveLength(2);
+	});
+
+	test('accepts outline boolean/object on Layer, wrapper and config props', () => {
+		const options: OutlineOptions = {
+			color: gradient(['#fff', '#000']),
+			thickness: 4,
+			style: 'corners'
+		};
+		const layer: LayerProps = { outline: true };
+		const layerOptions: LayerProps = { outline: options };
+		const disabled: LayerProps = { outline: false };
+		const wrapper: WrapperLayerProps = { outline: { style: 'dotted' } };
+		expect(layer.outline).toBe(true);
+		expect(layerOptions.outline).toBe(options);
+		expect(disabled.outline).toBe(false);
+		expect(wrapper.outline).toEqual({ style: 'dotted' });
+
+		// @ts-expect-error -- outline style literals are checked.
+		const badStyle: OutlineOptions = { style: 'dashed' };
+		// @ts-expect-error -- outline thickness must be a number.
+		const badThickness: OutlineOptions = { thickness: '2px' };
+		expect([badStyle, badThickness]).toHaveLength(2);
 	});
 });

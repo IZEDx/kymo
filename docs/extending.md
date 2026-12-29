@@ -623,6 +623,33 @@ and the root layout) runs `analyzeAudioAsync` with `AbortController` + `onProgre
 progress through `demo-player-context.ts`, and keeps the shared audio element/context wiring intact; pages render
 immediately instead of awaiting pre-analysis at top level.
 
+## Layer outlines and scene debug telemetry
+
+Every layer type gets per-layer outline support without touching its `create()` implementation. Set
+`outline?: boolean | OutlineOptions` on `Scene.addLayer`/`LayerHandle.setConfig` (`LayerConfig`/`LayerConfigPatch`),
+`<Layer>` or any typed wrapper (`WrapperLayerProps`): `false`/omitted draws nothing, `true` uses defaults, and
+`OutlineOptions` overrides `color?: ColorInput`, `thickness?: number` and `style?: 'solid' | 'dotted' | 'corners'`.
+Defaults are `style: 'solid'`, `thickness: 2` (CSS px, clamped `1..16`) and `color: '#f4f6ff'`; colors resolve
+through core `resolveColor` and gradients sample their midpoint as one stroke color. On updates, `undefined` leaves
+the outline unchanged, `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets
+to defaults). `normalizeOutline` and pure SVG geometry helpers (`outlineRectPath`, `outlineCornersPath`,
+`outlineDashArray`, `buildOutlinePrimitive`, `buildOutlinePrimitives`) live in `src/lib/core/outline.ts` and are
+exported from `kymo`.
+
+The render `Scene` exposes `getOutlines(): LayerOutlineGeometry[]` and
+`subscribeOutlines(listener): () => void`; geometry comes from each visible layer's resolved transform box and
+rotation (including anchors, scale, rotation, reactions and resize) and ignores hidden layers and layers without an
+outline. `<Scene>` renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`) above the canvas
+and below the debug panel, so all twelve layer types behave identically and layers never draw their own outline.
+If a custom layer needs nothing extra, do not add outline handling to it.
+
+Custom layers also need no debug code: `Scene.getStats()` returns a `SceneStats` snapshot (`FrameStats` plus
+`layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`, `triangles`, `geometries`,
+`textures`, `renderer`). `fps`/`drawMs` are the existing wall-clock, draw-time-smoothed measurements (`fps =
+1000 / drawMs`, not rAF-measured). The built-in `<Scene debug?: boolean | DebugOptions>` panel polls that snapshot at
+`DEBUG_REFRESH_MS = 250` ms and renders its rows, corner selector and collapse toggle with inline SVG only; see
+`README.md` for the exact row keys, state semantics and `style`/`class`/CSS-variable styling hooks.
+
 ## Summary of built-in extension points
 
 - `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for

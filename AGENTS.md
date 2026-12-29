@@ -48,7 +48,10 @@ buffered display modes (`waveform` default, `line`, `region`, `none`), typed lay
 shared demo shell with sidebar navigation and a sticky sidebar player (four-track selector, default-waveform
 waveform seeker fed by the fixed 256-bucket `PreAnalysis.waveform` display envelope, transport, volume/mute) whose
 single hidden audio element is passed through Svelte context, cooperative
-`analyzeAudioAsync` demo pre-analysis with cancellable progress state, tests and benchmarks. All completed specifications, including the type-surface compatibility
+`analyzeAudioAsync` demo pre-analysis with cancellable progress state, a `<Scene debug>` floating stats panel backed by
+`Scene.getStats()`/`SceneStats` with corner/collapse/row controls and `style`/`class`/CSS-variable styling hooks, and
+per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines()` with pure `src/lib/core/outline.ts`
+resolution/SVG geometry helpers, tests and benchmarks. All completed specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The active specification is
 [rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
@@ -152,6 +155,27 @@ peaks remain backlog extensions via the documented seams.
 - Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter
   convention in `src/lib/svelte/getter.ts`; `useMediaAnalyzer` returns reactive getters that consumers must read
   reactively (not destructure once into static values).
+- `<Scene>` keeps the single canvas contract: the only DOM overlays in `src/lib/svelte/Scene.svelte` are the
+  non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug) and the
+  `<Scene debug>` panel; never draw layer-specific outlines in individual layers or add icon-package imports to
+  `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
+  `WrapperLayerProps` (`false`/omitted off, `true` defaults `solid`/`2` px/`#f4f6ff`, object overrides
+  `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`, gradients sample midpoint; `undefined`
+  updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
+  `getOutlines()`/`subscribeOutlines()` using resolved transform boxes/rotations and ignoring hidden layers; pure
+  option/geometry helpers live in `src/lib/core/outline.ts` and are exported from `kymo`.
+- `Scene.getStats()` (`SceneStats = FrameStats & { layerCount, width, height, pixelRatio, drawingBufferWidth,
+drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) reads draw-time-smoothed fps/frame
+  time plus three renderer info; `frameStats` is unchanged. `debug?: boolean | DebugOptions` on `<Scene>` (default
+  off/omitted; `true` = `corner:'topRight'`, expanded, all `rows` on) shows the ~4 Hz polled panel with rows
+  `fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/`resolution`/`dpr`/
+  `frames`; a row with no data shows `—`. `corner`/`collapsed` seed initial panel state (runtime clicks persist
+  while mounted and survive reactive `rows`/`style`/`class` updates; disabling/unmounting reseeds), `style` is a
+  reactive inline style passthrough and `class` appends to `.kymo-debug-panel`. Documented CSS hooks:
+  `--kymo-debug-inset` (default `8px`), `--kymo-debug-offset-x`/`--kymo-debug-offset-y` (lengths, default `0px`,
+  applied inward per corner so positive y moves down from top corners and up from bottom corners and positive x
+  moves right from left corners and left from right corners; preserved across runtime corner switches). Export debug
+  types/helpers from `kymo/svelte`, never import Lucide or other icon packages into `src/lib/**` (panel uses inline SVG).
 - Layers own their `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view` schemas plus optional
   `data.spectrum`; the engine owns transform/effects/visibility/z, lifecycle and reaction runtime. There is no global
   paint token, `PaintToken`, `resolvePaint`, universal `ViewSpec`/`defaultView`, `setReactable`, implicit string

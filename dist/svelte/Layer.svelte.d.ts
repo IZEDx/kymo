@@ -1,6 +1,7 @@
 import type { Snippet } from 'svelte';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { EffectInput } from '../core/layer.js';
+import type { OutlineInput } from '../core/outline.js';
 import type { Transform } from '../core/transform.js';
 type $$ComponentProps = {
     /**
@@ -61,6 +62,16 @@ type $$ComponentProps = {
      * target `effects:blur`, `effects:hue`, `effects:brightness` or `effects:saturation`.
      */
     effects?: EffectInput;
+    /**
+     * Optional per-layer outline overlay drawn by the scene wrapper's SVG layer from the engine's resolved box
+     * and rotation (never inside the WebGL canvas, so it is identical for all layer types and follows transforms,
+     * reactions, visibility and resize without affecting rendering or pointer events). `false`/omitted draws no
+     * outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object overrides `color` (`ColorInput`,
+     * gradients sampled at their midpoint), `thickness` (clamped `1..16` CSS px) and `style` (`solid`/`dotted`/
+     * `corners`). On updates, `undefined` leaves the current outline unchanged, `false` clears it, and an object
+     * replaces it with omitted fields using defaults (`{}` resets to defaults).
+     */
+    outline?: OutlineInput;
     /**
      * Optional pre-analysis override for this layer. On creation, omitted/`undefined` inherits the
      * analyzer's current pre-analysis; `null` disables onset/beat/lookahead pre-analysis data for the

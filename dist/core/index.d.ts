@@ -6,6 +6,7 @@ export * from './beat-lock.js';
 export * from './reactions.js';
 export * from './transform.js';
 export * from './paint.js';
+export * from './outline.js';
 export * from './presets.js';
 export * from './waveform.js';
 export * from './trigger.js';

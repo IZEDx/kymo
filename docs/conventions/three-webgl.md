@@ -64,7 +64,14 @@ Follow the installed three.js release and `@types/three` for API details.
   all paint colors/opacity and view range in the key). User text follows the same cached-canvas pattern: keep a white
   glyph mask keyed on box size, DPR, content, typography and alignment, tint it through the resolved foreground ramp in
   the shader so paint color/gradient/opacity updates do not repaint the canvas, and dispose the canvas texture,
-  material and geometry with the layer. No DOM/SVG overlays where the single-canvas contract matters.
+  material and geometry with the layer. No DOM/SVG overlays where the single-canvas contract matters. The two allowed
+  exceptions live in the `<Scene>` wrapper, not layers: the non-interactive `aria-hidden` SVG outline layer driven
+  by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure paths in `src/lib/core/outline.ts`), and
+  the `<Scene debug>` stats panel (inline SVG chrome only; no Lucide/icon package in `src/lib/**`). Both use CSS
+  overlays above the canvas (outline below debug) and must never capture pointer events or alter layer rendering.
+  `Scene.getStats()` is the debug data seam: frame stats remain wall-clock draw-time-smoothed (`fps = 1000 / drawMs`)
+  and renderer counters/string come from `WebGLRenderer.info` and `WEBGL_debug_renderer_info`; the panel polls it at
+  `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
   aspect-preserving fit (`cover`/`contain`/`fill`/`none` in the standalone `image` layer, cover fit in radial), and
   dispose superseded/failed textures and detach their image sources instead of leaking; report load failures once

@@ -3,6 +3,7 @@ import { Scene as KymoScene } from '../render/scene.js';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { LayerRegistry } from '../core/layer.js';
 import type { Snippet } from 'svelte';
+import { type DebugOptions } from './debug.js';
 type $$ComponentProps = {
     /**
      * Shared `Analyzer` driving the scene's frame loop and layer data. Changing it disposes the current
@@ -29,6 +30,19 @@ type $$ComponentProps = {
      * and after an `analyzer`/`registry` change); not called for layer prop updates or on disposal.
      */
     onready?: (scene: KymoScene) => void;
+    /**
+     * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and starts no timer, `true`
+     * shows default options (`corner: 'topRight'`, expanded, all metric rows), and `DebugOptions` overrides
+     * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
+     * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
+     * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
+     * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`. The panel polls the
+     * render `Scene.getStats()` snapshot at ~4 Hz; `corner`/`collapsed` seed initial panel state and runtime
+     * corner/collapse clicks stay local (surviving reactive `rows`/`style`/`class` updates while mounted, with
+     * offsets preserved across corner switches). Toggling `debug` false unmounts the panel; re-enabling remounts
+     * it from current props.
+     */
+    debug?: boolean | DebugOptions;
     /**
      * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
      * empty.

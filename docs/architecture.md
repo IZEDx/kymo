@@ -40,7 +40,12 @@ Per frame:
    additive brightness and opacity. Backdrop-role layers (`role: 'backdrop'`) sort below data layers;
    other layers render directly in resolved z/insertion order. The main scene is cleared and rendered once per frame. `Scene.frame(now)`
    measures `frameStats.drawMs`/fps with an internal wall clock independent of caller-supplied `now`; `now` still
-   drives scene time/dt and the analyzer playhead.
+   drives scene time/dt and the analyzer playhead. `Scene.getStats()` returns a `SceneStats` snapshot
+   (`FrameStats` plus `layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`,
+   `triangles`, `geometries`, `textures` and the WebGL `renderer` string resolved from
+   `WEBGL_debug_renderer_info`/masked parameters at construction); `frameStats` is unchanged and `fps` is
+   draw-time-smoothed (`1000 / drawMs`), not rAF-measured. Pure `describeRenderer` and `createSceneStats` helpers
+   stay exported from render for unit tests.
 
 Pre-analysis is a plain JSON-serialisable `PreAnalysis` value produced by `analyzeAudio` and cooperative
 `analyzeAudioAsync` in `kymo/analysis`: mono-mix multi-resolution signed min/max waveform peaks, a fixed
@@ -337,6 +342,29 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   skips no-op notifications when CSS size and DPR are unchanged, and synchronously redraws the last frame timestamp
   after a size/DPR change resets the drawing buffer, so resizing (such as an animating application sidebar) never
   presents a blank/cleared frame and stopped scenes keep their last visual.
+- Outlines and debug telemetry: `LayerConfig.outline?: boolean | OutlineOptions` (`LayerConfigPatch` too) is
+  normalized by `normalizeOutline` in `src/lib/core/outline.ts` (`false`/omitted off; `true` defaults `solid`,
+  `2` CSS px, `#f4f6ff`; object overrides `color` via `resolveColor` with gradient midpoint sampling,
+  `thickness` clamped `1..16`, `style` `solid`/`dotted`/`corners`; `undefined` updates leave it unchanged, `false`
+  clears, objects replace with omitted fields using defaults). `Scene.getOutlines()` and
+  `Scene.subscribeOutlines(listener)` expose per-frame resolved geometry (`LayerOutlineGeometry`: layer id/type,
+  center, width, height, rotation, style, thickness, color) for visible layers only; the scene tracks an active
+  outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate
+  initial snapshot plus updates, including removal). `Scene` itself renders no DOM; `<Scene>` in
+  `src/lib/svelte/Scene.svelte` renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`,
+  above canvas and below debug) using pure `buildOutlinePrimitive(s)` path geometry (solid/dotted rects, four
+  corner-bracket L paths, rotation/translation, round-capped dotted dash). The `<Scene debug>` panel
+  (`debug?: boolean | DebugOptions`) polls `Scene.getStats()` at 4 Hz (`DEBUG_REFRESH_MS = 250`, timer disposed
+  with the panel/scene) and formats `fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`,
+  `textures`, `geometries`, `resolution`, `dpr` and `frames`, with `'—'` placeholders, two-column grid rows,
+  corner buttons and collapse state. `corner` (`topRight` default) and `collapsed` (`false` default) seed panel
+  state; runtime changes persist while mounted and across reactive `rows`/`style`/`class` options, and toggling
+  `debug={false}` unmounts/reseeds the panel. `DebugOptions.style` is a reactive inline style passthrough and
+  `class` appends to `.kymo-debug-panel`; corner-aware CSS variables `--kymo-debug-inset` (`8px`),
+  `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (default `0px`) move the panel inward in every corner
+  (positive y down from top, up from bottom; positive x right from left, left from right) and survive corner
+  switches. Debug option helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from
+  `kymo/svelte`; the panel uses inline SVG only (no Lucide/icon dependency in `src/lib/**`).
 
 ## Svelte and demos
 
@@ -390,7 +418,9 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   `useMediaAnalyzer`.
 - Demo routes: `/` overview, `/spectrum`, `/fullscreen`, `/text`, `/image`, `/waveform`, `/psyscope`, `/spatial`,
   `/level`. The `/text` route shows gradient, palette and energy-reacted text layers, `/image` shows rounded,
-  shadowed image samples and `/level` shows level/shape primitives. The root layout
+  shadowed image samples and `/level` shows level/shape primitives plus the `<Scene debug>` panel and an outline
+  demo (solid shape, dotted horizontal level, runtime-controlled corners/solid/dotted vertical level with toggle,
+  style select, visibility and debug on/off/offset/row controls) with stable `data-testid` hooks. The root layout
   (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar containing the brand, the
   `<nav aria-label="Demos">` links (active state from `$app/state` `page.url.pathname` with `aria-current="page"`) and
   a sticky player at the bottom of the sidebar, plus a bounded scrollable `<main>` content area. The player

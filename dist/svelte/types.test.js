@@ -322,3 +322,47 @@ describe('WaveformSeekerProps', () => {
         ]).toHaveLength(9);
     });
 });
+describe('Debug and outline types', () => {
+    test('accepts debug boolean, corners, row toggles and style/class passthroughs', () => {
+        const defaults = { analyzer: {}, debug: true };
+        const options = {
+            corner: 'bottomRight',
+            collapsed: true,
+            rows: { fps: false, renderer: true, frameMs: true },
+            style: '--kymo-debug-offset-y: 24px',
+            class: 'qdd-debug'
+        };
+        const scene = { analyzer: {}, debug: options };
+        const disabled = { analyzer: {}, debug: false };
+        const corners = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
+        expect(defaults.debug).toBe(true);
+        expect(scene.debug).toBe(options);
+        expect(disabled.debug).toBe(false);
+        expect(corners).toHaveLength(4);
+        // @ts-expect-error -- debug corners are restricted to the four corner literals.
+        const badCorner = { corner: 'center' };
+        // @ts-expect-error -- row keys are restricted to DebugRowKey.
+        const badRow = { rows: { unknown: true } };
+        expect([badCorner, badRow]).toHaveLength(2);
+    });
+    test('accepts outline boolean/object on Layer, wrapper and config props', () => {
+        const options = {
+            color: gradient(['#fff', '#000']),
+            thickness: 4,
+            style: 'corners'
+        };
+        const layer = { outline: true };
+        const layerOptions = { outline: options };
+        const disabled = { outline: false };
+        const wrapper = { outline: { style: 'dotted' } };
+        expect(layer.outline).toBe(true);
+        expect(layerOptions.outline).toBe(options);
+        expect(disabled.outline).toBe(false);
+        expect(wrapper.outline).toEqual({ style: 'dotted' });
+        // @ts-expect-error -- outline style literals are checked.
+        const badStyle = { style: 'dashed' };
+        // @ts-expect-error -- outline thickness must be a number.
+        const badThickness = { thickness: '2px' };
+        expect([badStyle, badThickness]).toHaveLength(2);
+    });
+});

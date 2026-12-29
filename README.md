@@ -587,6 +587,12 @@ re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis sta
 snapshots (replace rather than mutate), and empty/omitted signals are inert. See [docs/extending.md](docs/extending.md)
 for custom layers, reactions and signals.
 
+### Scene debug panel and layer outlines
+
+`<Scene>` accepts `debug?: boolean | DebugOptions` (`DebugOptions = { corner?: 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'; collapsed?: boolean; rows?: Partial<Record<'fps' | 'frameMs' | 'renderer' | 'layerCount' | 'drawCalls' | 'triangles' | 'textures' | 'geometries' | 'resolution' | 'dpr' | 'frames', boolean>>; style?: string; class?: string }`). `false`/omitted renders no panel and starts no timer; `true` uses defaults (`corner: 'topRight'`, expanded, all rows on); explicit row `false` hides that row and omitted keys use defaults. The floating glass panel sits in the chosen corner above the canvas/outline with title `Debug`, four inline-SVG corner buttons (`aria-pressed`), a chevron collapse toggle (`aria-expanded`) and a two-column metric grid formatted from `Scene.getStats()` (`SceneStats = FrameStats & { layerCount, width, height, pixelRatio, drawingBufferWidth, drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`), polled at 4 Hz (`DEBUG_REFRESH_MS = 250`), with `—` placeholders for missing data. `fps` and `frameMs` are the engine's existing wall-clock draw-time-smoothed stats (`fps = 1000 / drawMs`), not rAF-measured; `renderer` comes from `WEBGL_debug_renderer_info`/masked GL parameters and `drawCalls`/`triangles`/`geometries`/`textures` from three's renderer info; `frameStats` behaviour is unchanged. `corner`/`collapsed` seed initial panel state: runtime corner/collapse clicks live in panel state, persist across reactive `rows`/`style`/`class` changes while mounted, and reset when `debug` becomes false (panel unmounts) and is re-enabled from current props. `style` is a reactive inline style passthrough and `class` appends to `.kymo-debug-panel`; CSS custom properties `--kymo-debug-inset` (default `8px`), `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (lengths default `0px`) position the panel inward from whichever corner is active (positive Y down from top corners/up from bottom corners, positive X right from left corners/left from right corners) and survive corner switching, so hosts can offset the panel below a navbar. Other theme hooks include `--kymo-debug-bg`, `--kymo-debug-fg`, `--kymo-debug-border`, `--kymo-debug-radius` and `--kymo-debug-font-size`. Export types `DebugCorner`/`DebugOptions`/`DebugRowKey`/`DebugRows`/`NormalizedDebugOptions` and pure helpers/constants from `kymo/svelte`; panel icons are inline SVG only (no icon package in `src/lib/**`).
+
+Every layer supports `outline?: boolean | OutlineOptions` on `Scene.addLayer`/`setConfig` (`LayerConfig`/`LayerConfigPatch`), `<Layer>` and typed wrappers (`WrapperLayerProps`): `false`/omitted draws none, `true` uses defaults, and `OutlineOptions = { color?: ColorInput; thickness?: number; style?: 'solid' | 'dotted' | 'corners' }` overrides fields. Defaults are `solid`, `2` CSS px and `#f4f6ff`; thickness clamps `1..16` CSS px, unknown styles fall back to `solid`, and `color` resolves through core `resolveColor` (gradients sample their midpoint as one stroke color). Reactive updates follow the uniform convention: `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets to defaults). The render `Scene` exposes per-frame resolved geometry through `getOutlines(): LayerOutlineGeometry[]` and `subscribeOutlines(listener): () => void` (visible layers only, after anchors/scale/rotation/reactions/resize; no DOM in `Scene` itself), and `<Scene>` renders it as a `pointer-events: none`, `aria-hidden="true"` SVG overlay above the canvas and below the debug panel. Solid is a closed border rect, dotted a round-capped dashed border, and corners four L-shaped corner brackets; all layer types share the same overlay, hidden layers and zero-outline scenes render no SVG/work, and pure helpers (`normalizeOutline`, `outlineRectPath`, `outlineCornersPath`, `outlineDashArray`, `buildOutlinePrimitive(s)`) live in `src/lib/core/outline.ts` and are exported from `kymo`. The `/level` demo enables the debug panel and all three outline styles with runtime toggle/style/visibility/debug controls.
+
 ### Waveform seeker
 
 `WaveformSeeker` is a standalone controlled waveform (or bar) seeker exported from `kymo/svelte`. It does not own an
@@ -763,10 +769,8 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
 - SvelteKit 3 config lives in `vite.config.ts`; there is no `svelte.config.js`. `src/routes/+layout.ts` sets
   `ssr = false` for browser-only WebGL/Web Audio/pre-analysis; do not remove it without replacing the browser-only
   loading path. Demo pages must not block on top-level `await` for pre-analysis: the layout loads the current track
-  cooperatively with `loadDemoPreAnalysisForTrack`/`analyzeAudioAsync`, publishes reactive progress/status/error, and
-  pages render immediately from the shared context.
-- `.agents/`, `skills-lock.json` and `scripts/check-docs.ts` are tool-owned/copied metadata; keep them out of
-  formatters, linters and the document map.
+  cooperatively with `loadDemoPreAnalysisForTrack`/`analyzeAudioAsync`, publishes reactive progress/status/error, and pages render immediately from the shared context.
+- `.agents/`, `skills-lock.json` and `scripts/check-docs.ts` are tool-owned/copied metadata; keep them out of formatters, linters and the document map.
 - The engine owns transform/effects/visibility/z ordering, lifecycle and reaction runtime. Layers own their `params`,
   `paint` and `view` defaults/validation/resolution and optional `data.spectrum` request; there is no global paint
   token, mode or direction union. Resolve color inputs to `ResolvedColor` values in the paint schema so path reactions
@@ -786,14 +790,10 @@ third-party license texts and attribution notices in [LICENSES/](LICENSES/).
   skips pre-analysis above 64 MiB so large files still play with fallback UI. The library's cooperative pre-analysis
   API is `analyzeAudioAsync`; keep the demo loading path on it rather than reintroducing synchronous `analyzeAudio`
   on the browser main thread.
-- Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a
-  demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.
-- `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build-pages/`,
-  `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit it alongside
-  library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
+- Demo controls use direct `@lucide/svelte` per-icon imports per `docs/conventions/lucide-svelte.md`; Lucide stays a demo dev dependency and must not be bundled into `dist` or imported from `src/lib/**`.
+- `dist/` is tracked on `main` temporarily for direct GitHub installs; never hand-edit it or commit `build-pages/`, `.svelte-kit/`, `test-results/` or `node_modules/`. Rebuild `dist/` with `bun run build` and commit it alongside library changes. Local consumers should link with `bun link`, not commit linked dependency paths.
 - Built-ins are `goniometer` and `spatial-meters` (separate layers/wrappers); there is no combined `spatial` layer or
   `SpatialAnalyzer` export. `level` reads the `energy` signal (optionally band-bounded and visually smoothed) and
   `shape` is a data-free rectangle/ellipse shader primitive; neither declares a view schema or spectral data request.
 - Loudness analysis/metering is deferred to the backlog; the analyzer signal registry is the extension seam.
-- The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
-  spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.
+- The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.

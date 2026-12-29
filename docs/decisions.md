@@ -310,17 +310,9 @@ buffered/wave paint roles instead of a flat grey block.
 
 **Context.** The radial spectrum's inner disc was transparent/empty and there was no way to place centre artwork.
 
-**Decision.** Add optional `params.cover` URL to the radial-spectrum layer. A textured mesh clipped to the same
-clamped `radialBaseRadius` circle renders beneath traces/ring, follows the layer subtree transform/effects, and
-centre-crops the image with aspect-preserving cover fit (`src/lib/render/layers/cover.ts`). Async image loads use
-stale-load/token guards, dispose superseded textures on URL change/dispose, and report failures through the layer
-error path while keeping the spectrum functional.
-
-**Why.** Keeping cover inside the radial layer's mesh keeps alignment with `radius` and single-canvas transform/effect
-contracts; cover fit avoids stretching artwork; explicit texture lifecycle prevents GPU leaks and stale swaps.
-
-**Alternatives and consequences.** DOM image overlays and a separate background layer were rejected for breaking
-canvas/transform alignment; only URL strings and cover fit are supported initially.
+**Decision.** Add optional `params.cover` URL to the radial-spectrum layer. A textured mesh clipped to the same clamped `radialBaseRadius` circle renders beneath traces/ring, follows the layer subtree transform/effects, and centre-crops the image with aspect-preserving cover fit (`src/lib/render/layers/cover.ts`). Async image loads use stale-load/token guards, dispose superseded textures on URL change/dispose, and report failures through the layer error path while keeping the spectrum functional.
+**Why.** Keeping cover inside the radial layer's mesh keeps alignment with `radius` and single-canvas transform/effect contracts; cover fit avoids stretching artwork; explicit texture lifecycle prevents GPU leaks and stale swaps.
+**Alternatives and consequences.** DOM image overlays and a separate background layer were rejected for breaking canvas/transform alignment; only URL strings and cover fit are supported initially.
 
 ## Spectrum analyzer scale-grid redesign
 
@@ -741,9 +733,7 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Context.** The public demo needs a static `/kymo/` Pages build while tracked library output stays in `dist/` and local dev/e2e keep the root base.
 
 **Decision.** Use `@sveltejs/adapter-static` only for Vite `pages` mode: `paths.base = '/kymo'`, `fallback: '404.html'`, `ssr = false`, `prerender = true` and `trailingSlash = 'always'` in the root layout emit `<route>/index.html` route directories into `build-pages/`, so static hosts serve canonical trailing-slash URLs and redirect bare paths with 301. Normal builds (`build:demo`, empty base) use a no-op adapter and are served from `.svelte-kit/output` by `vite preview` and e2e; no `build/` directory is written. `bun run build:pages` runs only `vite build --mode pages` (no `prepack`). `scripts/pages-artifact.ts` owns shared route/file verification used by `scripts/check-pages.ts` and `scripts/deploy-pages.ts`; `scripts/preview-pages.ts` mirrors GitHub Pages directory-index/redirect/404 semantics without extensionless `.html` mapping. `bun run deploy:pages` builds and verifies `build-pages/`, stages it with a temporary `GIT_INDEX_FILE` and `--work-tree`, creates an orphan commit and force-updates only `refs/heads/gh-pages`; `main` stays clean. Route links use `resolve(...)`, static media uses `asset(...)` from `$app/paths`, and `static/.nojekyll` ships in the build; Pages serves `gh-pages` `/ (root)`.
-
 **Why.** Directory-index routes plus a 404 fallback make direct deep links and reloads work without a server while keeping library output and base-less dev/e2e isolated; the base path is a build mode and an orphan branch keeps `main` clean.
-
 **Alternatives and consequences.** GitHub Actions Pages deployment was rejected for CI-only configuration and build-type settings; `adapter-auto` would not produce a deployable static build without environment selection. SSR was rejected because WebGL, Web Audio and browser decode are client-only (`ssr = false`). Runtime base-path detection and hardcoded `/kymo/` links break local dev/e2e or root deployments; force-updating `main` or committing `build-pages/` there was rejected (only `refs/heads/gh-pages`).
 
 ## Cooperative async pre-analysis and responsive demo loading
@@ -754,9 +744,7 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Context.** Demo pre-analysis of the 394 s track blocked the browser main thread for ~5.9 s after decode, freezing the UI before the waveform appeared; server ingestion also needs non-blocking analysis.
 
 **Decision.** Add `analyzeAudioAsync` beside synchronous `analyzeAudio` over one shared incremental generator pipeline, yielding after `yieldEveryMs` (default 8 ms; 0 per work unit) through `yieldTo` (default `scheduler.yield()` or `setTimeout(0)`), with monotonic `onProgress` stage snapshots, `AbortSignal` cancellation and exact result/error equivalence. The demo loads pre-analysis in the layout with progress/abort, renders immediately without route top-level await, shows loading/progress before mounting pre-analysis scenes, and drops the experimental async compiler flag.
-
 **Why.** Shared generators keep sync and async bit-identical and `kymo/analysis` Node-safe and dependency-free; time-sliced yields keep timers, input and rendering responsive in Node and Chromium.
-
 **Alternatives and consequences.** Library-internal workers were rejected because decoding/inputs vary by host and copies add weight; fixed frame-count slicing was rejected for a time budget. Slices share one thread: servers should bound concurrency or use workers for parallel CPU, and main-thread callers should not use `analyzeAudio`.
 
 ## Display-ready waveform envelope in pre-analysis
@@ -767,9 +755,7 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Context.** The demo seeker derived amplitudes as `max(|min|, |max|)` from the low-resolution peak tier; on mastered demo tracks 7-74% of buckets saturated at `>= 0.9`, producing a flat clipped block.
 
 **Decision.** Add top-level `PreAnalysis.waveform: number[]` (always 256 fixed buckets, validated as exactly 256 finite `0..1` values) computed from mono-mix linear per-bucket RMS over proportional ranges `floor(b*n/256)..floor((b+1)*n/256)` (empty buckets `0`), normalised per track through `0.9 * (rms / maxRms)^0.6` with `0.9` headroom; silence returns 256 zeros. Pass it directly as `<WaveformSeeker peaks={preAnalysis.waveform}>`; keep signed min/max `peaks.tiers` unchanged.
-
 **Why.** 256 stays under `WaveformSeeker`'s 400-sample budget (no loudest-of-N downsampling), the RMS envelope avoids cancellation and spike saturation, and the curve with headroom keeps quiet sections visible while capping each bundled track at one bucket (0.39%) at `>= 0.9` (median 0.76-0.86, max 0.90, rendered max height 86.4% vs 96% old).
-
 **Alternatives and consequences.** Raw peak magnitudes, changing `WaveformSeeker` downsampling or geometry, a fixed non-normalised amplitude curve, and per-duration bucket counts were rejected. `waveform` is required serialized data: old stored analyses without it fail `parsePreAnalysis` and must be re-analysed.
 
 ## Per-layer brightness/saturation effects and LFO signal replacing beatPhase
@@ -780,9 +766,7 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Context.** Per-layer effects covered only blur/hue, and `beatPhase` exposed one saw-up beat ramp with no tempo divisions or shapes.
 
 **Decision.** Add `brightness` (additive RGB, clamped `-1..1`, default `0`) and `saturation` (Rec.709 luma mix, clamped `0..2`, default `1`) to `Effects`/`EffectInput`, applied un-premultiplied in the composite after hue rotation as saturation then brightness, with `effects:brightness`/`effects:saturation` reactions. Replace `beatPhase` and `LayerFrame.beatPhase` with `lfo` (`rate` `'1/8'`..`'8'` cycles per beat default `'1'`, `shape` `'saw-up'`/`'saw-down'`/`'triangle'`/`'square'`/`'sine'`/`'random'` default `'saw-up'`, unipolar `0..1`, `0` without positive BPM), whose default matches old `beatPhase`; `random` interpolates a deterministic integer hash per cycle, continuous across boundaries and stable across seeks.
-
 **Why.** Generic engine effects avoid per-layer shader code, and one typed tempo-synced signal covers subdivided deterministic LFO shapes.
-
 **Alternatives and consequences.** `beatPhase` and `LayerFrame.beatPhase` are removed with no alias; callers use `'lfo'` or `frame.signal('lfo')`. Separate effect metadata/catalogue APIs and stateful/random LFOs were rejected for scope and determinism.
 
 ## Radial spectrum seam blending
@@ -793,7 +777,18 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Context.** The radial spectrum's left/right halves meet at the top/bottom joins, where switching channels and colour ramps jumped whenever stereo channels differed.
 
 **Decision.** Blend channel levels and colour ramps across a smoothstep angular band (`RADIAL_SEAM_WIDTH = 0.05` of each half-circle) near both joins to a shared 50/50 midpoint, preserving pure left/right channels away from the seam; bars use the same height blend without changing 18% gaps. Pure helpers in `src/lib/render/layers/radial-helpers.ts` mirror the shader constants/formulas.
-
 **Why.** Both halves already share the same band coordinate at the joins, so only the channel/ramp switch caused the step; a narrow blend keeps stereo separation and frequency orientation intact.
-
 **Alternatives and consequences.** Hard channel switching, flattening to mono, and remapping the angular coordinate were rejected. Only ~5% of each half near the joins is blended; curve styles, bars/gapped, radius/mirror/gain and resting ring/cover behavior stay intact.
+
+## Scene debug panel, styling hooks and per-layer outline overlays
+
+- **Date:** 2026-12-29
+- **Status:** accepted
+
+**Context.** Hosts needed live scene telemetry for debugging and lightweight non-destructive layer outlines across all layer types, including offsetting panel chrome away from surrounding app bars without changing corner positioning.
+
+**Decision.** Add `Scene.getStats(): SceneStats` (`FrameStats` plus layer count, CSS/drawing-buffer dimensions, DPR, `WebGLRenderer.info` calls/triangles/geometries/textures and a cached WebGL renderer string from `WEBGL_debug_renderer_info`/masked parameters via exported pure `describeRenderer`/`createSceneStats`); keep `frameStats` unchanged and document `fps` as draw-time-smoothed `1000 / drawMs`. Add `<Scene debug?: boolean | DebugOptions>` with a 4 Hz polled glass panel (`DebugPanel.svelte`) using inline SVG (no icon dependency in `src/lib/**`), rows `fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/`resolution`/`dpr`/`frames` with `—` placeholders, two-column grid, corner buttons and collapse toggle; `corner`/`collapsed` seed state and runtime changes persist while mounted across `rows`/`style`/`class` updates, while `debug={false}` unmounts and re-seeds. `style`/`class` pass through to `.kymo-debug-panel` and `--kymo-debug-inset`/`--kymo-debug-offset-x`/`--kymo-debug-offset-y` apply inward per active corner (positive Y down from top/up from bottom, positive X right from left/left from right) and survive corner switching; pure option/formatting helpers live in `src/lib/svelte/debug.ts` and export from `kymo/svelte`. Add `outline?: boolean | OutlineOptions` on `LayerConfig`/`LayerConfigPatch`, `<Layer>` and wrappers (`OutlineOptions = { color?: ColorInput; thickness?: number; style?: 'solid' | 'dotted' | 'corners' }`, defaults `solid`/`2` px/`#f4f6ff`, thickness clamped `1..16`, colors resolved through core `resolveColor` with gradient midpoint sampling). `Scene` normalizes it and exposes visible layers' resolved box/rotation through `getOutlines()`/`subscribeOutlines()` with no per-frame work while no outline is active; `<Scene>` renders one `pointer-events: none`, `aria-hidden` SVG overlay above the canvas and below the debug panel using pure helpers in `src/lib/core/outline.ts` (solid/dotted rect, four corner brackets), leaving layer canvas rendering untouched and ignoring hidden layers.
+
+**Why.** Engine-owned snapshots and outline geometry work identically for all layer types, follow transforms/reactions/resize, keep layers free of per-type outline code, and separate debug chrome from visualization without adding icon or UI dependencies.
+
+**Alternatives and consequences.** Per-layer overlay canvases/DOM, per-frame React/Svelte DOM writes, guessing fps from rAF, storing outline in each layer's paint/params, and positioning the debug panel with hardcoded top/bottom offsets were rejected. Offsets are corner-relative CSS lengths (not inline top/bottom overrides) so corner switching preserves them; `corner`/`collapsed` prop changes while mounted do not reset runtime panel state (remount/reseed by toggling `debug`), and gradients render as one midpoint-sampled stroke color rather than SVG gradient strokes.

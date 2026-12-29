@@ -1,5 +1,6 @@
 import { Analyzer } from '../core/analyzer.js';
 import type { Effects, LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
+import { type LayerOutlineGeometry } from '../core/outline.js';
 import { type Reaction } from '../core/reactions.js';
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
@@ -55,6 +56,74 @@ export type FrameStats = {
     fps: number;
 };
 /**
+ * Complete engine snapshot read by debug/telemetry consumers through {@link Scene.getStats}. Frame timing fields are
+ * the same draw-time-smoothed values as {@link Scene.frameStats} (`fps` is `1000 / drawMs`, not measured from rAF
+ * timestamps); renderer counters come from `WebGLRenderer.info`, dimensions are CSS pixels and the drawing buffer is
+ * in device pixels.
+ */
+export type SceneStats = FrameStats & {
+    /** Live layer count currently registered in the scene (including hidden layers). */
+    layerCount: number;
+    /** Scene CSS width in pixels used for the camera/transform coordinates. */
+    width: number;
+    /** Scene CSS height in pixels used for the camera/transform coordinates. */
+    height: number;
+    /** Effective device pixel ratio applied to the renderer. */
+    pixelRatio: number;
+    /** Drawing buffer width in device pixels. */
+    drawingBufferWidth: number;
+    /** Drawing buffer height in device pixels. */
+    drawingBufferHeight: number;
+    /** Draw calls reported by the renderer for the last rendered pass. */
+    drawCalls: number;
+    /** Triangles reported by the renderer for the last rendered pass. */
+    triangles: number;
+    /** GPU geometries tracked by the renderer (`WebGLRenderer.info.memory.geometries`). */
+    geometries: number;
+    /** GPU textures tracked by the renderer (`WebGLRenderer.info.memory.textures`). */
+    textures: number;
+    /** WebGL renderer string from debug info/unmasked renderer when available, otherwise empty. */
+    renderer: string;
+};
+/** Input fields assembled into a {@link SceneStats} snapshot; exposed for pure tests of the stats snapshot shape. */
+export type SceneStatsInput = {
+    /** Frame timing snapshot (typically {@link Scene.frameStats}). */
+    frame: FrameStats;
+    /** Live layer count. */
+    layerCount: number;
+    /** Scene CSS width in pixels. */
+    width: number;
+    /** Scene CSS height in pixels. */
+    height: number;
+    /** Effective device pixel ratio. */
+    pixelRatio: number;
+    /** Drawing buffer width in device pixels. */
+    drawingBufferWidth: number;
+    /** Drawing buffer height in device pixels. */
+    drawingBufferHeight: number;
+    /** Renderer draw calls. */
+    drawCalls: number;
+    /** Renderer triangles. */
+    triangles: number;
+    /** Renderer geometries. */
+    geometries: number;
+    /** Renderer textures. */
+    textures: number;
+    /** Renderer description string. */
+    renderer: string;
+};
+/**
+ * Read the WebGL renderer description from a context: prefers `WEBGL_debug_renderer_info`'s
+ * `UNMASKED_RENDERER_WEBGL`, falls back to the masked `RENDERER`/`VENDOR` parameters, and returns `''` when no
+ * context/string is available. Never throws.
+ */
+export declare function describeRenderer(gl: unknown): string;
+/**
+ * Build a normalized {@link SceneStats} snapshot from raw engine readings: non-finite counts clamp to `0`, strings
+ * pass through, and frame timing fields are copied unchanged so `Scene.getStats()` matches `frameStats`.
+ */
+export declare function createSceneStats(input: SceneStatsInput): SceneStats;
+/**
  * Normalize per-layer effects from untrusted input: finite/valid fields clamp to their documented ranges with
  * deterministic fallbacks (`blur` `0..100` default `0`, `hue` finite default `0`, `brightness` `-1..1` default `0`,
  * `saturation` `0..2` default `1`).
@@ -92,6 +161,26 @@ export declare class Scene {
     get registry(): LayerRegistry;
     /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
     get frameStats(): FrameStats;
+    /**
+     * Snapshot of engine frame/GPU statistics for debug panels and telemetry: frame timing (same draw-time-smoothed
+     * values as `frameStats`), live layer count, CSS/drawing-buffer dimensions, DPR, renderer draw calls/triangles,
+     * GPU geometry/texture counts and the WebGL renderer string. Computed on read; no polling or per-frame allocation
+     * while nobody calls it.
+     */
+    getStats(): SceneStats;
+    /**
+     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in layer
+     * insertion order, using each layer's resolved transform box/rotation (after anchors, scale, reactions and
+     * resize) and normalized outline options. Returns an empty array when no visible layer has an outline.
+     */
+    getOutlines(): LayerOutlineGeometry[];
+    /**
+     * Subscribe to outline geometry changes. The listener is called immediately with the current snapshot, then after
+     * frames/config changes only when the snapshot actually changes (including becoming empty when the last outline is
+     * removed or a layer is hidden). Returns an idempotent unsubscribe function. Consumers can skip all overlay DOM
+     * and work while the initial snapshot is empty and no listener call updates it.
+     */
+    subscribeOutlines(listener: (outlines: LayerOutlineGeometry[]) => void): () => void;
     /** Live layer ids in insertion order (map order), excluding removed layers. */
     get layerIds(): string[];
     /** Whether the internal animation loop is currently scheduled/running. */
