@@ -129,6 +129,7 @@
 		--kymo-debug-border: rgba(255, 255, 255, 0.16);
 		--kymo-debug-radius: 12px;
 		--kymo-debug-font-size: 11px;
+		--kymo-debug-backdrop-filter: blur(12px) saturate(140%);
 		position: absolute;
 		z-index: 5;
 		box-sizing: border-box;
@@ -138,8 +139,7 @@
 		border: 1px solid var(--kymo-debug-border);
 		border-radius: var(--kymo-debug-radius);
 		background: var(--kymo-debug-bg);
-		backdrop-filter: blur(12px) saturate(140%);
-		-webkit-backdrop-filter: blur(12px) saturate(140%);
+		backdrop-filter: var(--kymo-debug-backdrop-filter);
 		box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 		color: var(--kymo-debug-fg);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -272,6 +272,13 @@
 	}
 	.kymo-debug-row-wide .kymo-debug-value {
 		text-align: right;
+	}
+
+	/* Keep the -webkit fallback out of the base rule so minifiers cannot drop the unprefixed declaration. */
+	@supports not (backdrop-filter: blur(1px)) {
+		.kymo-debug-panel {
+			-webkit-backdrop-filter: var(--kymo-debug-backdrop-filter);
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

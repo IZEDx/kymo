@@ -363,7 +363,9 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   `class` appends to `.kymo-debug-panel`; corner-aware CSS variables `--kymo-debug-inset` (`8px`),
   `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (default `0px`) move the panel inward in every corner
   (positive y down from top, up from bottom; positive x right from left, left from right) and survive corner
-  switches. Debug option helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from
+  switches; `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`) overrides the panel backdrop
+  filter, applied unprefixed in the base rule with a `-webkit-backdrop-filter` fallback inside
+  `@supports not (backdrop-filter: blur(1px))` so minifiers keep both. Debug option helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from
   `kymo/svelte`; the panel uses inline SVG only (no Lucide/icon dependency in `src/lib/**`).
 
 ## Svelte and demos

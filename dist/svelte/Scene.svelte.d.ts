@@ -36,7 +36,8 @@ type $$ComponentProps = {
      * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
      * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
      * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
-     * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`. The panel polls the
+     * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y` or
+     * `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`). The panel polls the
      * render `Scene.getStats()` snapshot at ~4 Hz; `corner`/`collapsed` seed initial panel state and runtime
      * corner/collapse clicks stay local (surviving reactive `rows`/`style`/`class` updates while mounted, with
      * offsets preserved across corner switches). Toggling `debug` false unmounts the panel; re-enabling remounts

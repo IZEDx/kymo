@@ -54,6 +54,15 @@ test.describe('Scene debug panel and outline overlays', () => {
 		await expect(panel).toHaveClass(/level-debug-panel/);
 		await expect(panel.getByText('Debug', { exact: true })).toBeVisible();
 
+		// Unprefixed backdrop-filter must survive the built CSS minifier (Chromium reports it as effective).
+		const backdropFilter = await panel.evaluate(
+			(element) =>
+				getComputedStyle(element).getPropertyValue('backdrop-filter') ||
+				getComputedStyle(element).backdropFilter
+		);
+		expect(backdropFilter).not.toBe('none');
+		expect(backdropFilter).toContain('blur');
+
 		// Four corner buttons with pressed state plus collapse toggle.
 		for (const label of [
 			'Top left corner',

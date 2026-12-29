@@ -45,7 +45,7 @@ Do not install a second conflicting Playwright skill.
   no DOM output and SSR output.
 - `e2e/debug-outline.e2e.ts` covers the `<Scene debug>` panel (title, corner buttons/aria-pressed, collapse,
   two-column rows/values, row filtering, debug on/off, reactive `--kymo-debug-offset-y` offsets measured in all four
-  corners and preserved across corner switches) and per-layer outlines (solid/dotted/corners across shape and level
+  corners and preserved across corner switches, computed unprefixed `backdrop-filter` not `none`/containing `blur`) and per-layer outlines (solid/dotted/corners across shape and level
   layers, runtime style/toggle/visibility updates, non-blocking pointer events, hidden layers omitted, omitted
   overlay on routes without outlines) plus SSR debug placeholders/no overlay via the `SceneSsr.svelte` fixture and
   Vite server. Pure option/geometry/formatting and engine stats/outline exposure stay in `bun test`.

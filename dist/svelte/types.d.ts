@@ -246,7 +246,8 @@ export type SceneProps = {
      * (`fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`,
      * `resolution`, `dpr`, `frames`; `false` hides a row, omitted keys use defaults) and reactive `style`/`class`
      * passthroughs for consumer CSS/custom properties (`--kymo-debug-offset-x`/`--kymo-debug-offset-y`, lengths
-     * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`). The panel polls the
+     * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`;
+     * `--kymo-debug-backdrop-filter`, default `blur(12px) saturate(140%)`). The panel polls the
      * render `Scene.getStats()` snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not
      * rAF-measured) and cleans up its timer on destroy. Runtime corner/collapse clicks live in panel state and
      * survive corner switching (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling

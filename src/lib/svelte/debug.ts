@@ -89,8 +89,9 @@ export type DebugOptions = {
 	rows?: Partial<DebugRows>;
 	/**
 	 * Reactive inline CSS style passthrough applied to the panel root (`.kymo-debug-panel`), intended for custom
-	 * properties such as `--kymo-debug-offset-x` / `--kymo-debug-offset-y` (CSS lengths, default `0px`) or
-	 * `--kymo-debug-inset`. `style` never replaces corner positioning: offsets are added inward per corner (top corners
+	 * properties such as `--kymo-debug-offset-x` / `--kymo-debug-offset-y` (CSS lengths, default `0px`),
+	 * `--kymo-debug-inset`, or `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`). `style` never
+	 * replaces corner positioning: offsets are added inward per corner (top corners
 	 * move down, bottom corners move up; left corners move right, right corners move left) and are preserved when the
 	 * corner changes at runtime.
 	 */

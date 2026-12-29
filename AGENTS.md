@@ -174,7 +174,10 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   reactive inline style passthrough and `class` appends to `.kymo-debug-panel`. Documented CSS hooks:
   `--kymo-debug-inset` (default `8px`), `--kymo-debug-offset-x`/`--kymo-debug-offset-y` (lengths, default `0px`,
   applied inward per corner so positive y moves down from top corners and up from bottom corners and positive x
-  moves right from left corners and left from right corners; preserved across runtime corner switches). Export debug
+  moves right from left corners and left from right corners; preserved across runtime corner switches),
+  `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`; unprefixed `backdrop-filter` in the base
+  rule plus a `-webkit-backdrop-filter` fallback in `@supports not (backdrop-filter: blur(1px))` so minifiers keep
+  both). Export debug
   types/helpers from `kymo/svelte`, never import Lucide or other icon packages into `src/lib/**` (panel uses inline SVG).
 - Layers own their `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view` schemas plus optional
   `data.spectrum`; the engine owns transform/effects/visibility/z, lifecycle and reaction runtime. There is no global
