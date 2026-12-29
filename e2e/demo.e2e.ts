@@ -100,8 +100,9 @@ test('index shows the shared sidebar and overview without a back link', async ({
 	await expect(page.locator('audio')).toHaveCount(1);
 	await expect(page.locator('audio')).not.toHaveAttribute('controls', '');
 	await expect(player.getByRole('combobox', { name: 'Track' })).toBeVisible();
-	await expect(player.getByRole('combobox', { name: 'Buffered display' })).toBeVisible();
+	await expect(player.getByRole('combobox', { name: 'Buffered display' })).toHaveCount(0);
 	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
+	await expect(player.locator('.track-info, .track-title, .track-artist')).toHaveCount(0);
 	for (const name of ['Previous track', 'Play', 'Next track', 'Mute']) {
 		await expect(player.getByRole('button', { name, exact: true })).toBeVisible();
 	}
@@ -526,8 +527,7 @@ test('sidebar player switches all tracks and keeps one shared audio element', as
 	]);
 
 	await expect(select).toHaveValue('lsd');
-	await expect(player.locator('.track-title')).toHaveText('LSD');
-	await expect(player.locator('.track-artist')).toHaveText('ized');
+	await expect(select.locator('option:checked')).toHaveText('LSD — ized');
 	const audio = page.locator('audio');
 	await expect(audio).toHaveCount(1);
 	await expect(audio).toHaveAttribute('src', '/tracks/lsd.mp3');
@@ -535,15 +535,13 @@ test('sidebar player switches all tracks and keeps one shared audio element', as
 
 	await select.selectOption('worth-it');
 	await expect(select).toHaveValue('worth-it');
-	await expect(player.locator('.track-title')).toHaveText('Worth It');
-	await expect(player.locator('.track-artist')).toHaveText('NAVEISDEAD');
+	await expect(select.locator('option:checked')).toHaveText('Worth It — NAVEISDEAD');
 	await expect(audio).toHaveAttribute('src', '/tracks/worth_it.m4a');
 	expect(await audioPersists(page)).toBe(true);
 
 	await player.getByRole('button', { name: 'Next track' }).click();
 	await expect(select).toHaveValue('dont-wake-us-up');
-	await expect(player.locator('.track-title')).toHaveText("Don't Wake Us Up");
-	await expect(player.locator('.track-artist')).toHaveText('ized');
+	await expect(select.locator('option:checked')).toHaveText("Don't Wake Us Up — ized");
 	await expect(audio).toHaveAttribute('src', '/tracks/dont_wake_us_up.mp3');
 
 	await player.getByRole('button', { name: 'Previous track' }).click();
@@ -653,27 +651,37 @@ test('waveform seeker seeks by pointer and keyboard and reflects playback positi
 	expect(errors).toEqual([]);
 });
 
-test('exposes all four WaveformSeeker buffered display modes in the player and waveform showcase', async ({
+test('renders the default waveform buffered tier in the player and shows all four modes in the waveform showcase', async ({
 	page
 }) => {
 	const errors = collectErrors(page);
 	await page.goto('/waveform', { waitUntil: 'domcontentloaded' });
 	const player = page.getByRole('region', { name: 'Audio player' });
-	const selector = player.getByRole('combobox', { name: 'Buffered display' });
-	await expect(selector).toBeVisible();
-	await expect(selector).toHaveValue('line');
-	const options = await selector
-		.locator('option')
-		.evaluateAll((elements) => elements.map((element) => (element as HTMLOptionElement).value));
-	expect(options).toEqual(['line', 'region', 'waveform', 'none']);
-	for (const mode of ['region', 'waveform', 'none', 'line'] as const) {
-		await selector.selectOption(mode);
-		await expect(selector).toHaveValue(mode);
-	}
+	await expect(player.getByRole('combobox', { name: 'Buffered display' })).toHaveCount(0);
+	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
+	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 60_000 });
+	await expect(player.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
+	await expect(player.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
+
+	// Force a deterministic buffered range beyond the playhead and notify the player's audio listener.
+	await page.evaluate(() => {
+		const audio = document.querySelector('audio');
+		if (!(audio instanceof HTMLAudioElement)) throw new Error('Missing shared audio element.');
+		const end = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 120;
+		Object.defineProperty(audio, 'buffered', {
+			configurable: true,
+			value: { length: 1, start: () => 0, end: () => end }
+		});
+		audio.dispatchEvent(new Event('progress'));
+	});
+	await expect(player.locator('.kymo-waveform-buffered-wave')).toHaveCount(1);
+	await expect(player.locator('.kymo-waveform-buffered-wave path')).toHaveCount(1);
+	await expect(player.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
+	await expect(player.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 
 	const showcaseItem = (label: string) =>
 		page.locator('.showcase-item').filter({ hasText: label });
-	const lineItem = showcaseItem('Line (default)');
+	const lineItem = showcaseItem('Line');
 	await expect(lineItem.locator('.kymo-waveform-buffer-line')).toHaveCount(1);
 	await expect(lineItem.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
 	await expect(lineItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
@@ -683,7 +691,7 @@ test('exposes all four WaveformSeeker buffered display modes in the player and w
 	await expect(regionItem.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 	await expect(regionItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
 
-	const waveformItem = showcaseItem('Waveform');
+	const waveformItem = showcaseItem('Waveform (default)');
 	await expect(waveformItem.locator('.kymo-waveform-buffered-wave')).toHaveCount(1);
 	await expect(waveformItem.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
 	await expect(waveformItem.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
@@ -733,7 +741,9 @@ test('play/pause and transport controls update playback state and continue acros
 	).toBe(false);
 
 	await player.getByRole('button', { name: 'Next track' }).click();
-	await expect(player.locator('.track-title')).toHaveText('Sem Voce');
+	await expect(
+		player.getByRole('combobox', { name: 'Track' }).locator('option:checked')
+	).toHaveText('Sem Voce — ized');
 	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/sem_voce.mp3');
 	await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
 	expect(
@@ -823,8 +833,9 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 	expect(initialPath?.length).toBeGreaterThan(0);
 
 	await player.getByRole('combobox', { name: 'Track' }).selectOption('worth-it');
-	await expect(player.locator('.track-title')).toHaveText('Worth It');
-	await expect(player.locator('.track-artist')).toHaveText('NAVEISDEAD');
+	await expect(
+		player.getByRole('combobox', { name: 'Track' }).locator('option:checked')
+	).toHaveText('Worth It — NAVEISDEAD');
 	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/worth_it.m4a');
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
@@ -893,7 +904,7 @@ test('demo player waveform uses preAnalysis.waveform with a dynamic non-saturate
 		if (track.id !== 'lsd') {
 			const before = previousPath;
 			await select.selectOption(track.id);
-			await expect(player.locator('.track-title')).toHaveText(track.title);
+			await expect(select.locator('option:checked')).toContainText(track.title);
 			await expect
 				.poll(
 					async () => {
@@ -1079,7 +1090,7 @@ test('narrow mobile layout keeps the sidebar player controls usable without hori
 
 	await select.selectOption('sem-voce');
 	await expect(select).toHaveValue('sem-voce');
-	await expect(player.locator('.track-title')).toHaveText('Sem Voce');
+	await expect(select.locator('option:checked')).toHaveText('Sem Voce — ized');
 	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/sem_voce.mp3');
 	expect(errors).toEqual([]);
 });
@@ -1151,9 +1162,8 @@ test('local file selection plays through the shared player, seeks and revokes it
 		buffer: makeWavBuffer()
 	});
 
-	await expect(player.locator('.track-title')).toHaveText('local-tone.wav');
-	await expect(player.locator('.track-artist')).toHaveText('Local file');
 	await expect(select).toHaveValue('local-file');
+	await expect(select.locator('option:checked')).toHaveText('local-tone.wav — Local file');
 	const blobUrl = await audio.getAttribute('src');
 	expect(blobUrl?.startsWith('blob:')).toBe(true);
 	expect(await audioPersists(page)).toBe(true);
@@ -1208,14 +1218,16 @@ test('local file selection plays through the shared player, seeks and revokes it
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
 		{ timeout: 60_000 }
 	);
-	await expect(player.locator('.track-title')).toHaveText('local-tone.wav');
+	await expect(
+		player.getByRole('combobox', { name: 'Track' }).locator('option:checked')
+	).toHaveText('local-tone.wav — Local file');
 	expect(await audio.getAttribute('src')).toBe(blobUrl);
 	expect(await audioPersists(page)).toBe(true);
 	await expect(page.locator('audio')).toHaveCount(1);
 
 	// Replacing the local track with a bundled track revokes its object URL cleanly.
 	await select.selectOption('lsd');
-	await expect(player.locator('.track-title')).toHaveText('LSD');
+	await expect(select.locator('option:checked')).toHaveText('LSD — ized');
 	await expect(audio).toHaveAttribute('src', '/tracks/lsd.mp3');
 	await expect.poll(async () => (await objectUrls()).revoked.includes(blobUrl ?? '')).toBe(true);
 	expect(errors).toEqual([]);

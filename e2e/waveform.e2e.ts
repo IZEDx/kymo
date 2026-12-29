@@ -99,7 +99,7 @@ test.describe('WaveformSeeker component harness', () => {
 		if (cacheDir) rmSync(cacheDir, { recursive: true, force: true });
 	});
 
-	test('renders an accessible slider with waveform, progress, default buffered line and fallback states', async ({
+	test('renders an accessible slider with waveform, progress, default buffered waveform tier and fallback states', async ({
 		page
 	}) => {
 		const errors = collectErrors(page);
@@ -118,27 +118,21 @@ test.describe('WaveformSeeker component harness', () => {
 			'width',
 			'25'
 		);
-		const bufferLine = page.locator('.kymo-waveform-buffer-line');
-		await expect(bufferLine).toHaveCount(1);
-		await expect(bufferLine).toHaveAttribute('style', /left:\s*50%/);
+		// Default mode is waveform: no line/region, buffered-only waveforms between played and buffered.
+		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
-		await expect(page.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
-		const trackBox = await slider.boundingBox();
-		const lineBox = await bufferLine.boundingBox();
-		expect(trackBox).not.toBeNull();
-		expect(lineBox).not.toBeNull();
-		if (trackBox && lineBox) {
-			expect(lineBox.width).toBeGreaterThan(0.5);
-			expect(lineBox.width).toBeLessThanOrEqual(3);
-			expect(lineBox.height).toBeGreaterThan(trackBox.height * 0.5);
-		}
+		const bufferedWave = page.locator('.kymo-waveform-buffered-wave');
+		await expect(bufferedWave).toHaveCount(1);
+		await expect(bufferedWave.locator('path')).toHaveCount(1);
+		await expect(bufferedWave.locator('clipPath rect')).toHaveAttribute('x', '25');
+		await expect(bufferedWave.locator('clipPath rect')).toHaveAttribute('width', '25');
 		const borderWidths = await page.locator('.kymo-waveform-seeker').evaluate((root) => {
 			const track = root.querySelector('.kymo-waveform-track');
-			const line = root.querySelector('.kymo-waveform-buffer-line');
+			const bufferedPath = root.querySelector('.kymo-waveform-buffered-wave path');
 			return [
 				getComputedStyle(root).borderBottomWidth,
 				track ? getComputedStyle(track).borderBottomWidth : 'missing',
-				line ? getComputedStyle(line).borderBottomWidth : 'missing'
+				bufferedPath ? getComputedStyle(bufferedPath).borderBottomWidth : 'missing'
 			];
 		});
 		expect(borderWidths).toEqual(['0px', '0px', '0px']);
@@ -152,15 +146,23 @@ test.describe('WaveformSeeker component harness', () => {
 			'width',
 			'75'
 		);
+		await expect(bufferedWave).toHaveCount(0);
 
 		await callHarness(page, 'setBuffered', 30);
-		await expect(bufferLine).toHaveAttribute('style', /left:\s*25%/);
+		await expect(bufferedWave).toHaveCount(0);
+		await callHarness(page, 'setBuffered', 120);
+		await expect(bufferedWave).toHaveCount(1);
+		await expect(bufferedWave.locator('clipPath rect')).toHaveAttribute('x', '75');
+		await expect(bufferedWave.locator('clipPath rect')).toHaveAttribute('width', '25');
 
 		await callHarness(page, 'setPeaks', null);
 		await expect(page.locator('.kymo-waveform-muted')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-bar')).toBeVisible();
-		await expect(page.locator('.kymo-waveform-bar-buffered')).toHaveCount(0);
-		await expect(bufferLine).toHaveAttribute('style', /left:\s*25%/);
+		const barBuffered = page.locator('.kymo-waveform-bar-buffered');
+		await expect(barBuffered).toHaveCount(1);
+		await expect(barBuffered).toHaveClass(/kymo-waveform-bar-buffered-wave/);
+		await expect(barBuffered).toHaveAttribute('style', /width:\s*100%/);
+		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-bar-played')).toHaveAttribute(
 			'style',
 			/width:\s*75%/
@@ -222,6 +224,7 @@ test.describe('WaveformSeeker component harness', () => {
 		await expect(slider).toBeVisible();
 		await expect(page.locator('.kymo-waveform-muted linearGradient')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-played linearGradient')).toHaveCount(0);
+		await expect(page.locator('.kymo-waveform-buffered-wave linearGradient')).toHaveCount(0);
 
 		await callHarness(page, 'setGradientPaint', true);
 		const waveGradient = page.locator('.kymo-waveform-muted linearGradient');
@@ -245,6 +248,12 @@ test.describe('WaveformSeeker component harness', () => {
 		);
 		await expect(waveGradient).toHaveAttribute('gradientUnits', 'userSpaceOnUse');
 		await expect(waveGradient).toHaveAttribute('x2', '100');
+		// The default waveform mode already renders the buffered gradient tier.
+		const bufferedGradient = page.locator('.kymo-waveform-buffered-wave linearGradient');
+		await expect(bufferedGradient).toHaveCount(1);
+		expect(await bufferedGradient.locator('stop').count()).toBeGreaterThan(2);
+
+		await callHarness(page, 'setBufferedMode', 'line');
 		const linePaint = await page.locator('.kymo-waveform-buffer-line').evaluate((node) => {
 			const style = getComputedStyle(node);
 			return { image: style.backgroundImage };
@@ -268,7 +277,6 @@ test.describe('WaveformSeeker component harness', () => {
 
 		await callHarness(page, 'setBufferedMode', 'waveform');
 		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
-		const bufferedGradient = page.locator('.kymo-waveform-buffered-wave linearGradient');
 		await expect(bufferedGradient).toHaveCount(1);
 		expect(await bufferedGradient.locator('stop').count()).toBeGreaterThan(2);
 		const bufferedGradientId = await bufferedGradient.getAttribute('id');
@@ -318,19 +326,91 @@ test.describe('WaveformSeeker component harness', () => {
 		expect(trackBox).not.toBeNull();
 		if (!trackBox) return;
 
-		// Default mode is line: a thin vertical marker at buffered position (50% of 120s at 60s).
-		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveAttribute(
-			'style',
-			/left:\s*50%/
-		);
+		// Default mode is waveform: no line/region, three SVG tiers, buffered-only clip between played and buffered.
+		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
-		await expect(page.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
-		await expect(page.locator('.kymo-waveform-svg')).toHaveCount(2);
+		await expect(page.locator('.kymo-waveform-buffered-wave')).toHaveCount(1);
+		await expect(page.locator('.kymo-waveform-svg')).toHaveCount(3);
+		await expect(page.locator('.kymo-waveform-buffered-wave clipPath rect')).toHaveAttribute(
+			'x',
+			'25'
+		);
+		await expect(page.locator('.kymo-waveform-buffered-wave clipPath rect')).toHaveAttribute(
+			'width',
+			'25'
+		);
+		await expect(page.locator('.kymo-waveform-played clipPath rect')).toHaveAttribute(
+			'width',
+			'25'
+		);
+		// No full-height painted block/rect: only clip definitions contain rects.
+		expect(
+			await page.locator('.kymo-waveform-track').evaluate((track) => {
+				const rects = [...track.querySelectorAll('rect')];
+				return rects.filter((rect) => !rect.closest('defs')).length;
+			})
+		).toBe(0);
+		const fills = await page.locator('.kymo-waveform-track').evaluate((track) => {
+			const read = (selector: string) => {
+				const path = track.querySelector(`${selector} path`);
+				if (!path) return null;
+				const style = getComputedStyle(path);
+				return { fill: style.fill, fillOpacity: style.fillOpacity };
+			};
+			const sample = (fill: string, opacity: string) => {
+				const canvas = document.createElement('canvas');
+				canvas.width = 1;
+				canvas.height = 1;
+				const context = canvas.getContext('2d');
+				if (!context) return null;
+				context.clearRect(0, 0, 1, 1);
+				context.fillStyle = fill;
+				context.fillRect(0, 0, 1, 1);
+				const [red = 0, green = 0, blue = 0, alpha = 0] = context.getImageData(
+					0,
+					0,
+					1,
+					1
+				).data;
+				const coverage = (alpha / 255) * Number(opacity);
+				const blend = (channel: number, background: number) =>
+					channel * coverage + background * (1 - coverage);
+				return {
+					luminance:
+						0.2126 * blend(red, 7) +
+						0.7152 * blend(green, 7) +
+						0.0722 * blend(blue, 13),
+					alpha
+				};
+			};
+			const readPaint = (selector: string) => {
+				const value = read(selector);
+				if (!value) return null;
+				return { ...value, ...sample(value.fill, value.fillOpacity) };
+			};
+			return {
+				muted: readPaint('.kymo-waveform-muted'),
+				buffered: readPaint('.kymo-waveform-buffered-wave'),
+				played: readPaint('.kymo-waveform-played')
+			};
+		});
+		expect(fills.muted?.fill).toBeTruthy();
+		expect(fills.buffered?.fill).toBeTruthy();
+		expect(fills.buffered?.fill).not.toBe('none');
+		expect(fills.buffered?.fill).not.toBe(fills.muted?.fill);
+		expect(fills.played?.fill).toBeTruthy();
+		expect(fills.played?.fill).not.toBe(fills.muted?.fill);
+		// Buffered stays only slightly brighter than muted, still clearly distinct and dimmer than played.
+		expect(fills.buffered?.alpha ?? 0).toBeGreaterThan(fills.muted?.alpha ?? 0);
+		expect(fills.buffered?.alpha ?? 255).toBeLessThan(166);
+		expect(fills.buffered?.luminance ?? 0).toBeGreaterThan(fills.muted?.luminance ?? 0);
+		expect(fills.buffered?.luminance ?? 255).toBeLessThan(fills.played?.luminance ?? 255);
 
 		await callHarness(page, 'setBufferedMode', 'none');
 		await expect(page.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
 		await expect(page.locator('.kymo-waveform-buffered-wave')).toHaveCount(0);
+		await expect(page.locator('.kymo-waveform-svg')).toHaveCount(2);
 		await expect(page.locator('.kymo-waveform-muted path')).toHaveCount(1);
 		await expect(page.locator('.kymo-waveform-played path')).toHaveCount(1);
 
@@ -365,32 +445,6 @@ test.describe('WaveformSeeker component harness', () => {
 			'width',
 			'25'
 		);
-		// No full-height painted block/rect: only clip definitions contain rects.
-		expect(
-			await page.locator('.kymo-waveform-track').evaluate((track) => {
-				const rects = [...track.querySelectorAll('rect')];
-				return rects.filter((rect) => !rect.closest('defs')).length;
-			})
-		).toBe(0);
-		const fills = await page.locator('.kymo-waveform-track').evaluate((track) => {
-			const read = (selector: string) => {
-				const path = track.querySelector(`${selector} path`);
-				if (!path) return null;
-				const style = getComputedStyle(path);
-				return { fill: style.fill, fillOpacity: style.fillOpacity };
-			};
-			return {
-				muted: read('.kymo-waveform-muted'),
-				buffered: read('.kymo-waveform-buffered-wave'),
-				played: read('.kymo-waveform-played')
-			};
-		});
-		expect(fills.muted?.fill).toBeTruthy();
-		expect(fills.buffered?.fill).toBeTruthy();
-		expect(fills.buffered?.fill).not.toBe('none');
-		expect(fills.buffered?.fill).not.toBe(fills.muted?.fill);
-		expect(fills.played?.fill).toBeTruthy();
-		expect(fills.played?.fill).not.toBe(fills.muted?.fill);
 
 		// Buffered behind played: no separate bright buffered tier, played still clipped on top.
 		await callHarness(page, 'setPosition', 90);
@@ -493,11 +547,20 @@ test.describe('WaveformSeeker component harness', () => {
 		expect(rendered.body).toContain('tabindex="0"');
 		expect(rendered.body).toContain('<svg');
 		expect(rendered.body).toContain('kymo-waveform-played');
-		expect(rendered.body).toContain('kymo-waveform-buffer-line');
-		expect(rendered.body).toContain('left: 50%');
+		expect(rendered.body).toContain('kymo-waveform-buffered-wave');
+		expect(rendered.body).toContain('x="25"');
+		expect(rendered.body).toContain('width="25"');
 		expect(rendered.body).not.toContain('kymo-waveform-buffered-region');
-		expect(rendered.body).not.toContain('kymo-waveform-buffered-wave');
+		expect(rendered.body).not.toContain('kymo-waveform-buffer-line');
 		expect(rendered.body).not.toContain('<linearGradient');
+
+		const line = await svelteServer.render(fixture.default, {
+			props: { empty: false, bufferedMode: 'line' }
+		});
+		expect(line.body).toContain('kymo-waveform-buffer-line');
+		expect(line.body).toContain('left: 50%');
+		expect(line.body).not.toContain('kymo-waveform-buffered-region');
+		expect(line.body).not.toContain('kymo-waveform-buffered-wave');
 
 		const region = await svelteServer.render(fixture.default, {
 			props: { empty: false, bufferedMode: 'region' }

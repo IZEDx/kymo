@@ -421,12 +421,12 @@ export type SignalProps = {
 /**
  * How `<WaveformSeeker>` renders the buffered zone (`buffered` prop):
  * - `'none'`: no buffered indication anywhere (including the fallback bar).
- * - `'line'` (default): a thin ~2px vertical edge line at the buffered position (right edge at `1`), never a band.
+ * - `'line'`: a thin ~2px vertical edge line at the buffered position (right edge at `1`), never a band.
  * - `'region'`: the full-height shaded buffered background band behind the waveform and the buffered segment of the
  *   fallback bar.
- * - `'waveform'`: no block/band; the waveform path is painted in three brightness tiers so buffered-only peaks form a
- *   brighter segment between played and buffered, while the unbuffered tail stays muted. The fallback bar (no peaks)
- *   paints a brighter buffered segment under the played bar.
+ * - `'waveform'` (default): no block/band; the waveform path is painted in three brightness tiers so buffered-only
+ *   peaks form a slightly brighter segment between played and buffered, while the unbuffered tail stays muted. The
+ *   fallback bar (no peaks) paints a slightly brighter buffered segment under the played bar.
  */
 export type WaveformBufferedMode = 'none' | 'line' | 'region' | 'waveform';
 
@@ -491,15 +491,16 @@ export type WaveformSeekerProps = {
 	position?: number;
 	/**
 	 * Buffered media position in seconds, clamped to `0..duration`; non-finite values are ignored. Rendered
-	 * according to `bufferedMode` (default `'line'`: a thin marker at the buffered position; `'region'`: full-height
-	 * shaded band; `'waveform'`: brighter buffered waveform tier; `'none'`: no indication).
+	 * according to `bufferedMode` (default `'waveform'`: slightly brighter buffered waveform tier; `'line'`: thin
+	 * marker at the buffered position; `'region'`: full-height shaded band; `'none'`: no indication).
 	 */
 	buffered?: number;
 	/**
-	 * How the buffered zone renders. Defaults to `'line'` (thin ~2px vertical marker at the buffered position,
-	 * hidden when buffered is `0`, at the right edge when fully buffered). `'region'` restores the full-height
-	 * shaded band; `'waveform'` paints no band and splits the waveform into muted, brighter buffered-only and played
-	 * tiers; `'none'` renders no buffered indication at all. Reactive; invalid runtime values fall back to `'line'`.
+	 * How the buffered zone renders. Defaults to `'waveform'` (no band; splits the waveform into muted, slightly
+	 * brighter buffered-only and played tiers, with a brightened fallback-bar segment when peaks are absent).
+	 * `'line'` draws a thin ~2px vertical marker at the buffered position (hidden at `0`, right edge when fully
+	 * buffered); `'region'` shows the full-height shaded band; `'none'` renders no buffered indication at all.
+	 * Reactive; invalid runtime values fall back to `'waveform'`.
 	 */
 	bufferedMode?: WaveformBufferedMode;
 	/** Force the seeker into its disabled, non-focusable state even when a duration is available. */

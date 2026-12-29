@@ -10,9 +10,9 @@ export const PAGE_SEEK_SECONDS = 30;
 /** Minimum interval between pointer-drag seek callbacks in milliseconds. */
 export const DRAG_SEEK_INTERVAL_MS = 120;
 /** Default amount (`0..1`) the buffered waveform tier is lightened toward white from its source paint. */
-export const WAVEFORM_BUFFERED_LIGHTEN = 0.3;
-/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays brighter than the muted remainder. */
-export const WAVEFORM_BUFFERED_MIN_OPACITY = 0.65;
+export const WAVEFORM_BUFFERED_LIGHTEN = 0.14;
+/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays slightly brighter than the muted remainder. */
+export const WAVEFORM_BUFFERED_MIN_OPACITY = 0.56;
 const PATH_WIDTH = 100;
 const PATH_HEIGHT = 100;
 const MIN_HALF_HEIGHT = 0.6;
@@ -142,9 +142,9 @@ export function formatWaveformTime(seconds) {
 export function isWaveformBufferedMode(value) {
     return value === 'none' || value === 'line' || value === 'region' || value === 'waveform';
 }
-/** Resolve a buffered mode input to a supported mode, falling back to the `'line'` default. */
+/** Resolve a buffered mode input to a supported mode, falling back to the `'waveform'` default. */
 export function resolveWaveformBufferedMode(value) {
-    return isWaveformBufferedMode(value) ? value : 'line';
+    return isWaveformBufferedMode(value) ? value : 'waveform';
 }
 /**
  * Resolve the buffered-but-not-yet-played waveform segment in `'waveform'` mode. Returns `null` when the buffered

@@ -11,9 +11,9 @@ export declare const PAGE_SEEK_SECONDS = 30;
 /** Minimum interval between pointer-drag seek callbacks in milliseconds. */
 export declare const DRAG_SEEK_INTERVAL_MS = 120;
 /** Default amount (`0..1`) the buffered waveform tier is lightened toward white from its source paint. */
-export declare const WAVEFORM_BUFFERED_LIGHTEN = 0.3;
-/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays brighter than the muted remainder. */
-export declare const WAVEFORM_BUFFERED_MIN_OPACITY = 0.65;
+export declare const WAVEFORM_BUFFERED_LIGHTEN = 0.14;
+/** Minimum opacity (`0..1`) applied to the buffered waveform tier so it stays slightly brighter than the muted remainder. */
+export declare const WAVEFORM_BUFFERED_MIN_OPACITY = 0.56;
 /**
  * Normalize a peak amplitude list for drawing: non-finite values become `0`, values are converted to magnitudes
  * clamped to `0..1`, and lists longer than `max` are reduced by taking the loudest value in each bucket.
@@ -47,7 +47,7 @@ export declare function formatWaveformTime(seconds: number): string;
 export type WaveformPaintRole = 'wave' | 'played' | 'buffered' | 'track';
 /** Whether `value` is one of the supported `WaveformSeeker` buffered display modes. */
 export declare function isWaveformBufferedMode(value: unknown): value is WaveformBufferedMode;
-/** Resolve a buffered mode input to a supported mode, falling back to the `'line'` default. */
+/** Resolve a buffered mode input to a supported mode, falling back to the `'waveform'` default. */
 export declare function resolveWaveformBufferedMode(value: unknown): WaveformBufferedMode;
 /** One clipped fraction range of the waveform used by `'waveform'` buffered rendering. */
 export type WaveformBufferedSegment = {
@@ -64,7 +64,7 @@ export type WaveformBufferedSegment = {
 export declare function resolveWaveformBufferedSegment(activeFraction: number, bufferedFraction: number): WaveformBufferedSegment | null;
 /** Resolved rendering details for one `bufferedMode` and the current played/buffered fractions. */
 export type WaveformBufferedPresentation = {
-    /** Normalized mode (`'line'` when the input is omitted or invalid). */
+    /** Normalized mode (`'waveform'` when the input is omitted or invalid). */
     mode: WaveformBufferedMode;
     /** Clamped buffered fraction (`0..1`). */
     fraction: number;

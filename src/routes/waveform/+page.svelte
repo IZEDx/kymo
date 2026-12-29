@@ -44,9 +44,9 @@
 	}
 
 	const bufferedModes: readonly { mode: WaveformBufferedMode; label: string }[] = [
-		{ mode: 'line', label: 'Line (default)' },
+		{ mode: 'line', label: 'Line' },
 		{ mode: 'region', label: 'Region' },
-		{ mode: 'waveform', label: 'Waveform' },
+		{ mode: 'waveform', label: 'Waveform (default)' },
 		{ mode: 'none', label: 'None' }
 	];
 </script>

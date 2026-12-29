@@ -31,15 +31,16 @@
 		position?: number;
 		/**
 		 * Buffered media position in seconds, clamped to `0..duration`; non-finite values are ignored. Rendered
-		 * according to `bufferedMode` (default `'line'`: a thin marker at the buffered position; `'region'`: full-height
-		 * shaded band; `'waveform'`: brighter buffered waveform tier; `'none'`: no indication).
+		 * according to `bufferedMode` (default `'waveform'`: slightly brighter buffered-only waveform tier; `'line'`:
+		 * thin marker at the buffered position; `'region'`: full-height shaded band; `'none'`: no indication).
 		 */
 		buffered?: number;
 		/**
-		 * How the buffered zone renders. Defaults to `'line'` (thin ~2px vertical marker at the buffered position,
-		 * hidden when buffered is `0`, at the right edge when fully buffered). `'region'` restores the full-height
-		 * shaded band; `'waveform'` paints no band and splits the waveform into muted, brighter buffered-only and played
-		 * tiers; `'none'` renders no buffered indication at all. Reactive; invalid runtime values fall back to `'line'`.
+		 * How the buffered zone renders. Defaults to `'waveform'` (no band; splits the waveform into muted,
+		 * slightly brighter buffered-only and played tiers, with a brightened fallback-bar segment when peaks are
+		 * absent). `'line'` draws a thin ~2px vertical marker at the buffered position (hidden at `0`, right edge at
+		 * fully buffered); `'region'` shows the full-height shaded band; `'none'` renders no buffered indication at
+		 * all. Reactive; invalid runtime values fall back to `'waveform'`.
 		 */
 		bufferedMode?: WaveformBufferedMode;
 		/** Force the seeker into its disabled, non-focusable state even when a duration is available. */
@@ -87,7 +88,7 @@
 		duration = 0,
 		position = 0,
 		buffered = 0,
-		bufferedMode = 'line',
+		bufferedMode = 'waveform',
 		disabled = false,
 		label = 'Audio waveform position',
 		onseek,
@@ -502,7 +503,7 @@
 	.kymo-waveform-buffered-wave {
 		color: var(
 			--kymo-waveform-buffered-wave,
-			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 55%, #ffffff)
+			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 80%, #ffffff)
 		);
 	}
 
@@ -555,7 +556,7 @@
 	.kymo-waveform-bar-buffered-wave {
 		background: var(
 			--kymo-waveform-buffered-wave,
-			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 55%, #ffffff)
+			color-mix(in srgb, var(--kymo-waveform-wave, rgba(139, 147, 181, 0.45)) 80%, #ffffff)
 		);
 	}
 

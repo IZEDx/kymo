@@ -240,16 +240,17 @@ describe('resolveWaveformPaint', () => {
     });
 });
 describe('buffered display modes', () => {
-    test('validates and normalizes buffered modes with line as the default', () => {
+    test('validates and normalizes buffered modes with waveform as the default', () => {
         expect(isWaveformBufferedMode('none')).toBe(true);
         expect(isWaveformBufferedMode('line')).toBe(true);
         expect(isWaveformBufferedMode('region')).toBe(true);
         expect(isWaveformBufferedMode('waveform')).toBe(true);
         expect(isWaveformBufferedMode('band')).toBe(false);
         expect(isWaveformBufferedMode(undefined)).toBe(false);
-        expect(resolveWaveformBufferedMode(undefined)).toBe('line');
+        expect(resolveWaveformBufferedMode(undefined)).toBe('waveform');
         expect(resolveWaveformBufferedMode('region')).toBe('region');
-        expect(resolveWaveformBufferedMode('bogus')).toBe('line');
+        expect(resolveWaveformBufferedMode('line')).toBe('line');
+        expect(resolveWaveformBufferedMode('bogus')).toBe('waveform');
     });
     test('resolves line, region and waveform presentations for all four modes', () => {
         expect(resolveWaveformBufferedPresentation('none', 0.25, 0.5)).toEqual({
@@ -280,9 +281,15 @@ describe('buffered display modes', () => {
             regionFraction: null,
             waveSegment: { start: 0.25, width: 0.25 }
         });
-        // Default/invalid mode behaves like line.
-        expect(resolveWaveformBufferedPresentation(undefined, 0.25, 0.5).lineFraction).toBe(0.5);
-        expect(resolveWaveformBufferedPresentation('bogus', 0.25, 0.5).mode).toBe('line');
+        // Default/invalid mode behaves like waveform.
+        expect(resolveWaveformBufferedPresentation(undefined, 0.25, 0.5)).toEqual({
+            mode: 'waveform',
+            fraction: 0.5,
+            lineFraction: null,
+            regionFraction: null,
+            waveSegment: { start: 0.25, width: 0.25 }
+        });
+        expect(resolveWaveformBufferedPresentation('bogus', 0.25, 0.5).mode).toBe('waveform');
     });
     test('hides buffered geometry at zero and caps fractions at the track ends', () => {
         for (const mode of ['line', 'region', 'waveform']) {
@@ -312,12 +319,15 @@ describe('buffered display modes', () => {
         expect(resolveWaveformBufferedPresentation('waveform', 0.75, 0.5).waveSegment).toBeNull();
     });
     test('brightens solid and gradient paint for the buffered waveform tier', () => {
+        expect(WAVEFORM_BUFFERED_LIGHTEN).toBe(0.14);
+        expect(WAVEFORM_BUFFERED_MIN_OPACITY).toBe(0.56);
         const wave = resolveWaveformPaint(color('#8b93b5', { opacity: 0.45 }));
         const bright = brightenWaveformPaint(wave);
         expect(bright.gradient).toBe(false);
         expect(bright.stops).toHaveLength(1);
         expect(bright.stops[0]?.opacity).toBe(WAVEFORM_BUFFERED_MIN_OPACITY);
         expect(bright.stops[0]?.opacity).toBeGreaterThan(wave.stops[0]?.opacity ?? 0);
+        expect(bright.stops[0]?.opacity).toBeLessThan(0.65);
         expect(bright.stops[0]?.color).not.toBe(wave.stops[0]?.color);
         expect(bright.css).toBe(bright.background);
         expect(bright.key).toContain(':buffered');

@@ -615,18 +615,18 @@ audio element or analyzer; the caller supplies normalized peaks and playback sta
 by loudest value, and `null`/empty renders a plain seek bar). Pass `preAnalysis.waveform` from `kymo/analysis`
 directly for display-ready envelopes. `duration`, `position` and `buffered` are in seconds;
 `duration <= 0` or `disabled` makes the slider disabled and non-focusable. `buffered` is rendered according to
-`bufferedMode?: WaveformBufferedMode` (`'none' | 'line' | 'region' | 'waveform'`, default `'line'`):
+`bufferedMode?: WaveformBufferedMode` (`'none' | 'line' | 'region' | 'waveform'`, default `'waveform'`):
 
-- `'line'` (default): a thin ~2px vertical edge marker at the buffered position (hidden at `0`, at the right edge at
+- `'waveform'` (default): no full-height band; the waveform is painted in three brightness tiers — played clip on
+  top, a slightly brighter buffered-only segment between played and buffered derived from the `buffered` or `wave`
+  paint/palette (lightened toward white, opacity floor), and the muted unbuffered remainder. When buffered does not
+  exceed played there is no separate buffered tier; at `0` none is drawn and at `1` it extends to the right edge.
+- `'line'`: a thin ~2px vertical edge marker at the buffered position (hidden at `0`, at the right edge at
   the full duration), using the resolved `buffered` paint/palette color.
 - `'region'`: the full-height shaded buffered band behind the waveform and the buffered segment of the fallback bar.
-- `'waveform'`: no full-height band; the waveform is painted in three brightness tiers — played clip on top, a
-  brighter buffered-only segment between played and buffered derived from the `buffered` or `wave` paint/palette
-  (lightened toward white), and the muted unbuffered remainder. When buffered does not exceed played there is no
-  separate bright tier; at `0` none is drawn and at `1` it extends to the right edge.
 - `'none'`: no buffered indication at all, including the fallback bar.
 
-The fallback bar (no peaks) honors all four modes (line marker, buffered segment, brightened waveform-mode segment, or
+The fallback bar (no peaks) honors all four modes (brightened waveform-mode segment, line marker, buffered segment, or
 none). `onseek(seconds)` is required and receives pointer clicks/drags (drag seeks throttle at 120 ms and always emit a
 final seek on release) and keyboard seeks (Arrow keys ±5 s, Shift+Arrow ±30 s, Page Up/Down ±30 s, Home/End). The
 component renders a `role="slider"` with `aria-valuemin`/`max`/`now`/`text`, a configurable `label`, time readouts, a
@@ -685,9 +685,9 @@ the bottom of the sidebar, a scrollable content area, and no back button.
 The sidebar player (`src/routes/DemoPlayer.svelte`) owns the controls for the single hidden `<audio preload="auto">`
 element (no native controls), so playback and layout persist across client-side demo navigation. It has a track
 selector for all four bundled tracks under `static/tracks/` (`demo-audio.ts` maps titles and artists from
-[CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a buffered display selector for the four
-`bufferedMode` options, a `WaveformSeeker` fed by `preAnalysis.waveform` and painted with
-`playedGradient={RainbowGradient}` for a gradient played waveform, previous/play-pause/next
+[CREDITS.md](CREDITS.md) and resolves URLs through `asset()`), a `WaveformSeeker` in its default `'waveform'`
+buffered mode fed by `preAnalysis.waveform` and painted with `playedGradient={RainbowGradient}` for a gradient played
+waveform, previous/play-pause/next
 buttons (wrapping at the ends), and a volume icon button that toggles
 mute plus a slider that expands on hover/focus and stays visible on coarse pointers; mute preserves the previous
 volume. The selector also offers `Open local file…`, opening a hidden `audio/*` file input; the selected file

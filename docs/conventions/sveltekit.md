@@ -29,9 +29,9 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
   `Level`) using SvelteKit
   `resolve(...)`, visible focus styles and active state from `$app/state` `page.url.pathname` via
   `aria-current="page"`; a sticky `Audio player` region at the bottom of the sidebar (`DemoPlayer.svelte`) with the
-  track selector, buffered display mode selector, `WaveformSeeker`, previous/play-pause/next controls and
+  track selector, `WaveformSeeker` (default `'waveform'` buffered mode), previous/play-pause/next controls and
   volume/mute controls; and a bounded scrollable `<main>` content area. The `/waveform` route shows all four
-  `WaveformSeeker` buffered modes in a showcase. Do not add a bottom player bar, per-page audio elements or back links; the index
+  `WaveformSeeker` buffered modes (`waveform` marked default) in a showcase. Do not add a bottom player bar, per-page audio elements or back links; the index
   overview does not duplicate the sidebar demo links. The player lists all four tracks in `static/tracks/` using
   base-aware `asset()` URLs and credited names/artists from `CREDITS.md`, plus an `Open local file…` option backed by a
   hidden `audio/*` file input; icons are direct per-icon `@lucide/svelte` imports per

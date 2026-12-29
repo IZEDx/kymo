@@ -58,11 +58,11 @@ ColorInput` and `paint` (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `t
   optional `palette` role fallbacks), `class` and `style`; `playedGradient` takes precedence over `paint.played` and
   omitted fields fall back to `--kymo-waveform-*` CSS custom properties. `bufferedMode` is the exported
   `WaveformBufferedMode = 'none' | 'line' | 'region' | 'waveform'` from `src/lib/svelte/types.ts` and defaults to
-  `'line'`: a thin ~2px vertical buffered edge marker (hidden at `0`, right edge at `1`, resolved buffered
-  paint/palette), while `'region'` keeps the full-height shaded band, `'waveform'` renders no full-height block and
-  paints muted/bright-buffered/played waveform tiers (bright tier lightened from `buffered` or `wave` paint/palette,
-  played clipped on top, no bright tier when buffered does not exceed played), and `'none'` renders no buffered
-  indication; the fallback bar honors all four modes. Keep its pure peak normalization/bucketing, SVG path, paint
+  `'waveform'`: no full-height block; paints muted/slightly-brighter-buffered/played waveform tiers (buffered tier
+  slightly lightened from `buffered` or `wave` paint/palette with opacity floored, played clipped on top, no
+  buffered tier when buffered does not exceed played), while `'line'` is a thin ~2px vertical buffered edge marker
+  (hidden at `0`, right edge at `1`, resolved buffered paint/palette), `'region'` keeps the full-height shaded band,
+  and `'none'` renders no buffered indication; the fallback bar honors all four modes. Keep its pure peak normalization/bucketing, SVG path, paint
   input selection, OKLCH-ramp gradient sampling (SVG stop/CSS helpers), buffered presentation/segment/brightening
   helpers, fraction/time, keyboard target, drag throttle and clock helpers in `src/lib/svelte/waveform.ts`, test them
   with `bun test`, and test rendered accessibility/pointer/keyboard/disabled/gradient/buffered-mode/SSR behavior

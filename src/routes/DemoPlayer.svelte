@@ -6,7 +6,7 @@
 	import Volume2 from '@lucide/svelte/icons/volume-2';
 	import VolumeX from '@lucide/svelte/icons/volume-x';
 	import { RainbowGradient } from '#lib/index.js';
-	import { WaveformSeeker, type WaveformBufferedMode } from '#lib/svelte/index.js';
+	import { WaveformSeeker } from '#lib/svelte/index.js';
 	import type { AnalysisProgress } from '#lib/analysis/index.js';
 	import { DEMO_TRACKS, type DemoTrack } from './demo-audio.js';
 	import type { DemoPreAnalysisStatus } from './demo-player-context.js';
@@ -43,12 +43,6 @@
 	};
 
 	const LOCAL_FILE_VALUE = '__local__';
-	const BUFFERED_MODES: readonly { value: WaveformBufferedMode; label: string }[] = [
-		{ value: 'line', label: 'Line (default)' },
-		{ value: 'region', label: 'Region' },
-		{ value: 'waveform', label: 'Waveform' },
-		{ value: 'none', label: 'None' }
-	];
 
 	let {
 		track,
@@ -72,7 +66,6 @@
 	}: ComponentProps = $props();
 
 	let fileInput = $state<HTMLInputElement | null>(null);
-	let bufferedMode = $state<WaveformBufferedMode>('line');
 	const analysisPercent = $derived(
 		Math.round(Math.min(1, Math.max(0, preAnalysisProgress?.fraction ?? 0)) * 100)
 	);
@@ -95,11 +88,6 @@
 </script>
 
 <div class="demo-player">
-	<div class="track-info">
-		<span class="track-title" title={track.title}>{track.title}</span>
-		<span class="track-artist">{track.artist}</span>
-	</div>
-
 	<select class="track-select" aria-label="Track" value={track.id} onchange={handleTrackChange}>
 		{#if track.local}
 			<option value={track.id}>{track.title} — Local file</option>
@@ -128,21 +116,11 @@
 		onchange={handleFileChange}
 	/>
 
-	<label class="buffered-mode-control">
-		<span>Buffered display</span>
-		<select class="buffered-mode-select" bind:value={bufferedMode}>
-			{#each BUFFERED_MODES as item (item.value)}
-				<option value={item.value}>{item.label}</option>
-			{/each}
-		</select>
-	</label>
-
 	<WaveformSeeker
 		{peaks}
 		{duration}
 		{position}
 		{buffered}
-		{bufferedMode}
 		{onseek}
 		label="Playback position"
 		playedGradient={RainbowGradient}
@@ -222,29 +200,6 @@
 		font-size: 0.82rem;
 	}
 
-	.track-info {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-
-	.track-title {
-		overflow: hidden;
-		font-size: 0.88rem;
-		font-weight: 650;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.track-artist {
-		overflow: hidden;
-		color: #8b93b5;
-		font-size: 0.72rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
 	.track-select {
 		width: 100%;
 		min-width: 0;
@@ -257,31 +212,9 @@
 		font-size: 0.78rem;
 	}
 
-	.track-select:focus-visible,
-	.buffered-mode-select:focus-visible {
+	.track-select:focus-visible {
 		outline: 2px solid #a9b4ff;
 		outline-offset: 2px;
-	}
-
-	.buffered-mode-control {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		color: #8b93b5;
-		font-size: 0.72rem;
-	}
-
-	.buffered-mode-select {
-		min-width: 0;
-		max-width: 62%;
-		padding: 4px 6px;
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		border-radius: 6px;
-		background: #07070d;
-		color: #e9ebf7;
-		font: inherit;
-		font-size: 0.72rem;
 	}
 
 	.local-file-input {
