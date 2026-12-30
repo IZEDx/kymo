@@ -1,0 +1,449 @@
+{
+	"format": "qdd.visual-preset",
+	"version": 2,
+	"visuals": {
+		"version": 2,
+		"layers": [
+			{
+				"id": "22fa2bf1-63b4-4a38-bc8c-fe6346256c43",
+				"type": "video",
+				"visible": true,
+				"params": { "ripple": 2, "speed": 3.48, "strength": 1.45 },
+				"paint": { "gradient": "brewer-spectral", "tint": "turbo" },
+				"view": {},
+				"transform": {
+					"scale": { "x": 1.6, "y": 1.6 },
+					"rotation": 0,
+					"mirror": { "x": false, "y": false },
+					"opacity": 0.34,
+					"blend": "normal"
+				},
+				"effects": { "hue": 0, "saturation": 1 },
+				"reactions": [
+					{
+						"enabled": true,
+						"target": "paint:tint.opacity",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": "waveformPeak",
+								"range": [0.5, 1],
+								"curve": "exp",
+								"to": [0, 1],
+								"smoothing": 0.5,
+								"threshold": { "on": 0, "off": 0 }
+							}
+						]
+					},
+					{
+						"enabled": true,
+						"target": "param:speed",
+						"mode": "replace",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": "bpm",
+								"range": [30, 200],
+								"curve": "ease",
+								"to": [1, 4],
+								"attack": 0
+							}
+						]
+					},
+					{
+						"target": "param:ripple",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 100 } },
+								"range": [0.1, 0.4],
+								"curve": "ease",
+								"to": [0, 4],
+								"attack": 0.2,
+								"release": 0.5
+							}
+						]
+					},
+					{
+						"enabled": true,
+						"target": "effects:hue",
+						"mode": "replace",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1/8", "shape": "triangle" }
+								},
+								"range": [0, 1],
+								"curve": "linear",
+								"to": [0, 360],
+								"smoothing": 0
+							},
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0.2, 0.3],
+								"curve": "ease",
+								"to": [0, 1],
+								"attack": 0.3,
+								"release": 0.5
+							}
+						]
+					},
+					{
+						"enabled": true,
+						"target": "effects:brightness",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 0.4],
+								"curve": "smoothstep",
+								"to": [-0.5, -0.2],
+								"attack": 0.1,
+								"release": 0.5
+							}
+						]
+					},
+					{
+						"target": "param:strength",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 100 } },
+								"range": [0, 0.4],
+								"curve": "exp",
+								"to": [0.5, 2],
+								"attack": 0.5,
+								"release": 1,
+								"smoothing": 0
+							}
+						]
+					},
+					{
+						"id": "42d609e5-6ea4-42a8-b7fe-5ed18859ec30",
+						"target": "effects:saturation",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 0.4],
+								"curve": "smoothstep",
+								"to": [0, 1],
+								"smoothing": 0.5
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "1def3acc-8906-458c-8960-99455128f67d",
+				"type": "radial-spectrum",
+				"name": "Radial spectrum copy",
+				"visible": true,
+				"params": { "radius": 0.08, "gain": 1, "cover": " " },
+				"paint": { "style": "line", "thickness": 7.5, "foreground": "rainbow" },
+				"view": { "maxHz": 1000, "floorDb": -120, "smoothing": 0.9, "scaling": 0.7 },
+				"transform": { "mirror": { "x": false, "y": false }, "opacity": 0.5 },
+				"effects": { "blur": 100, "hue": 225, "saturation": 2 },
+				"reactions": [
+					{
+						"id": "7310f40f-3bab-4ae8-9417-72f1ae2aa9cc",
+						"enabled": false,
+						"target": "paint:foreground.hue",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0.1, 0.3],
+								"curve": "ease",
+								"to": [0, 1],
+								"attack": 0.2,
+								"release": 0.5,
+								"smoothing": 0,
+								"threshold": { "on": 0, "off": 0 }
+							},
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1/4", "shape": "random" }
+								},
+								"to": [0, 360],
+								"smoothing": 0.1
+							}
+						]
+					},
+					{
+						"id": "fc56dc71-6501-48c8-b644-f42468f8efb6",
+						"target": "transform:scale",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 0.4],
+								"curve": "ease",
+								"to": [0.2, 1.5],
+								"attack": 0.1,
+								"release": 0.3,
+								"smoothing": 0
+							}
+						]
+					},
+					{
+						"id": "dfb1686c-75c0-4109-80e9-aa5258c7b306",
+						"enabled": false,
+						"target": "effects:blur",
+						"mode": "replace",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1", "shape": "saw-up" }
+								},
+								"range": [0, 0.5],
+								"curve": "smoothstep",
+								"to": [50, 0],
+								"attack": 0,
+								"release": 0.05,
+								"smoothing": 0
+							},
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 100 } },
+								"range": [0.1, 0.3],
+								"curve": "ease",
+								"to": [0, 1],
+								"smoothing": 0.2
+							}
+						]
+					},
+					{
+						"id": "68b6a5eb-217c-4d15-8766-0aa40a8c80fa",
+						"target": "transform:opacity",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 0.3],
+								"curve": "smoothstep",
+								"to": [0, 1],
+								"attack": 0.3,
+								"release": 0.3,
+								"smoothing": 0
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "57783973-c3c4-4fdd-b1b5-70f7b047378a",
+				"type": "radial-spectrum",
+				"name": "Radial spectrum copy",
+				"visible": true,
+				"params": { "radius": 0.22, "cover": " " },
+				"paint": { "style": "ghost", "thickness": 7.5, "foreground": "rainbow" },
+				"view": {
+					"maxHz": 1000,
+					"floorDb": -100,
+					"ceilingDb": 0,
+					"smoothing": 0.85,
+					"scaling": 1
+				},
+				"transform": {
+					"anchor": "center",
+					"offset": { "x": 0 },
+					"scale": { "x": 1, "y": 1.25 },
+					"mirror": { "x": false, "y": false },
+					"opacity": 1
+				},
+				"effects": { "blur": 0, "hue": 0 },
+				"reactions": [
+					{
+						"id": "bb4a1d20-371b-44d9-b543-ff9f2ab26f9e",
+						"target": "paint:foreground.hue",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0.1, 0.3],
+								"curve": "ease",
+								"to": [110, 120],
+								"attack": 0.2,
+								"release": 0.5,
+								"smoothing": 0,
+								"threshold": { "on": 0, "off": 0 }
+							}
+						]
+					},
+					{
+						"id": "fbe9ffde-91fc-48eb-a77b-ff5a2a020074",
+						"target": "transform:scale",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 1],
+								"to": [1, 1.2]
+							}
+						]
+					},
+					{
+						"id": "6a98268b-b225-45df-a5de-b0f1dd89b3b7",
+						"enabled": false,
+						"target": "effects:blur",
+						"mode": "replace",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1", "shape": "saw-up" }
+								},
+								"range": [0, 0.5],
+								"curve": "smoothstep",
+								"to": [50, 0],
+								"attack": 0,
+								"release": 0.05,
+								"smoothing": 0
+							},
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 100 } },
+								"range": [0.1, 0.3],
+								"curve": "ease",
+								"to": [0, 1],
+								"smoothing": 0.2
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "3f3e8b32-bf42-47a8-be8b-0faa7dae961d",
+				"type": "shape",
+				"visible": true,
+				"params": {},
+				"paint": {},
+				"view": {},
+				"transform": { "anchor": "center", "scale": { "x": 0.5, "y": 0.5 } },
+				"effects": {},
+				"reactions": []
+			},
+			{
+				"id": "65a4b566-2911-41f0-a77d-324c9aa48cea",
+				"type": "radial-spectrum",
+				"name": "Radial spectrum copy",
+				"visible": true,
+				"params": { "radius": 0.27, "cover": " " },
+				"paint": {
+					"thickness": 10,
+					"foreground": "neon-dusk",
+					"restingRing": { "show": false }
+				},
+				"view": { "maxHz": 1000, "floorDb": -60, "scaling": 1.5 },
+				"transform": { "anchor": "center", "scale": { "y": 1.2 }, "rotation": 0 },
+				"effects": { "blur": 0, "hue": 0 },
+				"reactions": [
+					{
+						"id": "8062c41f-d1c9-4bad-ab9f-4dede5a90ecc",
+						"enabled": true,
+						"target": "transform:scale",
+						"mode": "add",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0, 0.5],
+								"curve": "smoothstep",
+								"to": [0, 1],
+								"attack": 0.1,
+								"release": 0.2,
+								"smoothing": 0
+							},
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1", "shape": "saw-down" }
+								},
+								"range": [0, 1],
+								"curve": "smoothstep",
+								"to": [0, -0.3],
+								"attack": 0.05,
+								"release": 0,
+								"smoothing": 0
+							}
+						]
+					},
+					{
+						"id": "3ad1a25e-2bd2-4fff-91aa-e53da9ea4e99",
+						"enabled": true,
+						"target": "paint:foreground.hue",
+						"mode": "replace",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 200 } },
+								"range": [0.1, 0.3],
+								"curve": "ease",
+								"to": [-80.8, 45],
+								"attack": 0.1,
+								"release": 0.2
+							}
+						]
+					},
+					{
+						"id": "885e8005-5b95-4eaa-9e95-1cfcb873adf0",
+						"target": "effects:saturation",
+						"mode": "multiply",
+						"compose": "add",
+						"signals": [
+							{
+								"signal": "waveformPeak",
+								"range": [0.5, 1],
+								"curve": "ease",
+								"to": [0.5, 2],
+								"attack": 0.2,
+								"release": 0.4
+							}
+						]
+					},
+					{
+						"id": "20e00383-28eb-4dbc-8f0a-611b96f798f6",
+						"enabled": true,
+						"target": "effects:hue",
+						"mode": "replace",
+						"compose": "multiply",
+						"signals": [
+							{
+								"signal": {
+									"name": "lfo",
+									"params": { "rate": "1/2", "shape": "sine" }
+								},
+								"range": [0, 1],
+								"curve": "linear",
+								"to": [0, 360],
+								"smoothing": 0.5
+							},
+							{
+								"signal": { "name": "energy", "params": { "maxHz": 100 } },
+								"range": [0, 0.2],
+								"curve": "smoothstep",
+								"attack": 0.2,
+								"release": 0.5
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

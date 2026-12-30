@@ -2,15 +2,7 @@ import { Analyzer } from '../core/analyzer.js';
 import type { Effects, LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
 import { type LayerOutlineGeometry } from '../core/outline.js';
 import { type Reaction } from '../core/reactions.js';
-/**
- * Spacing between consecutive layers' three.js `renderOrder` ranges. Layer `index` (in strict render order) uses
- * `base = (index + 1) * LAYER_RENDER_ORDER_STRIDE`; a layer's meshes may use `userData.localOrder` in `0..999`
- * (clamped by the engine) for in-layer draw order, so layer renderOrder ranges never overlap and strict sorted
- * layer order is preserved.
- */
-export declare const LAYER_RENDER_ORDER_STRIDE = 1000;
-/** Stride reserved for a single layer's local draw order inside its {@link LAYER_RENDER_ORDER_STRIDE} range. */
-export declare const LAYER_LOCAL_ORDER_MAX: number;
+export { LAYER_LOCAL_ORDER_MAX, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
  * orthographic camera in CSS-pixel coordinates (tilted for the debug 3D view), one animation loop and per-layer GPU

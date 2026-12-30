@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,12 +15,45 @@ type OrderHarness = {
 	setOrderId(id: string, orderId: number): void;
 	layerIds(): string[];
 	pixel(x: number, y: number): Rgba;
+	pixels(points: Array<[number, number]>): Rgba[];
 	snapshot(): Rgba[];
 	setDebug3D(enabled: boolean): void;
 	debug3D(): boolean;
 };
 
+type QddPreset = {
+	format: string;
+	version: number;
+	visuals: { version: number; layers: Array<Record<string, unknown>> };
+};
+
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+const qddPreset = JSON.parse(
+	readFileSync(
+		fileURLToPath(new URL('./fixtures/qdd-visual-preset-v2.json', import.meta.url)),
+		'utf8'
+	)
+) as QddPreset;
+const QDD_IDS = {
+	video: '22fa2bf1-63b4-4a38-bc8c-fe6346256c43',
+	radial1: '1def3acc-8906-458c-8960-99455128f67d',
+	radial2: '57783973-c3c4-4fdd-b1b5-70f7b047378a',
+	shape: '3f3e8b32-bf42-47a8-be8b-0faa7dae961d',
+	radial3: '65a4b566-2911-41f0-a77d-324c9aa48cea'
+} as const;
+const QDD_DEFAULT_ORDER = [
+	QDD_IDS.video,
+	QDD_IDS.radial1,
+	QDD_IDS.radial2,
+	QDD_IDS.shape,
+	QDD_IDS.radial3
+];
+// Interior points of the preset's center-anchored 0.5-scale shape (80x60 box centered at 160,120 in bottom-up CSS
+// pixels, so interior x 124..196 and y 94..146).
+const SHAPE_PROBES: Array<[number, number]> = [];
+for (let x = 124; x <= 196; x += 4) {
+	for (let y = 94; y <= 146; y += 4) SHAPE_PROBES.push([x, y]);
+}
 const demoBase = 'http://127.0.0.1:4173';
 const STORAGE_KEY = 'kymo.debug.layers3d';
 let viteServer: ViteDevServer;
@@ -71,6 +104,104 @@ async function setOrderIdAt(page: Page, id: string, orderId: number): Promise<vo
 		},
 		{ id, orderId }
 	);
+}
+
+async function setLayerOrder(page: Page, orderedIds: readonly string[]): Promise<void> {
+	await page.evaluate((ids) => {
+		const harness = (globalThis as { __kymoOrderHarness?: OrderHarness }).__kymoOrderHarness;
+		if (!harness) throw new Error('Order harness is not ready.');
+		ids.forEach((id, index) => harness.setOrderId(id, index));
+	}, orderedIds);
+}
+
+async function sampleShapeProbes(page: Page): Promise<Rgba[]> {
+	return page.evaluate((points) => {
+		const harness = (globalThis as { __kymoOrderHarness?: OrderHarness }).__kymoOrderHarness;
+		if (!harness) throw new Error('Order harness is not ready.');
+		return harness.pixels(points);
+	}, SHAPE_PROBES);
+}
+
+function diffPixels(a: readonly Rgba[], b: readonly Rgba[]): number {
+	let changed = 0;
+	for (let index = 0; index < a.length; index += 1) {
+		const left = a[index];
+		const right = b[index];
+		if (!left || !right) continue;
+		if (left.some((value, channel) => value !== right[channel])) changed += 1;
+	}
+	return changed;
+}
+
+/** Load the qdd.visual-preset v2 JSON into the scene, mirroring qdd's symbolic paint resolution and reaction mapping. */
+async function resetQddPreset(page: Page): Promise<void> {
+	await page.evaluate(async (rawLayers) => {
+		const presetsUrl = '/src/lib/core/presets.ts';
+		const presets = (await import(/* @vite-ignore */ presetsUrl)) as Record<string, unknown>;
+		const gradientTokens: Record<string, unknown> = {
+			'brewer-spectral': presets.BrewerSpectralGradient,
+			turbo: presets.TurboGradient,
+			rainbow: presets.RainbowGradient,
+			'neon-dusk': presets.NeonDuskGradient
+		};
+		const resolvePaintValue = (value: unknown): unknown => {
+			if (
+				typeof value === 'string' &&
+				Object.prototype.hasOwnProperty.call(gradientTokens, value)
+			) {
+				return gradientTokens[value];
+			}
+			if (Array.isArray(value)) return value.map(resolvePaintValue);
+			if (value && typeof value === 'object') {
+				const out: Record<string, unknown> = {};
+				for (const [key, item] of Object.entries(value)) {
+					out[key] = resolvePaintValue(item);
+				}
+				return out;
+			}
+			return value;
+		};
+		const toKymoReactions = (reactions: Array<Record<string, unknown>>) =>
+			reactions
+				.filter((reaction) => reaction.enabled !== false)
+				.map((reaction) => ({
+					id: reaction.id,
+					target: reaction.target,
+					mode: reaction.mode,
+					compose: reaction.compose,
+					signals: (reaction.signals as Array<Record<string, unknown>>)
+						.filter((signal) => signal.enabled !== false)
+						.map((signal) => {
+							const copy: Record<string, unknown> = { signal: signal.signal };
+							for (const key of [
+								'range',
+								'curve',
+								'to',
+								'attack',
+								'release',
+								'smoothing',
+								'threshold'
+							]) {
+								if (signal[key] !== undefined) copy[key] = signal[key];
+							}
+							return copy;
+						})
+				}));
+		const layers = rawLayers.map((layer) => ({
+			id: layer.id,
+			type: layer.type,
+			visible: layer.visible,
+			params: layer.params ?? {},
+			paint: resolvePaintValue(layer.paint ?? {}),
+			view: layer.view ?? {},
+			transform: layer.transform ?? {},
+			effects: layer.effects ?? {},
+			reactions: toKymoReactions((layer.reactions ?? []) as Array<Record<string, unknown>>)
+		}));
+		const harness = (globalThis as { __kymoOrderHarness?: OrderHarness }).__kymoOrderHarness;
+		if (!harness) throw new Error('Order harness is not ready.');
+		harness.reset(layers);
+	}, qddPreset.visuals.layers);
 }
 
 function expectChannel(
@@ -324,6 +455,197 @@ test.describe('Strict render order and debug 3D layers', () => {
 		await setOrderIdAt(page, 'video-a', -3);
 		expect(await idsAt(page)).toEqual(['video-a', 'video-b', 'video-middle-shape']);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'low', g: 'low', b: 'high' });
+		expect(errors).toEqual([]);
+	});
+
+	test('qdd v2 preset keeps video, shape and every radial-spectrum layer in strict flat order', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+		page.on('console', (message) => {
+			if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+		});
+		await page.goto(`${fixtureBase}/e2e/fixtures/order-harness.html`, {
+			waitUntil: 'domcontentloaded'
+		});
+		await waitForOrderHarness(page);
+		await resetQddPreset(page);
+		expect(await idsAt(page)).toEqual(QDD_DEFAULT_ORDER);
+
+		// Shape on top is an exact opaque detector for the centered 0.5-scale box interior.
+		const others = QDD_DEFAULT_ORDER.filter((id) => id !== QDD_IDS.shape);
+		const shapeTopOrder = [...others, QDD_IDS.shape];
+		await setLayerOrder(page, shapeTopOrder);
+		expect(await idsAt(page)).toEqual(shapeTopOrder);
+		const baseline = await sampleShapeProbes(page);
+		expect(baseline.length).toBeGreaterThan(100);
+		expect(baseline.every((pixel) => pixel[3] === 255)).toBe(true);
+		const baselineColor = baseline[0];
+		expect(
+			baseline.every((pixel) =>
+				pixel.every((value, channel) => value === baselineColor?.[channel])
+			)
+		).toBe(true);
+
+		// The reported preset order draws radial #3 (top of shape) over the shape interior.
+		await setLayerOrder(page, QDD_DEFAULT_ORDER);
+		expect(await idsAt(page)).toEqual(QDD_DEFAULT_ORDER);
+		const presetDiff = diffPixels(await sampleShapeProbes(page), baseline);
+		expect(presetDiff).toBeGreaterThan(20);
+
+		// Every layer type, including the effect-active Video and the blur/hue/saturation radial #1, can draw above or
+		// below the shape purely by orderId.
+		const suspects: Array<{ name: string; id: string }> = [
+			{ name: 'video', id: QDD_IDS.video },
+			{ name: 'radial1', id: QDD_IDS.radial1 },
+			{ name: 'radial2', id: QDD_IDS.radial2 },
+			{ name: 'radial3', id: QDD_IDS.radial3 }
+		];
+		for (const suspect of suspects) {
+			const rest = QDD_DEFAULT_ORDER.filter(
+				(id) => id !== suspect.id && id !== QDD_IDS.shape
+			);
+			const topOrder = [...rest, QDD_IDS.shape, suspect.id];
+			await setLayerOrder(page, topOrder);
+			expect(await idsAt(page)).toEqual(topOrder);
+			const topDiff = diffPixels(await sampleShapeProbes(page), baseline);
+			expect(topDiff).toBeGreaterThan(20);
+
+			const bottomOrder = [suspect.id, ...rest, QDD_IDS.shape];
+			await setLayerOrder(page, bottomOrder);
+			expect(await idsAt(page)).toEqual(bottomOrder);
+			expect(diffPixels(await sampleShapeProbes(page), baseline)).toBe(0);
+		}
+
+		// Both radial layers above the shape can swap relative order and change the rendered result.
+		const radialSwapA = [
+			QDD_IDS.video,
+			QDD_IDS.shape,
+			QDD_IDS.radial1,
+			QDD_IDS.radial2,
+			QDD_IDS.radial3
+		];
+		const radialSwapB = [
+			QDD_IDS.video,
+			QDD_IDS.shape,
+			QDD_IDS.radial2,
+			QDD_IDS.radial1,
+			QDD_IDS.radial3
+		];
+		await setLayerOrder(page, radialSwapA);
+		const swapA = await sampleShapeProbes(page);
+		await setLayerOrder(page, radialSwapB);
+		const swapB = await sampleShapeProbes(page);
+		expect(diffPixels(swapA, swapB)).toBeGreaterThan(10);
+
+		// Debug 3D keeps the preset stack ordered and restores the exact flat pixels after toggling off.
+		await setLayerOrder(page, shapeTopOrder);
+		const flat = await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			return harness.snapshot();
+		});
+		await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			harness.setDebug3D(true);
+		});
+		const threeDShapeTop = await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			return harness.snapshot();
+		});
+		expect(threeDShapeTop).not.toEqual(flat);
+		const shapeTop3D = await sampleShapeProbes(page);
+		await setLayerOrder(page, [QDD_IDS.shape, ...others]);
+		const shapeBottom3D = await sampleShapeProbes(page);
+		expect(diffPixels(shapeTop3D, shapeBottom3D)).toBeGreaterThan(0);
+		await setLayerOrder(page, shapeTopOrder);
+		await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			harness.setDebug3D(false);
+		});
+		const restored = await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			return harness.snapshot();
+		});
+		expect(restored).toEqual(flat);
+		expect(errors).toEqual([]);
+	});
+
+	test('debug 3D overlap keeps effect composites and direct layers in sorted order', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+		page.on('console', (message) => {
+			if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+		});
+		await page.goto(`${fixtureBase}/e2e/fixtures/order-harness.html`, {
+			waitUntil: 'domcontentloaded'
+		});
+		await waitForOrderHarness(page);
+		const fill = { anchor: 'center', scale: { x: 1.6, y: 1.6 } };
+		const redShape = {
+			type: 'shape',
+			id: 'red',
+			paint: { shape: 'rect', fill: '#ff0000' },
+			transform: fill
+		};
+		const blueEffectShape = {
+			type: 'shape',
+			id: 'blue-effect',
+			paint: { shape: 'rect', fill: '#0000ff' },
+			transform: fill,
+			effects: { brightness: 0.2 }
+		};
+		const greenEffectVideo = {
+			type: 'video',
+			id: 'green-video-effect',
+			params: { ripple: 0, speed: 1, strength: 0, src: '' },
+			paint: { gradient: '#00ff00', tint: '#000000' },
+			transform: { anchor: 'fill', opacity: 1 },
+			effects: { brightness: 0.2 }
+		};
+		const center = (): Promise<Rgba> => pixelAt(page, 160, 120);
+
+		// Effect composite in front of a direct layer: blue must cover red even in 3D.
+		await resetLayers(page, [redShape, blueEffectShape]);
+		await page.evaluate(() => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			harness.setDebug3D(true);
+		});
+		const blueFront = await center();
+		expect(blueFront[2]).toBeGreaterThan(180);
+		expect(blueFront[0]).toBeLessThan(100);
+
+		// Direct layer in front of an effect composite: red must cover blue in 3D as well.
+		await resetLayers(page, [blueEffectShape, redShape]);
+		const redFront = await center();
+		expect(redFront[0]).toBeGreaterThan(180);
+		expect(redFront[2]).toBeLessThan(100);
+
+		// Effect-active Video in front of a direct shape: video green must cover red in 3D.
+		await resetLayers(page, [redShape, greenEffectVideo]);
+		const videoFront = await center();
+		expect(videoFront[1]).toBeGreaterThan(videoFront[0] + 30);
+
+		// Direct shape in front of effect-active Video: red shape must cover video in 3D.
+		await resetLayers(page, [greenEffectVideo, redShape]);
+		const shapeFront = await center();
+		expect(shapeFront[0]).toBeGreaterThan(180);
+		expect(shapeFront[1]).toBeLessThan(100);
+		expect(shapeFront[2]).toBeLessThan(100);
 		expect(errors).toEqual([]);
 	});
 

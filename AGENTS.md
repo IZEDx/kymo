@@ -233,10 +233,13 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   reported once per layer through the scene error path with the layer id; never throw from frames). Omitted on add
   assigns a scene-local registration sequence from `0` that never reuses values after removal; remove/re-add appends
   by default or returns to an explicit numeric slot. `Scene.frame()` solves/updates and renders visible layers in
-  sorted order; every rig and effect composite is forced transparent and gets a unique
+  sorted order; every rig and effect composite is forced transparent. Leaf renderables get the unique
   `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(localOrder, 0, 999)` range
-  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped, custom `groupOrder` reset
-  to `0`) so three.js's opaque-first list split and ties cannot reorder layers. `layerIds`, `getOutlines()`/
+  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped), effect composite
+  meshes share their layer's base order, and every `Group` (rigs and layer-owned groups) stays `renderOrder = 0`
+  because three.js derives each item's primary `groupOrder` from ancestor `Group.renderOrder`; non-zero group order
+  outranks `renderOrder` and sorts direct rigs relative to effect composites regardless of `orderId`. Pure
+  `applyLayerRenderOrder` in `src/lib/render/render-order.ts` owns this invariant. `layerIds`, `getOutlines()`/
   `subscribeOutlines`, effect composites, debug 3D depth, stats and redraws all follow that same sorted order.
   `Scene.setLayerOrder` is removed with no alias; `LayerDefinition.role` and automatic backdrop replacement are
   retired (legacy runtime `role` is ignored/dropped), Video and multiple Videos are ordinary ordered layers.

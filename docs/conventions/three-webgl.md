@@ -100,12 +100,17 @@ Follow the installed three.js release and `@types/three` for API details.
   the scene error path with layer id; never throw from frames). Omitted add assigns the scene-local registration
   sequence from `0` never reused after removal; remove/re-add appends by default or returns to an explicit numeric
   slot. `Scene.frame()` solves/updates and renders visible layers in sorted order; every rig/composite is forced
-  transparent and gets `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder, 0, 999)`
-  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped, custom `groupOrder` reset
-  to `0`), with effect composites sharing their layer's base order; `layerIds`, outlines/subscriptions, debug 3D
-  depth and redraws follow the same cached sorted helper. There is no public list-permutation reorder method; patch
-  `orderId` or add with an explicit value. Video and multiple Videos are ordinary ordered layers (the backdrop role
-  and automatic replacement are retired; legacy runtime `role` is ignored/dropped).
+  transparent and leaf renderables in the layer rig get
+  `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder, 0, 999)`
+  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped), with effect composite
+  meshes sharing their layer's base order. Every `Group` in the rig (the rig itself and layer-owned groups) must stay
+  at `renderOrder = 0`: three.js reads ancestor `Group.renderOrder` into each render item's primary `groupOrder` sort
+  key, so a non-zero group order outranks `renderOrder` and sorts direct layer rigs relative to effect composites
+  (direct scene children with `groupOrder = 0`) regardless of layer `orderId`. Pure `applyLayerRenderOrder` in
+  `src/lib/render/render-order.ts` enforces that invariant; `layerIds`, outlines/subscriptions, debug 3D depth and
+  redraws follow the same cached sorted helper. There is no public list-permutation reorder method; patch `orderId` or
+  add with an explicit value. Video and multiple Videos are ordinary ordered layers (the backdrop role and automatic
+  replacement are retired; legacy runtime `role` is ignored/dropped).
 - The debug 3D layers view (`Scene.setDebug3D(enabled: boolean): void`, `get debug3D`) tilts/refits the orthographic
   camera and offsets visible rigs plus effect composites in world z by sorted visible index (`spacing =
 min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered on 0) while preserving render order; effect targets

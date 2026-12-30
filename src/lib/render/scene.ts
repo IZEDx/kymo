@@ -45,22 +45,8 @@ import {
 import { resolveTransform, type ResolvedTransform, type Transform } from '../core/transform.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
-
-/**
- * Spacing between consecutive layers' three.js `renderOrder` ranges. Layer `index` (in strict render order) uses
- * `base = (index + 1) * LAYER_RENDER_ORDER_STRIDE`; a layer's meshes may use `userData.localOrder` in `0..999`
- * (clamped by the engine) for in-layer draw order, so layer renderOrder ranges never overlap and strict sorted
- * layer order is preserved.
- */
-export const LAYER_RENDER_ORDER_STRIDE = 1000;
-
-/** Stride reserved for a single layer's local draw order inside its {@link LAYER_RENDER_ORDER_STRIDE} range. */
-export const LAYER_LOCAL_ORDER_MAX = LAYER_RENDER_ORDER_STRIDE - 1;
-
-function localRenderOrder(value: unknown): number {
-	const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
-	return Math.min(LAYER_LOCAL_ORDER_MAX, Math.max(0, n));
-}
+import { applyLayerRenderOrder, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
+export { LAYER_LOCAL_ORDER_MAX, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
 
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
@@ -1226,11 +1212,7 @@ export class Scene {
 
 	#applyRenderOrder(live: LiveLayer, index: number): number {
 		const base = (index + 1) * LAYER_RENDER_ORDER_STRIDE;
-		live.rig.traverse((child) => {
-			child.renderOrder = base + localRenderOrder(child.userData.localOrder);
-			// Reset any custom groupOrder so it cannot outrank renderOrder in three.js's list sort.
-			(child as THREE.Object3D & { groupOrder?: number }).groupOrder = 0;
-		});
+		applyLayerRenderOrder(live.rig, base);
 		if (live.effectRuntime) live.effectRuntime.mesh.renderOrder = base;
 		return base;
 	}

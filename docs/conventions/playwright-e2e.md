@@ -64,8 +64,14 @@ Do not install a second conflicting Playwright skill.
   to prove hidden inert anchors, document-order reconciliation on keyed reorders without add/remove, conditional/add/
   remove, same-id type swap preserving orderId, `orderId` prop override/mixed ownership, independent/nested scenes,
   Video reordering by component position and SSR anchor output. Pure option/geometry/formatting, localStorage helper
-  fallback, engine stats/outlines, `orderId` sorting/ties/defaults/invalid reporting, renderOrder sequence, order
-  bookkeeping after remove/re-add, 3D camera/rig-z/fit and effect-composite depth stay in `bun test`.
+  fallback, engine stats/outlines, `orderId` sorting/ties/defaults/invalid reporting, renderOrder/groupOrder
+  sequence (`src/lib/render/render-order.test.ts`), order bookkeeping after remove/re-add, 3D camera/rig-z/fit and
+  effect-composite depth stay in `bun test`. The strict-order spec also loads the exact `qdd.visual-preset` v2 fixture
+  (`e2e/fixtures/qdd-visual-preset-v2.json`, mapping symbolic paint tokens to kymo gradients and filtering disabled
+  reactions like qdd's stage) to verify flat permutations move effect-active Video and all radial-spectrum layers
+  above/below the shape by pixel probes, relative radial swaps change output, debug 3D changes and restores the preset
+  stack pixel-identically, and dedicated 3D overlaps keep effect composites and direct layers in sorted order with zero
+  console/page errors.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

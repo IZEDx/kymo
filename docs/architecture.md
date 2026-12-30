@@ -39,10 +39,14 @@ Per frame:
    to a lazy per-layer `WebGLRenderTarget`; a composite shader applies blur, hue rotation, Rec.709 saturation,
    additive brightness and opacity. All visible layers and effect composites render strictly in ascending effective
    `orderId` order (ties by registration sequence) — never sorted by type, role, id or transform `z` (transform `z`
-   is removed). Each layer/composite is forced transparent and gets
+   is removed). Each layer/composite is forced transparent: leaf renderables in the layer rig get
    `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder, 0, 999)`
-   (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom `groupOrder` reset to `0`), so three.js
-   opaque/transparent list splitting and ties cannot reorder layers; layer rigs own only local submesh order.
+   (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`), every effect composite mesh shares its
+   layer's base order, and every `Group` (the rig and layer-owned groups) keeps `renderOrder = 0`. three.js derives
+   each render item's primary `groupOrder` sort key from ancestor `Group.renderOrder`, so non-zero group order would
+   outrank `renderOrder` and sort direct layer rigs after effect composite meshes (which are direct scene children with
+   `groupOrder = 0`); keeping all groups neutral makes opaque/transparent splitting, group order and ties unable to
+   reorder layers, while layer rigs own only local submesh order.
    The main scene is cleared and rendered once per frame. `Scene.frame(now)`
    measures `frameStats.drawMs`/fps with an internal wall clock independent of caller-supplied `now`; `now` still
    drives scene time/dt and the analyzer playhead. `Scene.getStats()` returns a `SceneStats` snapshot

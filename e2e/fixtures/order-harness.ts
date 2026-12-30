@@ -88,6 +88,29 @@ const harness = {
 	pixel(x: number, y: number): [number, number, number, number] {
 		return readPixel(x, y);
 	},
+	pixels(points: Array<[number, number]>): Array<[number, number, number, number]> {
+		scene.frame(1);
+		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+		if (!gl) throw new Error('Missing WebGL context');
+		const out = new Uint8Array(canvas.width * canvas.height * 4);
+		gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+		const ratioX = canvas.width / WIDTH;
+		const ratioY = canvas.height / HEIGHT;
+		return points.map(([x, y]) => {
+			const px = Math.max(0, Math.min(canvas.width - 1, Math.round(x * ratioX)));
+			const py = Math.max(
+				0,
+				Math.min(canvas.height - 1, Math.round((HEIGHT - 1 - y) * ratioY))
+			);
+			const offset = (py * canvas.width + px) * 4;
+			return [
+				out[offset] ?? 0,
+				out[offset + 1] ?? 0,
+				out[offset + 2] ?? 0,
+				out[offset + 3] ?? 0
+			];
+		});
+	},
 	snapshot(): [number, number, number, number][] {
 		scene.frame(1);
 		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');

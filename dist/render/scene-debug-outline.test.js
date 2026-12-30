@@ -372,6 +372,32 @@ describe('Scene strict render order and 3D debug view', () => {
             return Boolean(material?.uniforms?.uDiffuse);
         });
     }
+    /**
+     * Mirror three.js `projectObject` + render-list sorting: a `Group.renderOrder` becomes the primary `groupOrder`
+     * sort key inherited by every descendant, then items sort by their own `renderOrder` and object id.
+     */
+    function projectedTransparentOrder(scene) {
+        const items = [];
+        const visit = (object, inheritedGroupOrder) => {
+            if (!object.visible)
+                return;
+            const isGroup = object.isGroup;
+            const groupOrder = isGroup ? object.renderOrder : inheritedGroupOrder;
+            const renderable = object.isMesh ||
+                object.isLine ||
+                object.isPoints;
+            if (!isGroup && renderable) {
+                items.push({ object, groupOrder, renderOrder: object.renderOrder });
+            }
+            for (const child of object.children)
+                visit(child, groupOrder);
+        };
+        visit(scene, 0);
+        items.sort((a, b) => a.groupOrder - b.groupOrder ||
+            a.renderOrder - b.renderOrder ||
+            a.object.id - b.object.id);
+        return items.map((item) => item.object);
+    }
     test('orders by ascending orderId with registration-sequence defaults and ties', () => {
         createdRenderers.length = 0;
         const { registry, objects } = makeOrderRegistry([5, 1500, -20, 0, 0, 0]);
@@ -420,7 +446,11 @@ describe('Scene strict render order and 3D debug view', () => {
         expect(objects[4]?.children[0]?.renderOrder).toBe(4 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[5]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[0]?.children[0]).toMatchObject({ material: { transparent: true } });
-        expect((objects[0]?.children[0]).groupOrder).toBe(0);
+        // Every Group stays at renderOrder 0 so three.js keeps a shared groupOrder of 0 across all render items.
+        for (const object of objects) {
+            expect(object.renderOrder).toBe(0);
+            expect(object.parent?.renderOrder).toBe(0);
+        }
         // Order patches update in place, preserve identity and immediately refresh ids/outlines/renderOrder.
         const before = scene.getOutlines();
         const snapshotCount = snapshots.length;
@@ -552,6 +582,16 @@ describe('Scene strict render order and 3D debug view', () => {
         // Hidden layer is skipped for visible renderOrder indices and depth.
         expect(objects[1]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[0]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
+        // Direct layer rigs and the composite mesh share groupOrder 0, so the real three.js sort draws the composite
+        // first and the plain layer second (a nonzero rig groupOrder would put the composite behind every direct layer).
+        expect(objects[0]?.renderOrder).toBe(0);
+        expect(objects[0]?.parent?.renderOrder).toBe(0);
+        expect(objects[1]?.renderOrder).toBe(0);
+        expect(objects[1]?.parent?.renderOrder).toBe(0);
+        expect(projectedTransparentOrder(mainCall?.scene)).toEqual([
+            composite,
+            objects[0]?.children[0]
+        ]);
         const zEffected = objects[1]?.parent?.position.z ?? 0;
         const zPlain = objects[0]?.parent?.position.z ?? 0;
         expect(zPlain).toBeGreaterThan(zEffected);
@@ -568,6 +608,10 @@ describe('Scene strict render order and 3D debug view', () => {
         const reorderedComposites = compositeMeshes(reorderedCall?.scene);
         expect(reorderedComposites[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[0]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+        expect(projectedTransparentOrder(reorderedCall?.scene)).toEqual([
+            objects[0]?.children[0],
+            reorderedComposites[0]
+        ]);
         expect(objects[1]?.parent?.position.z ?? 0).toBeGreaterThan(objects[0]?.parent?.position.z ?? 0);
         expect(plain).toBeDefined();
         // Turning 3D off restores the exact flat camera and z=0.

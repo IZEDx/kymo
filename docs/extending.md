@@ -301,10 +301,11 @@ textures/images. Applications own `blob:` URLs and revoke them themselves. Pure 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
 apply generic transform/opacity yourself; the scene rig does that. Layers render strictly in ascending effective
 `orderId` order (ties by registration sequence) for every type, blend mode and effect composite (never sorted by type,
-role, id or `z`); the engine forces layer materials transparent and assigns `renderOrder` ranges
-`(index + 1) * 1000 + localOrder`, so optional per-mesh `userData.localOrder` must stay an integer in `0..999` for
-in-layer submesh ordering (for example a background mesh at `0`, labels/curve at `1`, points at `2`); values outside
-clamp. Definitions have no role field: a background-style layer is an ordinary layer, multiple Videos/backgrounds are
+role, id or `z`); the engine forces layer materials transparent, keeps every `Group` in the rig at `renderOrder = 0`
+(so three.js's derived `groupOrder` sort key stays neutral for direct layers and effect composites), and assigns leaf
+`renderOrder` ranges `(index + 1) * 1000 + localOrder`, so optional per-mesh `userData.localOrder` must stay an
+integer in `0..999` for in-layer submesh ordering (for example a background mesh at `0`, labels/curve at `1`, points
+at `2`); values outside clamp. Definitions have no role field: a background-style layer is an ordinary layer, multiple Videos/backgrounds are
 allowed, and legacy runtime `role` metadata is ignored/dropped. Imperative hosts set numeric `orderId` on
 `Scene.addLayer`/`LayerHandle.setConfig` (`OrderId = number`, finite; omitted add gets the next scene-local
 registration sequence from `0`, never reused after removal; invalid runtime values are ignored and reported once per
