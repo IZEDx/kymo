@@ -540,3 +540,6 @@ Planned and deferred features; none are implemented yet:
 
 - **Native rotation reaction mode.** Add a built-in rotation/hue-rotation reaction mode so applications driving
   rotation or hue targets do not reimplement wrap-aware angle composition.
+- **Layer ordering via `orderId` and Svelte component position.** Replace imperative `Scene.setLayerOrder(ids)` with
+  per-layer numeric `orderId` draw ordering and automatic Svelte wrapper ordering derived from layer component position
+  among `<Scene>` children; see [specs/layer-ordering.md](specs/layer-ordering.md).
