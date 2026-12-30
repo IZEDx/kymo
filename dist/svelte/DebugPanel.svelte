@@ -54,51 +54,53 @@
 	aria-label="Debug panel"
 >
 	<div class="kymo-debug-header">
-		<span class="kymo-debug-title">Debug</span>
-		<div class="kymo-debug-controls">
-			<div class="kymo-debug-corners" role="group" aria-label="Debug panel corner">
-				{#each DEBUG_CORNERS as option (option)}
-					<button
-						type="button"
-						class="kymo-debug-corner"
-						aria-label={`${DEBUG_CORNER_LABELS[option]} corner`}
-						title={`${DEBUG_CORNER_LABELS[option]} corner`}
-						aria-pressed={corner === option}
-						onclick={() => (corner = option)}
-					>
-						{#if option === 'topLeft'}
-							<svg viewBox="0 0 12 12" aria-hidden="true">
-								<path d="M2.5 10V2.5H10" />
-							</svg>
-						{:else if option === 'topRight'}
-							<svg viewBox="0 0 12 12" aria-hidden="true">
-								<path d="M9.5 10V2.5H2" />
-							</svg>
-						{:else if option === 'bottomLeft'}
-							<svg viewBox="0 0 12 12" aria-hidden="true">
-								<path d="M2.5 2V9.5H10" />
-							</svg>
-						{:else}
-							<svg viewBox="0 0 12 12" aria-hidden="true">
-								<path d="M9.5 2V9.5H2" />
-							</svg>
-						{/if}
-					</button>
-				{/each}
+		<button
+			type="button"
+			class="kymo-debug-toggle"
+			aria-expanded={!collapsed}
+			aria-label={collapsed ? 'Expand debug panel' : 'Collapse debug panel'}
+			title={collapsed ? 'Expand debug panel' : 'Collapse debug panel'}
+			onclick={() => (collapsed = !collapsed)}
+		>
+			<span class="kymo-debug-title">Debug</span>
+			<svg class="kymo-debug-caret" viewBox="0 0 12 12" aria-hidden="true">
+				<path d="M2.5 4.5 6 8l3.5-3.5" />
+			</svg>
+		</button>
+		{#if !collapsed}
+			<div class="kymo-debug-controls">
+				<div class="kymo-debug-corners" role="group" aria-label="Debug panel corner">
+					{#each DEBUG_CORNERS as option (option)}
+						<button
+							type="button"
+							class="kymo-debug-corner"
+							aria-label={`${DEBUG_CORNER_LABELS[option]} corner`}
+							title={`${DEBUG_CORNER_LABELS[option]} corner`}
+							aria-pressed={corner === option}
+							onclick={() => (corner = option)}
+						>
+							{#if option === 'topLeft'}
+								<svg viewBox="0 0 12 12" aria-hidden="true">
+									<path d="M2.5 10V2.5H10" />
+								</svg>
+							{:else if option === 'topRight'}
+								<svg viewBox="0 0 12 12" aria-hidden="true">
+									<path d="M9.5 10V2.5H2" />
+								</svg>
+							{:else if option === 'bottomLeft'}
+								<svg viewBox="0 0 12 12" aria-hidden="true">
+									<path d="M2.5 2V9.5H10" />
+								</svg>
+							{:else}
+								<svg viewBox="0 0 12 12" aria-hidden="true">
+									<path d="M9.5 2V9.5H2" />
+								</svg>
+							{/if}
+						</button>
+					{/each}
+				</div>
 			</div>
-			<button
-				type="button"
-				class="kymo-debug-toggle"
-				aria-expanded={!collapsed}
-				aria-label={collapsed ? 'Expand debug panel' : 'Collapse debug panel'}
-				title={collapsed ? 'Expand debug panel' : 'Collapse debug panel'}
-				onclick={() => (collapsed = !collapsed)}
-			>
-				<svg viewBox="0 0 12 12" aria-hidden="true">
-					<path d="M2.5 4.5 6 8l3.5-3.5" />
-				</svg>
-			</button>
-		</div>
+		{/if}
 	</div>
 	{#if !collapsed}
 		<div class="kymo-debug-body">
@@ -124,9 +126,9 @@
 		--kymo-debug-inset: 8px;
 		--kymo-debug-offset-x: 0px;
 		--kymo-debug-offset-y: 0px;
-		--kymo-debug-bg: rgba(8, 10, 20, 0.62);
+		--kymo-debug-bg: rgba(8, 10, 20, 0.32);
 		--kymo-debug-fg: #f4f6ff;
-		--kymo-debug-border: rgba(255, 255, 255, 0.16);
+		--kymo-debug-border: rgba(255, 255, 255, 0.14);
 		--kymo-debug-radius: 12px;
 		--kymo-debug-font-size: 11px;
 		--kymo-debug-backdrop-filter: blur(12px) saturate(140%);
@@ -135,12 +137,12 @@
 		box-sizing: border-box;
 		min-width: 220px;
 		max-width: calc(100% - 16px);
-		padding: 7px 9px;
+		padding: 6px 8px;
 		border: 1px solid var(--kymo-debug-border);
 		border-radius: var(--kymo-debug-radius);
 		background: var(--kymo-debug-bg);
 		backdrop-filter: var(--kymo-debug-backdrop-filter);
-		box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
 		color: var(--kymo-debug-fg);
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: var(--kymo-debug-font-size);
@@ -166,15 +168,56 @@
 		right: calc(var(--kymo-debug-inset) + var(--kymo-debug-offset-x));
 	}
 
+	/* Collapsed: a borderless, shadowless ghost strip that hugs the title + caret. */
+	.kymo-debug-panel[data-collapsed='true'] {
+		min-width: 0;
+		padding: 2px 4px;
+		border: 0;
+		border-radius: 8px;
+		background: transparent;
+		box-shadow: none;
+		backdrop-filter: none;
+	}
+
 	.kymo-debug-header {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
 		gap: 10px;
 	}
+	.kymo-debug-toggle {
+		display: flex;
+		flex: 1 1 auto;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		min-width: 0;
+		margin: 0;
+		padding: 2px 4px;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		line-height: inherit;
+		text-align: left;
+		cursor: pointer;
+		transition:
+			background 120ms ease,
+			color 120ms ease;
+	}
+	.kymo-debug-toggle:hover {
+		background: rgba(255, 255, 255, 0.08);
+		color: #ffffff;
+	}
+	.kymo-debug-toggle:focus-visible {
+		outline: 2px solid #a9b4ff;
+		outline-offset: 2px;
+	}
 	.kymo-debug-title {
+		color: var(--kymo-debug-fg);
 		font-weight: 650;
 		letter-spacing: 0.02em;
+		white-space: nowrap;
 	}
 	.kymo-debug-controls {
 		display: inline-flex;
@@ -190,8 +233,7 @@
 		border-radius: 6px;
 		background: rgba(255, 255, 255, 0.04);
 	}
-	.kymo-debug-corner,
-	.kymo-debug-toggle {
+	.kymo-debug-corner {
 		display: inline-grid;
 		place-items: center;
 		width: 18px;
@@ -206,8 +248,7 @@
 			background 120ms ease,
 			color 120ms ease;
 	}
-	.kymo-debug-corner:hover,
-	.kymo-debug-toggle:hover {
+	.kymo-debug-corner:hover {
 		background: rgba(255, 255, 255, 0.1);
 		color: #ffffff;
 	}
@@ -215,13 +256,12 @@
 		background: rgba(124, 140, 248, 0.42);
 		color: #ffffff;
 	}
-	.kymo-debug-corner:focus-visible,
-	.kymo-debug-toggle:focus-visible {
+	.kymo-debug-corner:focus-visible {
 		outline: 2px solid #a9b4ff;
 		outline-offset: 1px;
 	}
 	.kymo-debug-corner svg,
-	.kymo-debug-toggle svg {
+	.kymo-debug-caret {
 		display: block;
 		width: 12px;
 		height: 12px;
@@ -231,11 +271,23 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
-	.kymo-debug-toggle svg {
+	.kymo-debug-caret {
+		flex: 0 0 auto;
 		transition: transform 120ms ease;
 	}
-	.kymo-debug-toggle[aria-expanded='false'] svg {
+	.kymo-debug-toggle[aria-expanded='false'] .kymo-debug-caret {
 		transform: rotate(-90deg);
+	}
+	.kymo-debug-panel[data-collapsed='true'] .kymo-debug-toggle {
+		gap: 4px;
+		padding: 1px 3px;
+		text-shadow:
+			0 1px 2px rgba(0, 0, 0, 0.85),
+			0 0 6px rgba(0, 0, 0, 0.55);
+	}
+	.kymo-debug-panel[data-collapsed='true'] .kymo-debug-caret {
+		color: #ffffff;
+		filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 	}
 	.kymo-debug-body {
 		margin-top: 6px;
@@ -277,14 +329,19 @@
 	/* Keep the -webkit fallback out of the base rule so minifiers cannot drop the unprefixed declaration. */
 	@supports not (backdrop-filter: blur(1px)) {
 		.kymo-debug-panel {
+			backdrop-filter: var(--kymo-debug-backdrop-filter);
 			-webkit-backdrop-filter: var(--kymo-debug-backdrop-filter);
+		}
+		.kymo-debug-panel[data-collapsed='true'] {
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.kymo-debug-corner,
 		.kymo-debug-toggle,
-		.kymo-debug-toggle svg {
+		.kymo-debug-caret {
 			transition: none;
 		}
 	}

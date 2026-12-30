@@ -647,8 +647,10 @@ Custom layers also need no debug code: `Scene.getStats()` returns a `SceneStats`
 `layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`, `triangles`, `geometries`,
 `textures`, `renderer`). `fps`/`drawMs` are the existing wall-clock, draw-time-smoothed measurements (`fps =
 1000 / drawMs`, not rAF-measured). The built-in `<Scene debug?: boolean | DebugOptions>` panel polls that snapshot at
-`DEBUG_REFRESH_MS = 250` ms and renders its rows, corner selector and collapse toggle with inline SVG only; see
-`README.md` for the exact row keys, state semantics and `style`/`class`/CSS-variable styling hooks.
+`DEBUG_REFRESH_MS = 250` ms and renders its rows, titlebar collapse/expand toggle (`.kymo-debug-toggle` wrapping
+`Debug` + caret), corner selector (rendered only while expanded, selection preserved across collapse) and collapsed
+ghost strip with inline SVG only; see `README.md` for the exact row keys, state semantics, classes/data attributes
+and `style`/`class`/CSS-variable styling hooks and defaults (including the more transparent glass background).
 
 ## Summary of built-in extension points
 

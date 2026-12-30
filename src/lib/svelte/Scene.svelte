@@ -52,12 +52,15 @@
 		 * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
 		 * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
 		 * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
-		 * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y` or
-		 * `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`). The panel polls the
-		 * render `Scene.getStats()` snapshot at ~4 Hz; `corner`/`collapsed` seed initial panel state and runtime
-		 * corner/collapse clicks stay local (surviving reactive `rows`/`style`/`class` updates while mounted, with
-		 * offsets preserved across corner switches). Toggling `debug` false unmounts the panel; re-enabling remounts
-		 * it from current props.
+		 * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`,
+		 * `--kymo-debug-bg` (default `rgba(8, 10, 20, 0.32)`) or `--kymo-debug-backdrop-filter` (default
+		 * `blur(12px) saturate(140%)`). The header's `.kymo-debug-toggle` button wraps the `Debug` title and caret
+		 * and toggles collapse (click/keyboard; `aria-expanded`); corner buttons render only expanded and the
+		 * selected corner survives collapse/expand, while collapsed is a compact transparent ghost strip without
+		 * border, shadow or backdrop-filter. The panel polls the render `Scene.getStats()` snapshot at ~4 Hz;
+		 * `corner`/`collapsed` seed initial panel state and runtime corner/collapse clicks stay local (surviving
+		 * reactive `rows`/`style`/`class` updates while mounted, with offsets preserved across corner switches).
+		 * Toggling `debug` false unmounts the panel; re-enabling remounts it from current props.
 		 */
 		debug?: boolean | DebugOptions;
 		/**

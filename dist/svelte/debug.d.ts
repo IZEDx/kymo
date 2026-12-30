@@ -29,14 +29,15 @@ export declare const DEFAULT_DEBUG_ROWS: DebugRows;
 export type DebugOptions = {
     /** Corner of the scene wrapper the panel sits in; default `'topRight'`. Invalid values fall back to `'topRight'`. */
     corner?: DebugCorner;
-    /** Whether the metric body starts collapsed (top bar stays visible); default `false` (expanded). */
+    /** Whether the panel starts collapsed as a compact ghost strip (Debug title + caret only); default `false` (expanded). */
     collapsed?: boolean;
     /** Per-row visibility overrides; omitted keys stay visible and explicit `false` hides that row. */
     rows?: Partial<DebugRows>;
     /**
      * Reactive inline CSS style passthrough applied to the panel root (`.kymo-debug-panel`), intended for custom
      * properties such as `--kymo-debug-offset-x` / `--kymo-debug-offset-y` (CSS lengths, default `0px`),
-     * `--kymo-debug-inset`, or `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`). `style` never
+     * `--kymo-debug-inset`, `--kymo-debug-bg` (default `rgba(8, 10, 20, 0.32)`), or
+     * `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`). `style` never
      * replaces corner positioning: offsets are added inward per corner (top corners
      * move down, bottom corners move up; left corners move right, right corners move left) and are preserved when the
      * corner changes at runtime.

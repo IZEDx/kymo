@@ -273,13 +273,15 @@ export type SceneProps = {
 	 * (`fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`,
 	 * `resolution`, `dpr`, `frames`; `false` hides a row, omitted keys use defaults) and reactive `style`/`class`
 	 * passthroughs for consumer CSS/custom properties (`--kymo-debug-offset-x`/`--kymo-debug-offset-y`, lengths
-	 * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`;
-	 * `--kymo-debug-backdrop-filter`, default `blur(12px) saturate(140%)`). The panel polls the
-	 * render `Scene.getStats()` snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not
-	 * rAF-measured) and cleans up its timer on destroy. Runtime corner/collapse clicks live in panel state and
-	 * survive corner switching (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling
-	 * remounts it from current props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay
-	 * reactive while mounted.
+	 * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`; `--kymo-debug-bg`,
+	 * default `rgba(8, 10, 20, 0.32)`; `--kymo-debug-backdrop-filter`, default `blur(12px) saturate(140%)`). The
+	 * titlebar `.kymo-debug-toggle` button wraps the `Debug` title + caret and toggles collapse by click/keyboard;
+	 * corner buttons render only expanded (selected corner survives collapse/expand), and collapsed is a compact
+	 * transparent ghost strip (no border/shadow/backdrop-filter). The panel polls the render `Scene.getStats()`
+	 * snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not rAF-measured) and cleans up
+	 * its timer on destroy. Runtime corner/collapse clicks live in panel state and survive corner switching
+	 * (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling remounts it from current
+	 * props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay reactive while mounted.
 	 */
 	debug?: boolean | DebugOptions;
 	/**

@@ -63,7 +63,19 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(backdropFilter).not.toBe('none');
 		expect(backdropFilter).toContain('blur');
 
-		// Four corner buttons with pressed state plus collapse toggle.
+		// Expanded glass panel is noticeably more transparent than the old 0.62 alpha while staying tinted.
+		const expandedBackground = await panel.evaluate(
+			(element) => getComputedStyle(element).backgroundColor
+		);
+		const expandedMatch = expandedBackground.match(/^rgba?\(([^)]+)\)$/);
+		expect(expandedMatch).not.toBeNull();
+		const expandedChannels = expandedMatch![1].split(',').map((part) => Number(part.trim()));
+		const expandedAlpha = expandedChannels.length === 4 ? expandedChannels[3] : 1;
+		expect(expandedChannels.slice(0, 3)).toEqual([8, 10, 20]);
+		expect(expandedAlpha).toBeGreaterThan(0);
+		expect(expandedAlpha).toBeLessThan(0.62);
+
+		// Four corner buttons with pressed state plus titlebar collapse button wrapping title + caret.
 		for (const label of [
 			'Top left corner',
 			'Top right corner',
@@ -79,6 +91,26 @@ test.describe('Scene debug panel and outline overlays', () => {
 		await expect(panel).toHaveAttribute('data-corner', 'topRight');
 		const collapse = panel.getByRole('button', { name: 'Collapse debug panel' });
 		await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+		await expect(collapse).toHaveClass(/kymo-debug-toggle/);
+		await expect(collapse.getByText('Debug', { exact: true })).toBeVisible();
+		await expect(collapse.locator('svg.kymo-debug-caret')).toHaveCount(1);
+		const expandedBox = await panel.boundingBox();
+		if (!expandedBox) throw new Error('Missing expanded debug panel box.');
+		const gaps = async () => {
+			const sceneBox = await scene.boundingBox();
+			const panelBox = await panel.boundingBox();
+			if (!sceneBox || !panelBox) throw new Error('Missing scene or debug panel box.');
+			return {
+				top: panelBox.y - sceneBox.y,
+				left: panelBox.x - sceneBox.x,
+				right: sceneBox.x + sceneBox.width - (panelBox.x + panelBox.width),
+				bottom: sceneBox.y + sceneBox.height - (panelBox.y + panelBox.height),
+				panelCenterX: panelBox.x + panelBox.width / 2,
+				panelCenterY: panelBox.y + panelBox.height / 2,
+				sceneCenterX: sceneBox.x + sceneBox.width / 2,
+				sceneCenterY: sceneBox.y + sceneBox.height / 2
+			};
+		};
 
 		// Two-column metric grid with engine-backed values (not guesses/placeholders).
 		const rows = panel.locator('.kymo-debug-rows');
@@ -104,20 +136,79 @@ test.describe('Scene debug panel and outline overlays', () => {
 			)
 			.not.toBe('');
 
-		// Collapse hides the body, keeps the top bar, and updates aria-expanded/label.
-		await collapse.click();
+		// Collapse via the Debug title inside the titlebar button; corner controls disappear, strip is ghost-like.
+		await panel.getByRole('button', { name: 'Bottom left corner' }).click();
+		await expect(panel).toHaveAttribute('data-corner', 'bottomLeft');
+		await panel.getByText('Debug', { exact: true }).click();
 		await expect(panel).toHaveAttribute('data-collapsed', 'true');
 		await expect(panel.locator('.kymo-debug-body')).toHaveCount(0);
+		await expect(panel.locator('.kymo-debug-corners')).toHaveCount(0);
+		for (const label of [
+			'Top left corner',
+			'Top right corner',
+			'Bottom left corner',
+			'Bottom right corner'
+		]) {
+			await expect(panel.getByRole('button', { name: label })).toHaveCount(0);
+		}
 		await expect(panel.getByText('Debug', { exact: true })).toBeVisible();
 		const expand = panel.getByRole('button', { name: 'Expand debug panel' });
 		await expect(expand).toHaveAttribute('aria-expanded', 'false');
-		await expand.click();
+		await expect(expand).toContainText('Debug');
+		await expect(expand.locator('svg.kymo-debug-caret')).toHaveCount(1);
+		const collapsedStyle = await panel.evaluate((element) => {
+			const style = getComputedStyle(element);
+			const box = element.getBoundingClientRect();
+			return {
+				backgroundColor: style.backgroundColor,
+				borderTopWidth: style.borderTopWidth,
+				boxShadow: style.boxShadow,
+				backdropFilter: style.backdropFilter,
+				webkitBackdropFilter: style.getPropertyValue('-webkit-backdrop-filter'),
+				minWidth: style.minWidth,
+				width: box.width,
+				height: box.height
+			};
+		});
+		expect(collapsedStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+		expect(collapsedStyle.borderTopWidth).toBe('0px');
+		expect(collapsedStyle.boxShadow).toBe('none');
+		expect(collapsedStyle.backdropFilter).toBe('none');
+		expect(collapsedStyle.webkitBackdropFilter || 'none').toBe('none');
+		expect(collapsedStyle.minWidth).toBe('0px');
+		expect(collapsedStyle.width).toBeLessThan(220);
+		expect(collapsedStyle.width).toBeLessThan(120);
+		expect(collapsedStyle.width).toBeLessThan(expandedBox.width * 0.75);
+		expect(collapsedStyle.height).toBeLessThan(expandedBox.height);
+		expect(collapsedStyle.height).toBeLessThan(40);
+		const collapsedGaps = await gaps();
+		expect(Math.abs(collapsedGaps.left - 8)).toBeLessThanOrEqual(2);
+		expect(Math.abs(collapsedGaps.bottom - 8)).toBeLessThanOrEqual(2);
+
+		// Clicking the titlebar again (title text) expands and restores the prior corner selection.
+		await panel.getByText('Debug', { exact: true }).click();
 		await expect(panel).toHaveAttribute('data-collapsed', 'false');
 		await expect(panel.locator('.kymo-debug-body')).toBeVisible();
+		await expect(panel).toHaveAttribute('data-corner', 'bottomLeft');
+		await expect(panel.getByRole('button', { name: 'Bottom left corner' })).toBeVisible();
+		await expect(panel.getByRole('button', { name: 'Bottom left corner' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 		await expect(panel.getByRole('button', { name: 'Collapse debug panel' })).toHaveAttribute(
 			'aria-expanded',
 			'true'
 		);
+
+		// Titlebar toggle also works from the keyboard and keeps corner selection across collapse/expand.
+		const keyboardToggle = panel.getByRole('button', { name: 'Collapse debug panel' });
+		await keyboardToggle.focus();
+		await page.keyboard.press('Enter');
+		await expect(panel).toHaveAttribute('data-collapsed', 'true');
+		await expect(panel.getByRole('button', { name: 'Expand debug panel' })).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(panel).toHaveAttribute('data-collapsed', 'false');
+		await expect(panel).toHaveAttribute('data-corner', 'bottomLeft');
 
 		const corners = [
 			{ corner: 'topLeft', label: 'Top left corner', vertical: 'top', horizontal: 'left' },
@@ -135,22 +226,6 @@ test.describe('Scene debug panel and outline overlays', () => {
 				horizontal: 'right'
 			}
 		] as const;
-
-		const gaps = async () => {
-			const sceneBox = await scene.boundingBox();
-			const panelBox = await panel.boundingBox();
-			if (!sceneBox || !panelBox) throw new Error('Missing scene or debug panel box.');
-			return {
-				top: panelBox.y - sceneBox.y,
-				left: panelBox.x - sceneBox.x,
-				right: sceneBox.x + sceneBox.width - (panelBox.x + panelBox.width),
-				bottom: sceneBox.y + sceneBox.height - (panelBox.y + panelBox.height),
-				panelCenterX: panelBox.x + panelBox.width / 2,
-				panelCenterY: panelBox.y + panelBox.height / 2,
-				sceneCenterX: sceneBox.x + sceneBox.width / 2,
-				sceneCenterY: sceneBox.y + sceneBox.height / 2
-			};
-		};
 
 		// Clicking each corner moves the panel, updates pressed state and keeps default 8px inset.
 		for (const { corner, label, vertical, horizontal } of corners) {
@@ -355,5 +430,17 @@ test.describe('Scene debug panel and outline overlays', () => {
 		const disabledMarkup = disabled.body.replace(/<!--[\s\S]*?-->/g, '');
 		expect(disabledMarkup).not.toContain('kymo-debug-panel');
 		expect(disabledMarkup).not.toContain('Debug');
+
+		const collapsed = await svelteServer.render(fixture.default, {
+			props: { debug: { collapsed: true } }
+		});
+		const collapsedMarkup = collapsed.body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(collapsedMarkup).toContain('data-collapsed="true"');
+		expect(collapsedMarkup).toContain('aria-expanded="false"');
+		expect(collapsedMarkup).toContain('kymo-debug-toggle');
+		expect(collapsedMarkup).toContain('kymo-debug-title');
+		expect(collapsedMarkup).toContain('Debug');
+		expect(collapsedMarkup).not.toContain('kymo-debug-corners');
+		expect(collapsedMarkup).not.toContain('kymo-debug-body');
 	});
 });

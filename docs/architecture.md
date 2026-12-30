@@ -357,16 +357,24 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   (`debug?: boolean | DebugOptions`) polls `Scene.getStats()` at 4 Hz (`DEBUG_REFRESH_MS = 250`, timer disposed
   with the panel/scene) and formats `fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`,
   `textures`, `geometries`, `resolution`, `dpr` and `frames`, with `'—'` placeholders, two-column grid rows,
-  corner buttons and collapse state. `corner` (`topRight` default) and `collapsed` (`false` default) seed panel
-  state; runtime changes persist while mounted and across reactive `rows`/`style`/`class` options, and toggling
-  `debug={false}` unmounts/reseeds the panel. `DebugOptions.style` is a reactive inline style passthrough and
-  `class` appends to `.kymo-debug-panel`; corner-aware CSS variables `--kymo-debug-inset` (`8px`),
-  `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (default `0px`) move the panel inward in every corner
-  (positive y down from top, up from bottom; positive x right from left, left from right) and survive corner
-  switches; `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`) overrides the panel backdrop
-  filter, applied unprefixed in the base rule with a `-webkit-backdrop-filter` fallback inside
-  `@supports not (backdrop-filter: blur(1px))` so minifiers keep both. Debug option helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from
-  `kymo/svelte`; the panel uses inline SVG only (no Lucide/icon dependency in `src/lib/**`).
+  and collapse state. The `.kymo-debug-header` holds a `.kymo-debug-toggle` button wrapping `.kymo-debug-title`
+  ("Debug") and `.kymo-debug-caret` that fills the titlebar and toggles collapse by click or keyboard
+  (`aria-expanded`, `aria-label` Collapse/Expand debug panel); separate `.kymo-debug-corner` buttons
+  (`aria-pressed`) in `.kymo-debug-corners` render only while expanded, and the selected corner is preserved
+  across collapse/expand. Collapsed `[data-collapsed='true']` is a compact ghost strip (`min-width: 0`, transparent
+  background, no border/box-shadow/backdrop-filter, text-shadow legibility) still positioned by corner + offsets.
+  Expanded defaults are `--kymo-debug-bg: rgba(8, 10, 20, 0.32)`, `--kymo-debug-border:
+rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `corner` (`topRight` default) and
+  `collapsed` (`false` default) seed panel state; runtime changes persist while mounted and across reactive
+  `rows`/`style`/`class` options, and toggling `debug={false}` unmounts/reseeds the panel. `DebugOptions.style` is a
+  reactive inline style passthrough and `class` appends to `.kymo-debug-panel`; corner-aware CSS variables
+  `--kymo-debug-inset` (`8px`), `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (default `0px`) move the panel
+  inward in every corner (positive y down from top, up from bottom; positive x right from left, left from right) and
+  survive corner switches; `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`) overrides the panel
+  backdrop filter, applied unprefixed in the base rule with a `-webkit-backdrop-filter` fallback inside
+  `@supports not (backdrop-filter: blur(1px))` so minifiers keep both (and `none` when collapsed). Debug option
+  helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from `kymo/svelte`; the panel uses
+  inline SVG only (no Lucide/icon dependency in `src/lib/**`).
 
 ## Svelte and demos
 

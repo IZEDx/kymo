@@ -43,9 +43,12 @@ Do not install a second conflicting Playwright skill.
   the `/waveform` four-mode showcase. `e2e/video.e2e.ts` mounts the `<Video>` wrapper with a mock scene
   context to cover its `type: 'video'` registration, `src`/params/paint/transform precedence and reactive updates,
   no DOM output and SSR output.
-- `e2e/debug-outline.e2e.ts` covers the `<Scene debug>` panel (title, corner buttons/aria-pressed, collapse,
+- `e2e/debug-outline.e2e.ts` covers the `<Scene debug>` panel (title, full-titlebar toggle wrapping title+caret,
+  corner buttons/aria-pressed visible only when expanded, collapse via title text and keyboard with selected corner
+  preserved across collapse/expand, collapsed transparent borderless/shadowless/backdrop-less ghost strip hugging
+  content under 220px, expanded computed background alpha lower than the old 0.62 with working unprefixed blur,
   two-column rows/values, row filtering, debug on/off, reactive `--kymo-debug-offset-y` offsets measured in all four
-  corners and preserved across corner switches, computed unprefixed `backdrop-filter` not `none`/containing `blur`) and per-layer outlines (solid/dotted/corners across shape and level
+  corners and preserved across corner switches) and per-layer outlines (solid/dotted/corners across shape and level
   layers, runtime style/toggle/visibility updates, non-blocking pointer events, hidden layers omitted, omitted
   overlay on routes without outlines) plus SSR debug placeholders/no overlay via the `SceneSsr.svelte` fixture and
   Vite server. Pure option/geometry/formatting and engine stats/outline exposure stay in `bun test`.

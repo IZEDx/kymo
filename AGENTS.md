@@ -169,12 +169,26 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   time plus three renderer info; `frameStats` is unchanged. `debug?: boolean | DebugOptions` on `<Scene>` (default
   off/omitted; `true` = `corner:'topRight'`, expanded, all `rows` on) shows the ~4 Hz polled panel with rows
   `fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/`resolution`/`dpr`/
-  `frames`; a row with no data shows `—`. `corner`/`collapsed` seed initial panel state (runtime clicks persist
-  while mounted and survive reactive `rows`/`style`/`class` updates; disabling/unmounting reseeds), `style` is a
-  reactive inline style passthrough and `class` appends to `.kymo-debug-panel`. Documented CSS hooks:
-  `--kymo-debug-inset` (default `8px`), `--kymo-debug-offset-x`/`--kymo-debug-offset-y` (lengths, default `0px`,
-  applied inward per corner so positive y moves down from top corners and up from bottom corners and positive x
-  moves right from left corners and left from right corners; preserved across runtime corner switches),
+  `frames`; a row with no data shows `—`. The header's `.kymo-debug-toggle` button wraps `.kymo-debug-title`
+  ("Debug") and `.kymo-debug-caret`, fills the titlebar (`flex: 1`) and toggles collapse on click or keyboard
+  (`aria-expanded`, `aria-label` "Collapse debug panel"/"Expand debug panel"); the corner group
+  `.kymo-debug-corners`/`.kymo-debug-corner` (separate buttons with `aria-pressed`) is rendered only when expanded,
+  while selected corner state survives collapse/expand. Collapsed `.kymo-debug-panel[data-collapsed='true']` is a
+  compact ghost strip hugging the title+caret with `min-width: 0`, transparent background, no border, no
+  box-shadow and no backdrop-filter (text shadow keeps it legible over the canvas), still positioned by
+  corner+offsets. Expanded defaults are a more transparent glass (`--kymo-debug-bg: rgba(8, 10, 20, 0.32)`,
+  `--kymo-debug-border: rgba(255, 255, 255, 0.14)`, default shadow `0 8px 24px rgba(0, 0, 0, 0.24)`).
+  `corner`/`collapsed` seed initial panel state (runtime clicks persist while mounted and survive reactive
+  `rows`/`style`/`class` updates; disabling/unmounting reseeds), `style` is a reactive inline style passthrough and
+  `class` appends to `.kymo-debug-panel`. Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
+  `data-collapsed`/`data-corner`, `.kymo-debug-header`, `.kymo-debug-toggle`, `.kymo-debug-title`,
+  `.kymo-debug-caret`, `.kymo-debug-controls`/`.kymo-debug-corners`/`.kymo-debug-corner` (expanded only),
+  `.kymo-debug-body`/`.kymo-debug-rows`/`.kymo-debug-row`/`.kymo-debug-label`/`.kymo-debug-value`; `--kymo-debug-inset`
+  (default `8px`), `--kymo-debug-offset-x`/`--kymo-debug-offset-y` (lengths, default `0px`, applied inward per corner
+  so positive y moves down from top corners and up from bottom corners and positive x moves right from left corners
+  and left from right corners; preserved across runtime corner switches), `--kymo-debug-bg` (default
+  `rgba(8, 10, 20, 0.32)`), `--kymo-debug-fg` (`#f4f6ff`), `--kymo-debug-border` (default
+  `rgba(255, 255, 255, 0.14)`), `--kymo-debug-radius` (`12px`), `--kymo-debug-font-size` (`11px`), and
   `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`; unprefixed `backdrop-filter` in the base
   rule plus a `-webkit-backdrop-filter` fallback in `@supports not (backdrop-filter: blur(1px))` so minifiers keep
   both). Export debug
