@@ -63,8 +63,9 @@ type $$ComponentProps = {
     style?: string;
     /**
      * Snippet rendered inside the scene wrapper after the `<canvas>` (labelled `Kymo visualizer`). Put
-     * `<Layer>`/wrapper components here (they render no DOM and register through context) or overlay
-     * markup; snippets receive the scene context set by `<Scene>`.
+     * `<Layer>`/wrapper components here (they emit only one inert hidden anchor and register through context) or
+     * overlay markup; snippets receive the scene context set by `<Scene>`. Layer draw order follows component
+     * position (ascending document order of anchors), with an optional per-layer `orderId` prop override.
      */
     children?: Snippet;
 };

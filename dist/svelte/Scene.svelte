@@ -10,6 +10,7 @@
 	import type { Snippet } from 'svelte';
 	import DebugPanel from './DebugPanel.svelte';
 	import { normalizeDebugOptions, type DebugOptions } from './debug.js';
+	import { LayerOrderRegistry, provideLayerOrderRegistry } from './layer-order.svelte.js';
 
 	let {
 		analyzer,
@@ -79,16 +80,20 @@
 		style?: string;
 		/**
 		 * Snippet rendered inside the scene wrapper after the `<canvas>` (labelled `Kymo visualizer`). Put
-		 * `<Layer>`/wrapper components here (they render no DOM and register through context) or overlay
-		 * markup; snippets receive the scene context set by `<Scene>`.
+		 * `<Layer>`/wrapper components here (they emit only one inert hidden anchor and register through context) or
+		 * overlay markup; snippets receive the scene context set by `<Scene>`. Layer draw order follows component
+		 * position (ascending document order of anchors), with an optional per-layer `orderId` prop override.
 		 */
 		children?: Snippet;
 	} = $props();
 
 	let canvas = $state<HTMLCanvasElement | null>(null);
+	let sceneRoot = $state<HTMLDivElement | null>(null);
 	let scene = $state<KymoScene | null>(null);
 	let outlinePrimitives = $state<OutlinePrimitive[]>([]);
 	let debug3DActive = $state(false);
+	const layerOrder = new LayerOrderRegistry();
+	provideLayerOrderRegistry(layerOrder);
 
 	function handleDebug3DChange(active: boolean): void {
 		debug3DActive = active;
@@ -129,6 +134,12 @@
 	});
 
 	$effect(() => {
+		const element = sceneRoot;
+		if (!element) return;
+		return layerOrder.attachRoot(element);
+	});
+
+	$effect(() => {
 		if (preAnalysis !== undefined) analyzer.setPreAnalysis(preAnalysis ?? null);
 	});
 
@@ -149,10 +160,16 @@
 
 	onDestroy(() => {
 		scene = null;
+		layerOrder.dispose();
 	});
 </script>
 
-<div class="kymo-scene {className}" data-debug-3d={debug3DActive ? 'true' : 'false'} {style}>
+<div
+	class="kymo-scene {className}"
+	data-debug-3d={debug3DActive ? 'true' : 'false'}
+	{style}
+	bind:this={sceneRoot}
+>
 	<canvas bind:this={canvas} class="kymo-canvas" aria-label="Kymo visualizer"></canvas>
 	{#if !debug3DActive && outlinePrimitives.length > 0}
 		<svg class="kymo-outline-overlay" aria-hidden="true" focusable="false">

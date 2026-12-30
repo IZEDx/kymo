@@ -12,7 +12,7 @@ type OrderHarness = {
 	reset(layers: Array<Record<string, unknown>>): string[];
 	add(config: Record<string, unknown>): string;
 	remove(id: string): void;
-	setOrder(ids: string[]): void;
+	setOrderId(id: string, orderId: number): void;
 	layerIds(): string[];
 	pixel(x: number, y: number): Rgba;
 	snapshot(): Rgba[];
@@ -61,12 +61,16 @@ async function idsAt(page: Page): Promise<string[]> {
 	});
 }
 
-async function setOrderAt(page: Page, ids: string[]): Promise<void> {
-	await page.evaluate((value) => {
-		const harness = (globalThis as { __kymoOrderHarness?: OrderHarness }).__kymoOrderHarness;
-		if (!harness) throw new Error('Order harness is not ready.');
-		harness.setOrder(value);
-	}, ids);
+async function setOrderIdAt(page: Page, id: string, orderId: number): Promise<void> {
+	await page.evaluate(
+		({ id, orderId }) => {
+			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
+				.__kymoOrderHarness;
+			if (!harness) throw new Error('Order harness is not ready.');
+			harness.setOrderId(id, orderId);
+		},
+		{ id, orderId }
+	);
 }
 
 function expectChannel(
@@ -111,7 +115,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		if (cacheDir) rmSync(cacheDir, { recursive: true, force: true });
 	});
 
-	test('two radial-spectrum layers follow list order across setLayerOrder and remove/re-add', async ({
+	test('two radial-spectrum layers follow orderId across setConfig and remove/re-add', async ({
 		page
 	}) => {
 		const errors: string[] = [];
@@ -140,11 +144,13 @@ test.describe('Strict render order and debug 3D layers', () => {
 		const initial = await pixelAt(page, 240, 120);
 		expectChannel(initial, { r: 'low', b: 'high' });
 
-		await setOrderAt(page, ['radial-b', 'radial-a']);
+		await setOrderIdAt(page, 'radial-a', 1);
+		await setOrderIdAt(page, 'radial-b', 0);
 		expect(await idsAt(page)).toEqual(['radial-b', 'radial-a']);
 		expectChannel(await pixelAt(page, 240, 120), { r: 'high', b: 'low' });
 
-		await setOrderAt(page, ['radial-a', 'radial-b']);
+		await setOrderIdAt(page, 'radial-a', 0);
+		await setOrderIdAt(page, 'radial-b', 1);
 		expectChannel(await pixelAt(page, 240, 120), { r: 'low', b: 'high' });
 
 		// Remove/re-add appends to the end of the list, flipping the visible top layer.
@@ -189,9 +195,11 @@ test.describe('Strict render order and debug 3D layers', () => {
 
 		await resetLayers(page, [shape('shape-red', '#ff0000'), shape('shape-green', '#00ff00')]);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'low', g: 'high', b: 'low' });
-		await setOrderAt(page, ['shape-green', 'shape-red']);
+		await setOrderIdAt(page, 'shape-red', 1);
+		await setOrderIdAt(page, 'shape-green', 0);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'high', g: 'low', b: 'low' });
-		await setOrderAt(page, ['shape-red', 'shape-green']);
+		await setOrderIdAt(page, 'shape-red', 0);
+		await setOrderIdAt(page, 'shape-green', 1);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'low', g: 'high', b: 'low' });
 
 		// Additive blend sums light from both layers; the later layer's blend still applies over the earlier one.
@@ -236,7 +244,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		expect(multiplied[1]).toBeGreaterThan(30);
 		expect(multiplied[1]).toBeLessThan(110);
 		expect(multiplied[2]).toBeLessThan(30);
-		await setOrderAt(page, ['blend-mult', 'blend-base']);
+		await setOrderIdAt(page, 'blend-mult', -1);
 		const unmultiplied = await pixelAt(page, 160, 120);
 		expect(unmultiplied[0]).toBeGreaterThan(200);
 		expect(unmultiplied[1]).toBeGreaterThan(90);
@@ -251,12 +259,12 @@ test.describe('Strict render order and debug 3D layers', () => {
 		const hueShifted = await pixelAt(page, 160, 120);
 		expect(hueShifted[1]).toBeLessThan(120);
 		expect(hueShifted[0] + hueShifted[2]).toBeGreaterThan(120);
-		await setOrderAt(page, ['effect-top', 'effect-base']);
+		await setOrderIdAt(page, 'effect-top', -1);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'high', g: 'low', b: 'low' });
-		await setOrderAt(page, ['effect-base', 'effect-top']);
+		await setOrderIdAt(page, 'effect-top', 1);
 		expect((await pixelAt(page, 160, 120))[1]).toBeLessThan(120);
 
-		// Video has the backdrop role but renders strictly in list order: added last it covers the shape.
+		// Video is an ordinary ordered layer: added last it covers the shape.
 		await resetLayers(page, [
 			shape('video-under', '#ff0000', {
 				transform: { anchor: 'center', scale: 0.8 }
@@ -272,8 +280,50 @@ test.describe('Strict render order and debug 3D layers', () => {
 		const videoTop = await pixelAt(page, 160, 120);
 		expect(videoTop[0]).toBeLessThan(150);
 		expect(videoTop[1] + videoTop[2]).toBeGreaterThan(40);
-		await setOrderAt(page, ['video-ripple', 'video-under']);
+		await setOrderIdAt(page, 'video-ripple', -1);
 		expectChannel(await pixelAt(page, 160, 120), { r: 'high', g: 'low', b: 'low' });
+		expect(errors).toEqual([]);
+	});
+
+	test('multiple Video layers coexist, ignore legacy role and reorder by orderId', async ({
+		page
+	}) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+		page.on('console', (message) => {
+			if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+		});
+		await page.goto(`${fixtureBase}/e2e/fixtures/order-harness.html`, {
+			waitUntil: 'domcontentloaded'
+		});
+		await waitForOrderHarness(page);
+		const video = (id: string, gradient: string) => ({
+			type: 'video',
+			id,
+			role: 'backdrop',
+			params: { ripple: 0, speed: 1, strength: 0, src: '' },
+			paint: { gradient, tint: '#000000' },
+			transform: { anchor: 'center', scale: 0.5 }
+		});
+		const shape = {
+			type: 'shape',
+			id: 'video-middle-shape',
+			paint: { shape: 'rect', fill: '#0000ff' },
+			transform: { anchor: 'center', scale: 0.5 }
+		};
+		await resetLayers(page, [video('video-a', '#ff0000'), shape, video('video-b', '#00ff00')]);
+		// No implicit backdrop replacement: both role-tagged Videos remain alongside the shape.
+		expect(await idsAt(page)).toEqual(['video-a', 'video-middle-shape', 'video-b']);
+		expectChannel(await pixelAt(page, 160, 120), { r: 'low', g: 'high', b: 'low' });
+
+		// Video moves above or below by orderId exactly like any other layer.
+		await setOrderIdAt(page, 'video-b', -2);
+		await setOrderIdAt(page, 'video-middle-shape', -1);
+		expect(await idsAt(page)).toEqual(['video-b', 'video-middle-shape', 'video-a']);
+		expectChannel(await pixelAt(page, 160, 120), { r: 'high', g: 'low', b: 'low' });
+		await setOrderIdAt(page, 'video-a', -3);
+		expect(await idsAt(page)).toEqual(['video-a', 'video-b', 'video-middle-shape']);
+		expectChannel(await pixelAt(page, 160, 120), { r: 'low', g: 'low', b: 'high' });
 		expect(errors).toEqual([]);
 	});
 
@@ -439,7 +489,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		await expect(page.locator('svg.kymo-outline-overlay')).toHaveCount(0);
 		await expect(page.locator('.kymo-scene')).toHaveAttribute('data-debug-3d', 'true');
 
-		// Demo order button uses setLayerOrder and stays error-free.
+		// Demo order button reorders keyed shape components and stays error-free.
 		const orderToggle = page.getByTestId('order-toggle');
 		await expect(orderToggle).toBeVisible();
 		const beforeLabel = await orderToggle.textContent();

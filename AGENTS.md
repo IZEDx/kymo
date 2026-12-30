@@ -27,9 +27,9 @@ and 3D visualizers. See
 - [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
   `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
   GitHub Pages deployment from the orphan `gh-pages` branch.
-- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
-  [layer ordering](docs/specs/layer-ordering.md) are active and not yet implemented. A finished specification is
-  promoted and deleted; there is no archive or completed folder and no status list to maintain.
+- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) is
+  active and not yet implemented. A finished specification is promoted and deleted; there is no archive or completed
+  folder and no status list to maintain.
 - [README.md](README.md) is the human command reference and package overview.
 
 ## Current work
@@ -52,13 +52,12 @@ single hidden audio element is passed through Svelte context, cooperative
 `analyzeAudioAsync` demo pre-analysis with cancellable progress state, a `<Scene debug>` floating stats panel backed by
 `Scene.getStats()`/`SceneStats` with corner/collapse/row controls and `style`/`class`/CSS-variable styling hooks, and
 per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines()` with pure `src/lib/core/outline.ts`
-resolution/SVG geometry helpers, strict scene-list layer rendering with imperative `Scene.setLayerOrder(ids)` and the
-debug panel's persisted 3D layers view (`Scene.setDebug3D`/`debug`, `.kymo-debug-layers`, `kymo.debug.layers3d`), tests
-and benchmarks. All completed specifications, including the type-surface compatibility
-decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
-decisions, conventions and guides and deleted. The active specifications are
-[rotation reaction mode](docs/specs/rotation-reaction-mode.md) and [layer ordering](docs/specs/layer-ordering.md),
-neither of which is implemented yet. The demo is also built as
+resolution/SVG geometry helpers, numeric `orderId` draw ordering with Svelte component-position anchors and the debug
+panel's persisted 3D layers view (`Scene.setDebug3D`/`debug`, `.kymo-debug-layers`, `kymo.debug.layers3d`), tests and
+benchmarks. All completed specifications, including the type-surface compatibility decisions, the multi-signal
+reaction and `energy` refactor and layer ordering, have been promoted into the architecture, decisions, conventions
+and guides and deleted. The active specification is
+[rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
 a static GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
@@ -159,10 +158,12 @@ peaks remain backlog extensions via the documented seams.
 - Do not add a `runed` dependency. Svelte-aware helpers use local `.svelte.ts` modules and the `MaybeGetter<T>` getter
   convention in `src/lib/svelte/getter.ts`; `useMediaAnalyzer` returns reactive getters that consumers must read
   reactively (not destructure once into static values).
-- `<Scene>` keeps the single canvas contract: the only DOM overlays in `src/lib/svelte/Scene.svelte` are the
+- `<Scene>` keeps the single canvas contract: the only DOM in `src/lib/svelte/Scene.svelte` is the `<canvas>`, the
   non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug; hidden while the
-  debug 3D layers view is active) and the `<Scene debug>` panel; never draw layer-specific outlines in individual layers
-  or add icon-package imports to `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
+  debug 3D layers view is active), the `<Scene debug>` panel and layer-emitted inert hidden
+  `<span class="kymo-layer-anchor" hidden aria-hidden="true">` anchor markers (one per mounted `<Layer>`; no layout,
+  pointer, focus or accessibility role). Never draw layer-specific outlines in individual layers or add icon-package
+  imports to `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
   `WrapperLayerProps` (`false`/omitted off, `true` defaults `solid`/`2` px/`#f4f6ff`, object overrides
   `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`, gradients sample midpoint; `undefined`
   updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
@@ -191,7 +192,7 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   enabled and the stored preference on: `DebugPanel` calls `Scene.setDebug3D(active)` (`get debug3D`) and hides the SVG
   outline overlay while active; collapsing, debug off or unmount restores flat rendering without clearing storage and
   expanding/reopening restores it. 3D mode tilts/refits the orthographic camera and offsets visible rigs plus effect
-  composites in world z by list index while keeping strict draw order; turning it off restores the exact 2D camera and
+  composites in world z by sorted visible index while keeping strict draw order; turning it off restores the exact 2D camera and
   `z = 0` (pixel-identical). Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
   `data-collapsed`/`data-corner`, `.kymo-debug-header`, `.kymo-debug-toggle`, `.kymo-debug-title`,
   `.kymo-debug-caret`, `.kymo-debug-controls`/`.kymo-debug-corners`/`.kymo-debug-corner` (expanded only),
@@ -223,22 +224,38 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `'triangle'`/`'square'`/`'sine'`/`'random'`, default `'saw-up'`), returns `0` without positive BPM, and `random`
   interpolates a fixed deterministic per-cycle integer hash (no `Math.random` or mutable state). Keep `LFO_RATES`,
   `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE` and the Lfo types exported from the root.
-- Rendering order is strictly the scene layer list/Map insertion order for every layer type, blend mode, effect
-  composite and material — never sorted by backdrop role or transform `z` (transform `z` and `transform:z` reactions are
-  removed; unknown runtime `z` properties are ignored, and `LayerDefinition.role` is metadata/replacement only).
-  `Scene.frame()` renders visible layers in list order; every rig and effect composite is forced transparent and gets a
-  unique `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(localOrder, 0, 999)` range
-  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom `groupOrder` reset to `0`), so three.js's
-  opaque-first list split and ties cannot reorder layers. `Scene.setLayerOrder(ids: readonly string[])` validates
-  `ids` strictly (disposed/unknown/duplicate/missing throw, order unchanged), reorders existing layers in place
-  preserving resources/config/reactions/outlines, and immediately updates `layerIds`, `getOutlines()`,
-  `subscribeOutlines` order, renderOrder/debug depth and redraws when rendered. Remove/re-add appends to the end; order
-  bookkeeping is derived from Map insertion order only (no stale/duplicate stored order values). Blend modes
-  `normal`/`add`/`multiply`/`screen` are all pixel-correct (multiply and screen use explicit custom blending on
-  straight-alpha materials, avoiding three's premultiplied MultiplyBlending warning). `<Layer>` registers only on stable
-  `(scene, type, id)` keys and pushes descriptor/prop recomputes through `setConfig` in place, so new descriptor objects
-  never re-register layers or change list order; hosts reorder with `setLayerOrder(ids)` (rack top row = first id =
-  bottom-most, later rows draw above).
+- Rendering order is strictly ascending effective `orderId` for every layer type, blend mode, effect composite and
+  material, with ties resolved by ascending scene registration sequence — never sorted by type, role, id or transform
+  `z` (transform `z` and `transform:z` reactions are removed; unknown runtime `z` properties are ignored). `OrderId`
+  is a finite numeric type (negative/decimals valid, strings rejected) exported from core/`kymo`; `LayerConfig`/
+  `LayerConfigPatch` carry optional `orderId`, `Scene.addLayer` accepts it, and `LayerHandle.setConfig({ orderId })`
+  updates order in place (same value no-op, `undefined` leaves order unchanged, invalid runtime values ignored and
+  reported once per layer through the scene error path with the layer id; never throw from frames). Omitted on add
+  assigns a scene-local registration sequence from `0` that never reuses values after removal; remove/re-add appends
+  by default or returns to an explicit numeric slot. `Scene.frame()` solves/updates and renders visible layers in
+  sorted order; every rig and effect composite is forced transparent and gets a unique
+  `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(localOrder, 0, 999)` range
+  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped, custom `groupOrder` reset
+  to `0`) so three.js's opaque-first list split and ties cannot reorder layers. `layerIds`, `getOutlines()`/
+  `subscribeOutlines`, effect composites, debug 3D depth, stats and redraws all follow that same sorted order.
+  `Scene.setLayerOrder` is removed with no alias; `LayerDefinition.role` and automatic backdrop replacement are
+  retired (legacy runtime `role` is ignored/dropped), Video and multiple Videos are ordinary ordered layers.
+  Blend modes `normal`/`add`/`multiply`/`screen` are all pixel-correct (multiply and screen use explicit custom
+  blending on straight-alpha materials, avoiding three's premultiplied MultiplyBlending warning).
+  `<Layer>` (and every typed wrapper) emits one inert hidden `span.kymo-layer-anchor`; `<Scene>` owns an internal
+  `LayerOrderRegistry` provided via context (survives render `Scene` rebuilds, independent per Scene, client-only
+  `MutationObserver` `childList`/`subtree` over its root, `compareDocumentPosition` sort, coalesced microtask
+  reconciliation). Each Layer instance keeps a stable token/anchor, derives a reactive position index `0..n-1`
+  (first = bottom-most, later draws above) and patches `setConfig({ orderId })` in a dedicated equality-guarded effect
+  only when effective order changes; the registration effect depends only on stable `(scene, type, id)` keys and
+  reads order untracked, so descriptor recomputes, keyed reorders, same-id type swaps and order/position moves never
+  remount/reset config/reactions/resources. Optional `orderId` prop on `<Layer>` and all wrappers overrides position
+  (effective `orderId` = explicit prop if given else position index; sort by effective orderId then registration
+  sequence; override layers still occupy a position index; recommend one ownership model per scene, no range/offset
+  scheme). Multiple/nested scenes have isolated registries; SSR emits only the inert anchors and touches
+  no DOM globals; wrappers/nested components/snippets keep document order by construction. Hosts reorder keyed
+  components (rack top row = first component = bottom-most); no host order sync or `orderId` props are needed unless
+  overriding. Internal `LayerOrderRegistry` lives in `src/lib/svelte/layer-order.svelte.ts`.
 - Per-layer effects are `blur` (`0..100` CSS px, default `0`), `hue` (degrees, default `0`), `brightness` (`-1..1`,
   default `0`, additive RGB after saturation) and `saturation` (`0..2`, default `1`, Rec.709 luma mix; `0` grayscale,
   `1` identity, `2` double). Non-identity effects activate the lazy composite; `effects:blur`/`hue`/`brightness`/

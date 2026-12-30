@@ -14,7 +14,7 @@ this convention and the project scripts are the guidance.
 - `bun run check:pages` rebuilds `build-pages/` and checks the static Pages artifact (measured 126–179s, budget 4m);
   it is required for changes to the Pages build, base path or demo static assets and as part of deploy verification.
 - `bun run test:e2e` is Playwright against the built preview server in the single default Chromium browser; its suite
-  has 47 tests across 7 spec files. Budget 15m for a full run (measure and adjust on first runs); stop and report
+  has 54 tests across 9 spec files. Budget 15m for a full run (measure and adjust on first runs); stop and report
   beyond 22m.
 
 ## Change classes

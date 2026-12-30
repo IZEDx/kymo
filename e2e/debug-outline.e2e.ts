@@ -431,6 +431,10 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(enabledMarkup).toContain('—');
 		expect(enabledMarkup).toContain('--kymo-debug-offset-y: 12px');
 		expect(enabledMarkup).not.toContain('kymo-outline-overlay');
+		const anchors = [...enabledMarkup.matchAll(/<span\b[^>]*class="kymo-layer-anchor"[^>]*>/g)];
+		expect(anchors).toHaveLength(1);
+		expect(anchors[0]?.[0]).toContain('hidden');
+		expect(anchors[0]?.[0]).toContain('aria-hidden="true"');
 
 		const disabled = await svelteServer.render(fixture.default, {
 			props: { debug: false }

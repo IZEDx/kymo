@@ -5,7 +5,6 @@
 		type OutlineOptions,
 		type OutlineStyle
 	} from '#lib/index.js';
-	import type { Scene as KymoScene } from '#lib/index.js';
 	import { Level, Reaction, Scene, Shape, Signal, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
@@ -16,7 +15,6 @@
 	const analyzer = $derived(binding.analyzer);
 	const error = $derived(binding.error);
 
-	let scene = $state<KymoScene | null>(null);
 	let debugOn = $state(true);
 	let debugOffset = $state(false);
 	let hideRendererRow = $state(false);
@@ -25,21 +23,53 @@
 	let levelVisible = $state(true);
 	let orderAFirst = $state(true);
 
-	function handleSceneReady(instance: KymoScene): void {
-		scene = instance;
+	function swapLayerOrder(): void {
+		orderAFirst = !orderAFirst;
 	}
 
-	function swapLayerOrder(): void {
-		const current = scene;
-		if (!current) return;
-		const ids = current.layerIds;
-		const a = ids.indexOf('order-a');
-		const b = ids.indexOf('order-b');
-		if (a < 0 || b < 0) return;
-		[ids[a], ids[b]] = [ids[b], ids[a]];
-		current.setLayerOrder(ids);
-		orderAFirst = ids.indexOf('order-a') < ids.indexOf('order-b');
-	}
+	const orderShapes = $derived(
+		orderAFirst
+			? [
+					{
+						id: 'order-a',
+						fill: '#ff5d73',
+						transform: {
+							anchor: 'center' as const,
+							offset: { x: -0.3, y: 0.24 },
+							scale: 0.13
+						}
+					},
+					{
+						id: 'order-b',
+						fill: '#4f8cff',
+						transform: {
+							anchor: 'center' as const,
+							offset: { x: -0.25, y: 0.24 },
+							scale: 0.13
+						}
+					}
+				]
+			: [
+					{
+						id: 'order-b',
+						fill: '#4f8cff',
+						transform: {
+							anchor: 'center' as const,
+							offset: { x: -0.25, y: 0.24 },
+							scale: 0.13
+						}
+					},
+					{
+						id: 'order-a',
+						fill: '#ff5d73',
+						transform: {
+							anchor: 'center' as const,
+							offset: { x: -0.3, y: 0.24 },
+							scale: 0.13
+						}
+					}
+				]
+	);
 
 	const liveOutline = $derived<OutlineOptions | false>(
 		levelOutlineOn ? { style: levelOutlineStyle, color: '#7ef0b2', thickness: 4 } : false
@@ -61,9 +91,9 @@
 		<p class="eyebrow">Kymo sample</p>
 		<h1>Level and shape primitives</h1>
 		<p class="hint">
-			The scene uses <code>debug</code>, per-layer <code>outline</code> and strict list render
-			order: two overlapping shapes swap with <code>scene.setLayerOrder</code>, and the debug
-			panel's 3D layers toggle tilts the stack in depth.
+			The scene uses <code>debug</code>, per-layer <code>outline</code> and component-position render
+			order: two overlapping shapes swap by reordering their keyed components, and the debug panel's
+			3D layers toggle tilts the stack in depth.
 		</p>
 	</header>
 	<div class="controls" data-testid="outline-controls" aria-label="Outline demo controls">
@@ -129,7 +159,7 @@
 	{/if}
 	{#if analyzer}
 		<div class="panel">
-			<Scene {analyzer} debug={debugOn ? debugOptions : false} onready={handleSceneReady}>
+			<Scene {analyzer} debug={debugOn ? debugOptions : false}>
 				<Shape
 					id="level-backdrop"
 					params={{ cornerRadius: 28 }}
@@ -169,16 +199,13 @@
 						offset: { x: 0, y: 0.07 }
 					}}
 				/>
-				<Shape
-					id="order-a"
-					paint={{ shape: 'rect', fill: '#ff5d73' }}
-					transform={{ anchor: 'center', offset: { x: -0.3, y: 0.24 }, scale: 0.13 }}
-				/>
-				<Shape
-					id="order-b"
-					paint={{ shape: 'rect', fill: '#4f8cff' }}
-					transform={{ anchor: 'center', offset: { x: -0.25, y: 0.24 }, scale: 0.13 }}
-				/>
+				{#each orderShapes as shape (shape.id)}
+					<Shape
+						id={shape.id}
+						paint={{ shape: 'rect', fill: shape.fill }}
+						transform={shape.transform}
+					/>
+				{/each}
 				<Level
 					id="level-vertical"
 					params={{ gain: 1.4, minHz: 20, maxHz: 200, smoothing: 0.08 }}

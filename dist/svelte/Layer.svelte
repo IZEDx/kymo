@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
-	import type { LayerHandle } from '../core/layer.js';
+	import type { LayerHandle, OrderId } from '../core/layer.js';
 	import type { PreAnalysis } from '../analysis/index.js';
 	import type { EffectInput } from '../core/layer.js';
 	import type { OutlineInput } from '../core/outline.js';
 	import type { Transform } from '../core/transform.js';
 	import { setKymoLayerContext, useKymoScene } from './context.js';
 	import { buildLayerConfigPatch } from './layer-config.js';
+	import { getLayerOrderRegistryOrNull, type LayerOrderEntry } from './layer-order.svelte.js';
 	import type { Scene } from '../render/scene.js';
 
 	let {
@@ -21,6 +22,7 @@
 		outline = undefined,
 		preAnalysis = undefined,
 		visible = undefined,
+		orderId = undefined,
 		children
 	}: {
 		/**
@@ -107,14 +109,28 @@
 		 */
 		visible?: boolean;
 		/**
-		 * Snippet rendered inside the layer's context (no wrapper element is added). Put nested `<Reaction>`
-		 * components (and their optional `<Signal>` children) here so they target this layer by default, or
-		 * render other content where `<Layer>` is placed.
+		 * Optional explicit numeric draw-order override (`OrderId = number`, finite; lower draws earlier/beneath,
+		 * higher later/above; negative and decimal values allowed). When omitted/`undefined`, the layer's order is
+		 * derived from its hidden anchor's document position among the enclosing `<Scene>` layer components
+		 * (`0 = bottom-most`); an explicit value overrides position while the layer still occupies a position index.
+		 * Updating it patches the live layer in place through `setConfig` without removing/recreating or resetting
+		 * config/reactions; removing it falls back to the position index. Mixed explicit and position values sort by
+		 * `(effectiveOrderId, registrationSequence)`; prefer one ownership model per scene.
+		 */
+		orderId?: OrderId;
+		/**
+		 * Snippet rendered inside the layer's context alongside the inert hidden anchor (no wrapper element). Put
+		 * nested `<Reaction>` components (and their optional `<Signal>` children) here so they target this layer by
+		 * default, or render other content where `<Layer>` is placed.
 		 */
 		children?: Snippet;
 	} = $props();
 
 	const sceneContext = useKymoScene();
+	const orderRegistry = getLayerOrderRegistryOrNull();
+	const orderToken = Symbol('kymo-layer');
+	let anchor = $state<HTMLSpanElement | null>(null);
+	let orderEntry = $state.raw<LayerOrderEntry | null>(null);
 	let handle = $state<LayerHandle | null>(null);
 	let registered: {
 		scene: Scene;
@@ -122,19 +138,43 @@
 		id: string | undefined;
 		handle: LayerHandle;
 	} | null = null;
+	let appliedHandle: LayerHandle | null = null;
+	let appliedOrderId: OrderId | undefined = undefined;
+
+	const positionOrder = $derived(orderEntry?.order);
+	const effectiveOrderId = $derived(orderId !== undefined ? orderId : positionOrder);
 
 	function disposeRegistered(): void {
 		const current = registered;
 		registered = null;
 		if (!current) return;
 		if (handle === current.handle) handle = null;
+		if (appliedHandle === current.handle) {
+			appliedHandle = null;
+			appliedOrderId = undefined;
+		}
 		current.handle.remove();
 	}
 
+	// Register the inert layer anchor with the Scene-owned order registry. The token is owned by this component
+	// instance, so it survives type/id changes and keeps position across re-registration. Registration and
+	// reconciliation only run in client effects; SSR emits the inert hidden span below without touching DOM globals.
+	$effect(() => {
+		const element = anchor;
+		const registry = orderRegistry;
+		if (!element || !registry) return;
+		const entry = registry.register(orderToken, element);
+		orderEntry = entry;
+		return () => {
+			if (orderEntry === entry) orderEntry = null;
+			registry.unregister(orderToken);
+		};
+	});
+
 	// Registration lifecycle depends only on the stable identity keys (scene, type, id). Descriptor recomputes
 	// (new params/paint/view/transform objects or spread prop objects) must update the live layer in place through
-	// setConfig below; they must never tear down/re-add it or change its list position. The equality guard also
-	// absorbs over-broad prop invalidation (for example from spread props) without returning an effect cleanup.
+	// setConfig below; they must never tear down/re-add it or change its list position. Order is read untracked
+	// here (provisional/current position or explicit override) so order changes only flow through setConfig.
 	$effect(() => {
 		const scene = sceneContext.scene;
 		const layerType = type;
@@ -150,9 +190,11 @@
 		}
 		disposeRegistered();
 		if (!scene || !layerType) return;
+		const initialOrderId = untrack(() => effectiveOrderId);
 		const created = scene.addLayer({
 			type: layerType,
 			id: requestedId,
+			...(initialOrderId !== undefined ? { orderId: initialOrderId } : {}),
 			view: untrack(() => view),
 			params: untrack(() => params),
 			paint: untrack(() => paint),
@@ -163,7 +205,26 @@
 			visible: untrack(() => visible)
 		});
 		registered = { scene, type: layerType, id: requestedId, handle: created };
+		appliedHandle = created;
+		appliedOrderId = initialOrderId;
 		handle = created;
+	});
+
+	// Apply order changes granularly. The equality guard skips the value already passed at registration (or
+	// previously patched); omitted/undefined leaves the scene's order unchanged. Order patches never re-register
+	// the layer, reset config/reactions or touch GPU resources.
+	$effect(() => {
+		const current = handle;
+		const desired = effectiveOrderId;
+		if (!current) return;
+		if (appliedHandle !== current) {
+			appliedHandle = current;
+			appliedOrderId = desired;
+			return;
+		}
+		if (appliedOrderId === desired) return;
+		appliedOrderId = desired;
+		if (desired !== undefined) current.setConfig({ orderId: desired });
 	});
 
 	// Push reactive prop updates to the live layer. Undefined props are omitted from the patch and leave the
@@ -193,4 +254,5 @@
 	});
 </script>
 
+<span class="kymo-layer-anchor" hidden aria-hidden="true" bind:this={anchor}></span>
 {@render children?.()}

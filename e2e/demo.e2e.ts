@@ -160,9 +160,14 @@ for (const { route, label } of demoRoutes) {
 			const surface = await reactionSurface(page);
 			expect(surface.canvasCount).toBe(1);
 			expect(surface.sceneCount).toBe(1);
-			expect(surface.sceneChildren).toHaveLength(1);
 			expect(surface.sceneChildren[0]).toMatchObject({ tag: 'canvas' });
 			expect(surface.sceneChildren[0]?.classes ?? []).toContain('kymo-canvas');
+			const extraChildren = surface.sceneChildren.slice(1);
+			expect(extraChildren.length).toBeGreaterThan(0);
+			for (const child of extraChildren) {
+				expect(child).toMatchObject({ tag: 'span' });
+				expect(child.classes).toContain('kymo-layer-anchor');
+			}
 			expect(surface.container).toMatchObject({ tag: 'div' });
 			expect(surface.container?.classes ?? []).toContain(
 				route === '/fullscreen' ? 'stage' : 'panel'

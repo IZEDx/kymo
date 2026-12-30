@@ -161,7 +161,7 @@ test.describe('Video Svelte wrapper harness', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('server rendering emits no Video DOM and no video element', async () => {
+	test('server rendering emits only the inert layer anchor and no video element', async () => {
 		const svelteServer = (await viteServer.ssrLoadModule(
 			'svelte/server'
 		)) as SvelteServerModule;
@@ -177,9 +177,15 @@ test.describe('Video Svelte wrapper harness', () => {
 		const closeTags = [...markup.matchAll(/<\/([a-z][a-z0-9-]*)\s*>/g)].map(
 			(match) => match[1]
 		);
-		expect(openTags).toEqual(['div', 'canvas']);
-		expect(closeTags).toEqual(['canvas', 'div']);
+		expect(openTags).toEqual(['div', 'canvas', 'span']);
+		expect(closeTags).toEqual(['canvas', 'span', 'div']);
 		expect(result.body).not.toContain('<video');
+		const anchors = [...markup.matchAll(/<span\b[^>]*class="kymo-layer-anchor"[^>]*>/g)].map(
+			(match) => match[0]
+		);
+		expect(anchors).toHaveLength(1);
+		expect(anchors[0]).toContain('hidden');
+		expect(anchors[0]).toContain('aria-hidden="true"');
 		expect(result.head).toBe('');
 	});
 });

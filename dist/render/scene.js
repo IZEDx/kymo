@@ -1,5 +1,5 @@
 // The three.js Scene engine: one renderer, one frame loop per scene, shared analyzer data, generic layer transform
-// rigs, reactions resolved per layer, lazy per-layer effect targets and strict list-ordered compositing.
+// rigs, reactions resolved per layer, lazy per-layer effect targets and strict orderId-ordered compositing.
 import * as THREE from 'three';
 import { Analyzer } from '../core/analyzer.js';
 import { cloneLayerConfig, createSpectrumViewBinding, resolveLayerPaint, resolveLayerParams, resolveLayerView, syncSpectrumView } from '../core/layer.js';
@@ -12,8 +12,8 @@ import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
 /**
  * Spacing between consecutive layers' three.js `renderOrder` ranges. Layer `index` (in strict render order) uses
  * `base = (index + 1) * LAYER_RENDER_ORDER_STRIDE`; a layer's meshes may use `userData.localOrder` in `0..999`
- * (clamped by the engine) for in-layer draw order, so layer renderOrder ranges never overlap and strict scene list
- * order is preserved.
+ * (clamped by the engine) for in-layer draw order, so layer renderOrder ranges never overlap and strict sorted
+ * layer order is preserved.
  */
 export const LAYER_RENDER_ORDER_STRIDE = 1000;
 /** Stride reserved for a single layer's local draw order inside its {@link LAYER_RENDER_ORDER_STRIDE} range. */
@@ -151,6 +151,17 @@ const EFFECT_FRAGMENT = /* glsl */ `
 function finiteOr(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
+function isValidOrderId(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+function invalidOrderIdError(value, layerId) {
+    const shown = typeof value === 'string'
+        ? JSON.stringify(value)
+        : typeof value === 'number'
+            ? String(value)
+            : typeof value;
+    return new Error(`Invalid orderId for layer "${layerId}": expected a finite number, received ${shown}`);
+}
 /**
  * Normalize per-layer effects from untrusted input: finite/valid fields clamp to their documented ranges with
  * deterministic fallbacks (`blur` `0..100` default `0`, `hue` finite default `0`, `brightness` `-1..1` default `0`,
@@ -196,19 +207,20 @@ function clipAlpha(value) {
  * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
  * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
  * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, and
- * renders visible layers strictly in scene list (Map insertion) order — no backdrop-role or `z` sorting. It applies
- * generic opacity/blend or lazy per-layer effect render-target composites (blur, hue, brightness, saturation) and
- * renders the main scene once. Every layer and composite mesh is forced transparent, depth-test-free and assigned a
- * unique `renderOrder` range (`(index + 1) * LAYER_RENDER_ORDER_STRIDE + localOrder`) so three.js's opaque-first and
- * tie-breaking sorts cannot reorder layers.
+ * renders visible layers strictly by ascending `orderId` (ties broken by ascending registration sequence) — no
+ * type/role or `z` sorting. It applies generic opacity/blend or lazy per-layer effect render-target composites (blur,
+ * hue, brightness, saturation) and renders the main scene once. Every layer and composite mesh is forced transparent,
+ * depth-test-free and assigned a unique `renderOrder` range (`(index + 1) * LAYER_RENDER_ORDER_STRIDE + localOrder`)
+ * so three.js's opaque-first and tie-breaking sorts cannot reorder layers.
  *
  * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
  * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
- * and `dispose()`. Hosts can reorder live layers without recreating them via {@link setLayerOrder}. Per-layer effect
+ * and `dispose()`. Ordering changes in place through `LayerHandle.setConfig({ orderId })` or an explicit `orderId`
+ * on add. Per-layer effect
  * render targets and composite materials are lazily allocated the first time any effect is active for a layer,
  * retained for reuse while the layer lives (even when effects deactivate and the composite mesh is removed from the
  * main scene), and disposed on layer removal or scene disposal. {@link setDebug3D} tilts the camera and separates
- * visible layer rigs and effect composites in depth by list index while preserving strict draw order. Call
+ * visible layer rigs and effect composites in depth by sorted visible index while preserving strict draw order. Call
  * {@link dispose} when done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL
  * context loss pauses frames until restoration; the rAF loop resumes automatically.
  */
@@ -226,6 +238,8 @@ export class Scene {
     #reactions = new Map();
     #reactionCounter = 0;
     #layerCounter = 0;
+    #registrationSequence = 0;
+    #orderedLayersCache = null;
     #width = 1;
     #height = 1;
     #pixelRatio = 1;
@@ -341,14 +355,14 @@ export class Scene {
         });
     }
     /**
-     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in strict scene
-     * list order (as updated by {@link setLayerOrder}), using each layer's resolved transform box/rotation (after
-     * anchors, scale, reactions and resize) and normalized outline options. Returns an empty array when no visible
-     * layer has an outline.
+     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in ascending
+     * effective `orderId` order (ties by registration sequence), using each layer's resolved transform box/rotation
+     * (after anchors, scale, reactions and resize) and normalized outline options. Returns an empty array when no
+     * visible layer has an outline.
      */
     getOutlines() {
         const outlines = [];
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (!live.visible || !live.outline)
                 continue;
             const transform = live.resolvedTransform;
@@ -387,7 +401,7 @@ export class Scene {
     }
     #refreshOutlineCount() {
         let count = 0;
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (live.visible && live.outline)
                 count += 1;
         }
@@ -404,55 +418,18 @@ export class Scene {
         for (const listener of [...this.#outlineListeners])
             listener(outlines);
     }
-    /** Live layer ids in strict scene list order (map insertion order, updated by {@link setLayerOrder}), excluding removed layers. */
+    /** Live layer ids in ascending effective `orderId` order (ties by registration sequence), including hidden layers. */
     get layerIds() {
-        return [...this.#layers.keys()];
+        return this.#orderedLayers().map((live) => live.id);
     }
-    /**
-     * Reorder existing layers in place without removing or recreating them. `ids` must contain every live layer id
-     * exactly once, with no unknown or duplicate ids (strict validation: missing, extra, unknown or duplicate ids
-     * throw and leave order unchanged). Reactions, config, GPU resources, outlines and texture ownership stay
-     * attached to their layers. Updates {@link layerIds}, {@link getOutlines}, the outlines subscription order and
-     * each layer's next-frame three.js `renderOrder`/debug depth immediately (and redraws synchronously when the
-     * scene has already rendered). Throws after {@link dispose}.
-     */
-    setLayerOrder(ids) {
-        if (this.#disposed)
-            throw new Error('Scene is disposed');
-        if (!Array.isArray(ids))
-            throw new Error('setLayerOrder requires an array of layer ids');
-        const list = ids;
-        const seen = new Set();
-        const ordered = [];
-        for (const value of list) {
-            if (typeof value !== 'string' || !this.#layers.has(value)) {
-                throw new Error(`Unknown layer id "${String(value)}"`);
-            }
-            if (seen.has(value))
-                throw new Error(`Duplicate layer id "${value}"`);
-            seen.add(value);
-            ordered.push(value);
+    #orderedLayers() {
+        if (!this.#orderedLayersCache) {
+            this.#orderedLayersCache = [...this.#layers.values()].sort((a, b) => a.orderId - b.orderId || a.registrationSequence - b.registrationSequence);
         }
-        const missing = [];
-        for (const id of this.#layers.keys()) {
-            if (!seen.has(id))
-                missing.push(id);
-        }
-        if (missing.length > 0) {
-            throw new Error(`Missing layer id(s): ${missing.join(', ')}`);
-        }
-        const reordered = new Map();
-        for (const id of ordered) {
-            const live = this.#layers.get(id);
-            if (live)
-                reordered.set(id, live);
-        }
-        this.#layers.clear();
-        for (const [id, live] of reordered)
-            this.#layers.set(id, live);
-        this.#refreshLayerRenderState();
-        this.#emitOutlines();
-        this.#redrawIfRendered();
+        return this.#orderedLayersCache;
+    }
+    #invalidateOrder() {
+        this.#orderedLayersCache = null;
     }
     /** Whether the internal animation loop is currently scheduled/running. */
     get isRunning() {
@@ -511,8 +488,8 @@ export class Scene {
     }
     /**
      * Toggle the debug 3D view: true tilts the orthographic camera toward an angled isometric look and offsets each
-     * visible layer rig (and its effect composite mesh) in world z by its strict list index so layers separate in
-     * depth while still drawing in list order. False restores the exact flat 2D orthographic camera (position
+     * visible layer rig (and its effect composite mesh) in world z by its sorted visible index so layers separate in
+     * depth while still drawing in sorted order. False restores the exact flat 2D orthographic camera (position
      * `(0, 0, 1000)`, identity rotation, bounds `0..width` × `0..height`) and every rig/composite z offset to `0`, so
      * normal rendering is pixel-identical. Resizing while active refits the 3D camera to the canvas and layer stack.
      * The SVG outline overlay should be hidden by the caller while active. No-op after {@link dispose}.
@@ -553,12 +530,14 @@ export class Scene {
     }
     /**
      * Create and mount a layer from `config.type`. Generates a unique id (`<type>-<n>` unless `config.id` is free),
-     * removes any existing `role: 'backdrop'` layer first (role replacement only; draw order stays strict list
-     * order), resolves layer-owned params/paint/view schemas and any shared spectrum view, calls the definition's
+     * resolves layer-owned params/paint/view schemas and any shared spectrum view, calls the definition's
      * `create(context)` and requires its `object` to be a traversable three.js `Object3D` (otherwise disposes it and
      * throws). Registers `config.reactions` and returns a {@link LayerHandle}. Throws after disposal or for an
-     * unknown layer type. The initial transform/effects/visible config is applied to the live layer; later config
-     * changes go through `handle.setConfig`.
+     * unknown layer type. `config.orderId` sets the layer's finite numeric draw-order key (lower draws earlier);
+     * omitted/`undefined` assigns the scene-local registration sequence (monotonically increasing from `0`, never
+     * reused after removal). Invalid runtime values are ignored (falling back to the default) and reported once
+     * through the scene error path with the layer id. The initial transform/effects/visible config is applied to the
+     * live layer; later config changes go through `handle.setConfig`.
      */
     addLayer(config) {
         if (this.#disposed)
@@ -572,14 +551,22 @@ export class Scene {
             id = `${config.type}-${this.#layerCounter + 1}`;
         }
         this.#layerCounter += 1;
-        if (definition.role === 'backdrop') {
-            for (const existing of [...this.#layers.values()]) {
-                if (existing.definition.role === 'backdrop') {
-                    this.removeLayer(existing.id);
-                }
+        const registrationSequence = this.#registrationSequence;
+        this.#registrationSequence += 1;
+        const requestedOrderId = config.orderId;
+        let orderId = registrationSequence;
+        let orderErrorLogged = false;
+        if (requestedOrderId !== undefined) {
+            if (isValidOrderId(requestedOrderId)) {
+                orderId = requestedOrderId;
+            }
+            else {
+                orderErrorLogged = true;
+                this.#report(invalidOrderIdError(requestedOrderId, id), id);
             }
         }
-        const liveConfig = { ...config, id, type: config.type };
+        const liveConfig = { ...config, id, type: config.type, orderId };
+        delete liveConfig.role;
         const context = {
             canvas: this.#canvas,
             renderer: this.#renderer,
@@ -615,6 +602,9 @@ export class Scene {
             object,
             rig,
             config: liveConfig,
+            orderId,
+            registrationSequence,
+            orderErrorLogged,
             rawParams,
             rawPaint,
             rawView,
@@ -633,6 +623,7 @@ export class Scene {
             effectActive: false
         };
         this.#layers.set(id, live);
+        this.#invalidateOrder();
         this.#refreshLayerRenderState();
         this.#refreshOutlineCount();
         if (live.outline)
@@ -647,7 +638,7 @@ export class Scene {
     /**
      * Remove a layer by id (no-op if absent): deletes its reactions, calls the layer instance's `dispose()` (errors
      * are routed through `onError`), disposes any effect render target/material, releases its analyzer spectrum view
-     * and detaches the rig from the scene. Remaining layer insertion order is preserved.
+     * and detaches the rig from the scene. Remaining layers keep their own `orderId` and registration sequence.
      */
     removeLayer(id) {
         const live = this.#layers.get(id);
@@ -671,6 +662,7 @@ export class Scene {
         this.#effectScene.remove(live.rig);
         live.rig.remove(live.object);
         this.#layers.delete(id);
+        this.#invalidateOrder();
         this.#refreshLayerRenderState();
         this.#refreshOutlineCount();
         if (live.outline)
@@ -736,6 +728,23 @@ export class Scene {
         };
     }
     #configure(live, patch) {
+        if (patch.orderId !== undefined) {
+            const requested = patch.orderId;
+            if (isValidOrderId(requested)) {
+                if (requested !== live.orderId) {
+                    live.orderId = requested;
+                    live.config.orderId = requested;
+                    this.#invalidateOrder();
+                    this.#refreshLayerRenderState();
+                    this.#emitOutlines();
+                    this.#redrawIfRendered();
+                }
+            }
+            else if (!live.orderErrorLogged) {
+                live.orderErrorLogged = true;
+                this.#report(invalidOrderIdError(requested, live.id), live.id);
+            }
+        }
         if (patch.params !== undefined) {
             live.config.params = patch.params;
             live.rawParams = resolveLayerParams(live.definition, patch.params);
@@ -802,11 +811,11 @@ export class Scene {
      * Render one frame at wall-clock time `now` in seconds (defaults to `performance.now() / 1000`). Public so tests
      * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
      * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
-     * update hook (isolating per-layer errors through `onError`), renders visible layers strictly in scene list order
-     * (no backdrop-role or `z` sorting), renders layers with active blur/hue/brightness/saturation effects into lazy
-     * per-layer targets and composites them in the main scene, and updates smoothed {@link frameStats}. When debug
-     * 3D is active, visible layers and their composites receive list-index depth offsets and the tilted camera
-     * refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
+     * update hook (isolating per-layer errors through `onError`), renders visible layers strictly in ascending
+     * effective `orderId` order (ties by registration sequence; no type/role or `z` sorting), renders layers with
+     * active blur/hue/brightness/saturation effects into lazy per-layer targets and composites them in the main
+     * scene, and updates smoothed {@link frameStats}. When debug 3D is active, visible layers and their composites
+     * receive sorted visible-index depth offsets and the tilted camera refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
      * of the caller-supplied `now`, which only drives scene `time`/`dt` and the analyzer pull. When called
      * externally, rendering errors propagate unless routed through the internal animation loop's catch-all.
      */
@@ -821,7 +830,7 @@ export class Scene {
         const time = now - this.#startedAt;
         this.#analyzer.pull(now);
         const solved = [];
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (!live.visible)
                 continue;
             let solvedLayer = null;
@@ -900,7 +909,7 @@ export class Scene {
                 this.#scene.add(rig);
         }
         // Hide composites/rigs that are not active this frame after all layers rendered to their targets.
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (!live.visible) {
                 live.rig.visible = false;
                 if (live.effectRuntime?.mesh.parent === this.#scene)
@@ -928,7 +937,7 @@ export class Scene {
     }
     #visibleLayerCount() {
         let count = 0;
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (live.visible)
                 count += 1;
         }
@@ -960,7 +969,7 @@ export class Scene {
     #refreshLayerRenderState() {
         const total = this.#visibleLayerCount();
         let visibleIndex = 0;
-        for (const live of this.#layers.values()) {
+        for (const live of this.#orderedLayers()) {
             if (!live.visible) {
                 this.#applyRenderOrder(live, 0);
                 live.rig.position.z = 0;
@@ -1293,6 +1302,7 @@ export class Scene {
         this.#canvas.removeEventListener('webglcontextrestored', this.#handleContextRestored);
         for (const id of [...this.#layers.keys()])
             this.removeLayer(id);
+        this.#invalidateOrder();
         if (this.#outlineListeners.size > 0) {
             for (const listener of [...this.#outlineListeners])
                 listener([]);

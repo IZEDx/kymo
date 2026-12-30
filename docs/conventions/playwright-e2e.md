@@ -42,7 +42,7 @@ Do not install a second conflicting Playwright skill.
   integration with the shared player's default `'waveform'` buffered tier (no buffered display selector remains) and
   the `/waveform` four-mode showcase. `e2e/video.e2e.ts` mounts the `<Video>` wrapper with a mock scene
   context to cover its `type: 'video'` registration, `src`/params/paint/transform precedence and reactive updates,
-  no DOM output and SSR output.
+  only the inert hidden layer anchor/SSR output (no video element or wrapper DOM).
 - `e2e/debug-outline.e2e.ts` covers the `<Scene debug>` panel (title, full-titlebar toggle wrapping title+caret,
   corner buttons/aria-pressed visible only when expanded, collapse via title text and keyboard with selected corner
   preserved across collapse/expand, collapsed transparent borderless/shadowless/backdrop-less ghost strip hugging
@@ -51,17 +51,21 @@ Do not install a second conflicting Playwright skill.
   corners and preserved across corner switches, `.kymo-debug-layers` visible only expanded) and per-layer outlines
   (solid/dotted/corners across shape and level layers, runtime style/toggle/visibility updates, non-blocking pointer
   events, hidden layers omitted, omitted overlay on routes without outlines) plus SSR debug placeholders/no overlay via
-  the `SceneSsr.svelte` fixture and Vite server. `e2e/strict-order-3d.e2e.ts` uses the `/e2e/fixtures/order-harness.html`
-  real-WebGL fixture to prove strict list order pixels for two radial spectrums and overlapping shapes across
-  `setLayerOrder`/remove-re-add, all four blend modes (`normal`/`add`/`multiply`/`screen`) pixel compositing with zero
-  console/page errors, effect composites and video ripple/backdrop role, plus exact flat pixel restore from
+  the `SceneSsr.svelte` fixture and Vite server (asserting inert hidden layer anchors). `e2e/strict-order-3d.e2e.ts`
+  uses the `/e2e/fixtures/order-harness.html` real-WebGL fixture to prove sorted `orderId` pixels for two radial
+  spectrums and overlapping shapes across `setConfig({ orderId })`/remove-re-add, all four blend modes
+  (`normal`/`add`/`multiply`/`screen`) pixel compositing with zero console/page errors, effect composites, Video
+  ordering/ripple, multiple Videos coexisting with legacy `role` ignored, plus exact flat pixel restore from
   `setDebug3D`; it also drives `/level/` to cover the persisted 3D layers toggle (first open off, pressed
   state/storage, outline hiding, collapse-flat without clearing storage, expand/debug-off restore, reload persistence,
-  order-swap demo), the `debug-harness.html` Svelte fixture for collapsed-start-stored-on flat-until-expanded
+  component-order swap demo), the `debug-harness.html` Svelte fixture for collapsed-start-stored-on flat-until-expanded
   semantics and the `layer-lifecycle-harness.html` fixture proving descriptor/spread prop recomputes update config in
-  place without re-registering or reordering layers. Pure option/geometry/formatting, localStorage helper fallback,
-  engine stats/outlines, renderOrder sequence, `setLayerOrder`, order bookkeeping after remove/re-add, 3D
-  camera/rig-z/fit and effect-composite depth stay in `bun test`.
+  place without re-registering or reordering layers. `e2e/layer-order-svelte.e2e.ts` drives `LayerOrderHarness.svelte`
+  to prove hidden inert anchors, document-order reconciliation on keyed reorders without add/remove, conditional/add/
+  remove, same-id type swap preserving orderId, `orderId` prop override/mixed ownership, independent/nested scenes,
+  Video reordering by component position and SSR anchor output. Pure option/geometry/formatting, localStorage helper
+  fallback, engine stats/outlines, `orderId` sorting/ties/defaults/invalid reporting, renderOrder sequence, order
+  bookkeeping after remove/re-add, 3D camera/rig-z/fit and effect-composite depth stay in `bun test`.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

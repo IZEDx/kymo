@@ -356,10 +356,13 @@ describe('built-in layer paint and view schemas', () => {
         expect(definition).toMatchObject({
             type: 'video',
             name: 'Video',
-            role: 'backdrop',
             cost: 'medium',
             anchors: ['fill']
         });
+        expect('role' in definition).toBe(false);
+        for (const entry of registry.list()) {
+            expect('role' in entry).toBe(false);
+        }
         expect(definition.description).toBeTypeOf('string');
         expect(definition.description).toContain('video');
         expect(definition.description).toContain('gradient fallback');

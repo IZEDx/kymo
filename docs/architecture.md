@@ -37,11 +37,12 @@ Per frame:
    `params`/`paint`/`view`, optional spectral readings, pre-analysis, playhead, signals and waveform helpers.
 3. Layers with active pixel effects (`effects.blur`/`effects.hue`/`effects.brightness`/`effects.saturation`) render
    to a lazy per-layer `WebGLRenderTarget`; a composite shader applies blur, hue rotation, Rec.709 saturation,
-   additive brightness and opacity. All visible layers and effect composites render strictly in scene list (Map
-   insertion) order — never sorted by backdrop role or transform `z` (transform `z` is removed). Each layer/composite
-   is forced transparent and gets `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder,
-0, 999)` (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom `groupOrder` reset to `0`), so
-   three.js opaque/transparent list splitting and ties cannot reorder layers; layer rigs own only local submesh order.
+   additive brightness and opacity. All visible layers and effect composites render strictly in ascending effective
+   `orderId` order (ties by registration sequence) — never sorted by type, role, id or transform `z` (transform `z`
+   is removed). Each layer/composite is forced transparent and gets
+   `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder, 0, 999)`
+   (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom `groupOrder` reset to `0`), so three.js
+   opaque/transparent list splitting and ties cannot reorder layers; layer rigs own only local submesh order.
    The main scene is cleared and rendered once per frame. `Scene.frame(now)`
    measures `frameStats.drawMs`/fps with an internal wall clock independent of caller-supplied `now`; `now` still
    drives scene time/dt and the analyzer playhead. `Scene.getStats()` returns a `SceneStats` snapshot
@@ -241,7 +242,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   opacity and blend mode (`normal`, `add`, `multiply`, `screen`; unknown runtime values fall back to `normal`;
   unsupported `overlay` was removed) are generic layer properties. `z` was removed from `Transform`/`ResolvedTransform`/
   `DEFAULT_TRANSFORM`/`resolveTransform` and `transform:z` reactions (unknown runtime `z` is ignored); draw order is
-  strict scene list order. `ANCHORS`, `presetBox` and `resolveTransform` are pure and shared by every layer.
+  sorted effective `orderId` order. `ANCHORS`, `presetBox` and `resolveTransform` are pure and shared by every layer.
 
 ## Rendering and layers
 
@@ -255,26 +256,29 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   string text/URL defaults such as video `src: ''`, and string `options` arrays marking select/enum controls such
   as text `align`/`verticalAlign` and image `fit`); nested schema objects (such as oscilloscope `trigger`) are
   schema-owned but not represented there. The engine wraps `object` in its transform rig and owns
-  opacity/effects/blend and strict list render order; layers own their geometry, materials, textures and data uploads.
-  `Scene.setLayerOrder(ids: readonly string[])` strictly validates that `ids` is an exact permutation of live layer ids
-  (throws after disposal or for unknown, duplicate or missing ids with order unchanged), reorders existing layers in
-  place preserving config/reactions/resources/outlines, and immediately updates `layerIds`, `getOutlines()`/
-  `subscribeOutlines` order, renderOrder/debug depth and redraws when rendered; removing and re-adding a layer appends
-  it at the end. Ordering is derived only from Map insertion order (there is no stored `order` counter that can collide
-  or go stale after removals/re-adds), and all four blend modes are pixel-correct: `multiply` and `screen` use
-  `THREE.CustomBlending` with explicit RGB/alpha factors on straight-alpha materials, avoiding three's premultiplied
-  `MultiplyBlending` warning while `normal`/`add` use three's standard modes. `LayerDefinition.role` (`'backdrop'`)
-  remains background-slot metadata/replacement (adding a backdrop-role layer removes any existing one) and never affects
-  draw order, including the video layer.
+  opacity/effects/blend and strict `orderId` render order; layers own their geometry, materials, textures and data
+  uploads. `OrderId = number` (finite; negative/decimals valid, strings rejected) is exported from core/`kymo`;
+  `LayerConfig`/`LayerConfigPatch` carry optional `orderId`, `Scene.addLayer` accepts it, and
+  `LayerHandle.setConfig({ orderId })` updates order in place (same value no-op, `undefined` unchanged, invalid runtime
+  values ignored and reported once per layer through `onError`/fallback log with the layer id). Omitted on add assigns
+  a scene-local registration sequence from `0` never reused after removal; equal orderIds tie-break by ascending
+  sequence. `layerIds`, `getOutlines()`/`subscribeOutlines`, `frame()` solve/update/render iteration, renderOrder,
+  effect composites, debug 3D depth and stats all derive from the cached sorted order; hidden layers keep their place
+  and skip rendering. There is no public list-permutation reorder method; callers patch per-layer `orderId` or add with
+  explicit values. `LayerDefinition.role` and automatic backdrop replacement are retired (legacy runtime `role` is
+  dropped; multiple Video/role-tagged layers coexist). All
+  four blend modes are pixel-correct: `multiply` and `screen` use `THREE.CustomBlending` with explicit RGB/alpha
+  factors on straight-alpha materials, avoiding three's premultiplied `MultiplyBlending` warning while
+  `normal`/`add` use three's standard modes.
 - Shared render helpers in `src/lib/render/gfx.ts` are opt-in: `createViewTexture`, `createWaveTexture`,
   `createRampTexture` (uploads LUT only when the resolved ramp key changes), `createShaderMaterial`,
   `createFrameUniforms`, `updateFrameUniforms`, `applyBlendMode`, `applyMaterialState`, `disposeObject` and GLSL
   snippets `VERTEX_SHADER`, `RAMP_GLSL`, `DATA_GLSL`, `LINE_GLSL`. There is no monolithic paint material/GLSL blob.
 - Built-ins:
-    - `video` (type `video`, name `Video`, role `backdrop`, cost `medium`, anchor `fill`; hidden muted looping
+    - `video` (type `video`, name `Video`, cost `medium`, anchor `fill`; hidden muted looping
       `<video>` → `VideoTexture` or animated procedural gradient fallback; ripple/speed/strength/source params;
-      paint gradient/tint; role `backdrop` is replacement metadata only and never affects draw order, so video follows
-      strict list order, one backdrop-role layer at a time). `src` is an
+      paint gradient/tint; an ordinary ordered layer with no backdrop role or special treatment, so it and multiple
+      videos follow the same `orderId`/component-position rules as every layer). `src` is an
       optional editable video-only URL (metadata `{ label: 'Video URL', default: '' }`); validation trims strings and maps omitted,
       blank and non-string input to `''`, which renders the procedural gradient. Video load errors (malformed URL,
       unsupported media, network/CORS) disable the video, keep the gradient fallback and report once through
@@ -367,8 +371,8 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   center, width, height, rotation, style, thickness, color) for visible layers only; the scene tracks an active
   outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate
   initial snapshot plus updates, including removal). `Scene` itself renders no DOM; `<Scene>` in
-  `src/lib/svelte/Scene.svelte` renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`,
-  above canvas and below debug) using pure `buildOutlinePrimitive(s)` path geometry (solid/dotted rects, four
+  `src/lib/svelte/Scene.svelte` renders the canvas, inert hidden per-layer anchors, the non-interactive `aria-hidden`
+  SVG overlay (`pointer-events: none`, above canvas and below debug) using pure `buildOutlinePrimitive(s)` path geometry (solid/dotted rects, four
   corner-bracket L paths, rotation/translation, round-capped dotted dash); the overlay is hidden while the debug 3D
   layers view is active. The `<Scene debug>` panel
   (`debug?: boolean | DebugOptions`) polls `Scene.getStats()` at 4 Hz (`DEBUG_REFRESH_MS = 250`, timer disposed
@@ -391,7 +395,7 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   and notifies `<Scene>` to hide the outline overlay; collapsing, debug off or unmount restores flat rendering without
   clearing storage, and expanding/reopening restores it. Engine 3D mode tilts the orthographic camera to an angled
   isometric view, fits the canvas plus depth stack on resize and offsets visible layer rigs (effect composites included)
-  in world z by list index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered around 0) while
+  in world z by sorted visible index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered around 0) while
   keeping strict render order; `setDebug3D(false)` restores the exact flat camera and `z = 0` (pixel-identical).
   `DebugOptions.style` is a
   reactive inline style passthrough and `class` appends to `.kymo-debug-panel`; corner-aware CSS variables
@@ -409,12 +413,24 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
 - `Scene.svelte` creates/disposes the render `Scene` in an effect and provides a reactive context (`scene` getter,
   `analyzer`, `useKymoScene`, `useKymoAnalyzer`). Its `preAnalysis` effect reads both `preAnalysis` and reactive
   `analyzer`: a defined pre-analysis override re-applies on analyzer swaps, `null` clears it, and `undefined` leaves
-  the analyzer's existing value untouched. `Layer.svelte` registers a layer only when the stable `(scene, type, id)`
-  keys change (equality-guarded so descriptor/spread prop recomputation cannot tear down/re-add it or alter list
-  order), pushes all reactive config/descriptor updates through `LayerHandle.setConfig` in place, disposes only on
-  unmount/key change, and provides a layer context to children. Hosts reorder layers imperatively with
-  `Scene.setLayerOrder(ids)` (rack top row = first id = bottom-most); keyed-list remounts are not an ordering
-  mechanism. Reactive config props are uniform: `undefined`/omitted leaves
+  the analyzer's existing value untouched. `<Scene>` also owns one internal `LayerOrderRegistry`
+  (`src/lib/svelte/layer-order.svelte.ts`) provided via internal context, independent of render-`Scene` rebuilds and
+  isolated per Scene instance; it attaches a client-only `MutationObserver` (`childList`, `subtree`) to the scene root
+  and coalesces document-order reconciliation into a microtask, sorting registered anchors with
+  `compareDocumentPosition` and assigning reactive position indices `0..n-1`. Every `<Layer>` (all typed wrappers
+  delegate to it) emits one inert hidden `<span class="kymo-layer-anchor" hidden aria-hidden="true">` alongside its
+  children; the component instance owns a stable token/anchor, registers it on mount and unregisters on destroy, and
+  uses a dedicated equality-guarded effect to send changed effective order through `LayerHandle.setConfig({ orderId })`.
+  `Layer.svelte` registers a layer only when the stable `(scene, type, id)` keys change (equality-guarded so
+  descriptor/spread prop recomputation, keyed moves, same-id type swaps or order changes cannot tear down/re-add it or
+  alter list order; it reads order untracked at registration), pushes all reactive config/descriptor updates through
+  `LayerHandle.setConfig` in place, disposes only on unmount/key change, and provides a layer context to children.
+  Optional `orderId` prop on `<Layer>` and every wrapper overrides position reactively (effective `orderId` = explicit
+  prop if given else position index; mixed values sort by `(effectiveOrderId, registrationSequence)`, recommend one
+  ownership model per scene). Keyed component order is draw order (first child = bottom-most = first rack row), with
+  no host sync or remounts needed; wrappers inside components/snippets, nested/multiple scenes and out-of-order
+  mount/unmount work by anchors, and SSR emits inert anchors without touching DOM globals. `Scene` itself renders no
+  DOM. Reactive config props are uniform: `undefined`/omitted leaves
   the current value unchanged on updates (and uses defaults or inherits analyzer pre-analysis on creation); `{}` for
   `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override,
   and returning it to `undefined` after an override does not restore analyzer inheritance (rebuild the layer).
@@ -462,8 +478,8 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   `/level`. The `/text` route shows gradient, palette and energy-reacted text layers, `/image` shows rounded,
   shadowed image samples and `/level` shows level/shape primitives plus the `<Scene debug>` panel, an outline demo
   (solid shape, dotted horizontal level, runtime-controlled corners/solid/dotted vertical level with toggle, style
-  select, visibility and debug on/off/offset/row controls) and two overlapping shapes swapped with
-  `scene.setLayerOrder(ids)`, with stable `data-testid` hooks; the debug panel's 3D layers toggle and outline hiding
+  select, visibility and debug on/off/offset/row controls) and two overlapping shapes swapped by reordering their
+  keyed components, with stable `data-testid` hooks; the debug panel's 3D layers toggle and outline hiding
   are wired through the real component route. The root layout
   (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar containing the brand, the
   `<nav aria-label="Demos">` links (active state from `$app/state` `page.url.pathname` with `aria-current="page"`) and
@@ -540,7 +556,3 @@ Planned and deferred features; none are implemented yet:
 
 - **Native rotation reaction mode.** Add a built-in rotation/hue-rotation reaction mode so applications driving
   rotation or hue targets do not reimplement wrap-aware angle composition.
-- **Layer ordering via `orderId` and Svelte component position.** Replace imperative `Scene.setLayerOrder(ids)` with
-  per-layer numeric `orderId` draw ordering and automatic Svelte wrapper ordering derived from layer component position
-  among `<Scene>` children, with type/role-neutral ordering (including Video) and purely descriptive backdrop-role
-  metadata; see [specs/layer-ordering.md](specs/layer-ordering.md).

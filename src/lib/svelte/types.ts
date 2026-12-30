@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte';
 import type { PreAnalysis } from '../analysis/index.js';
-import type { EffectInput, LayerConfig, LayerRegistry } from '../core/layer.js';
+import type { EffectInput, LayerConfig, LayerRegistry, OrderId } from '../core/layer.js';
 import type { OutlineInput } from '../core/outline.js';
 import type { DebugOptions } from './debug.js';
 import type { Color, ColorInput, Gradient, Palette } from '../core/paint.js';
@@ -47,7 +47,8 @@ export type PartialConfig<T> = T extends Color | Gradient
 /**
  * Shared props for the generic `<Layer>` component and the base of the layer wrapper props. Describes one layer
  * instance registered with the nearest `<Scene>`: `type` and `id` changes rebuild the layer, while other props
- * update the live layer in place.
+ * update the live layer in place. `<Layer>` and wrappers emit one inert hidden `span.kymo-layer-anchor` for
+ * component-position ordering (no wrapper element around children); `orderId` optionally overrides position.
  */
 export type LayerProps = {
 	/**
@@ -133,6 +134,15 @@ export type LayerProps = {
 	 */
 	visible?: boolean;
 	/**
+	 * Optional explicit numeric draw-order override (`OrderId = number`, finite; lower draws earlier/beneath, higher
+	 * draws later/above; negative and decimal values allowed). When omitted/`undefined`, order is derived from this
+	 * component's hidden anchor position among the enclosing `<Scene>` layer components (`0 = bottom-most`). An
+	 * explicit value overrides position while the layer still occupies a position index; updating it patches the
+	 * live layer in place without re-registering, resetting config/reactions or remounting. Mixed explicit and
+	 * position values sort by `(effectiveOrderId, registrationSequence)`; prefer one ownership model per scene.
+	 */
+	orderId?: OrderId;
+	/**
 	 * Snippet rendered inside the layer's context (no wrapper element is added). Put nested `<Reaction>`
 	 * components (and their optional `<Signal>` children) here so they target this layer by default, or render
 	 * other content where `<Layer>` is placed.
@@ -144,7 +154,8 @@ export type LayerProps = {
  * Shared props accepted by the built-in layer wrapper components (`Video`, `Image`, `Level`, `Shape`, `Text`,
  * `Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`).
  * Wrappers fix `type` to their built-in layer, narrow `params`/`paint`/`view` to their layer schemas, and omit
- * `type`; every other prop mirrors `<Layer>` and has the same reactive/rebuild semantics.
+ * `type`; every other prop mirrors `<Layer>` and has the same reactive/rebuild semantics. Wrappers delegate to
+ * `<Layer>` and add no wrapper DOM beyond its inert hidden anchor.
  */
 export type WrapperLayerProps = {
 	/**
@@ -225,6 +236,15 @@ export type WrapperLayerProps = {
 	 */
 	visible?: boolean;
 	/**
+	 * Optional explicit numeric draw-order override (`OrderId = number`, finite; lower draws earlier/beneath, higher
+	 * draws later/above; negative and decimal values allowed). When omitted/`undefined`, order is derived from this
+	 * component's hidden anchor position among the enclosing `<Scene>` layer components (`0 = bottom-most`). An
+	 * explicit value overrides position while the layer still occupies a position index; updating it patches the
+	 * live layer in place without re-registering, resetting config/reactions or remounting. Mixed explicit and
+	 * position values sort by `(effectiveOrderId, registrationSequence)`; prefer one ownership model per scene.
+	 */
+	orderId?: OrderId;
+	/**
 	 * Snippet rendered inside the layer's context (no wrapper element is added). Put nested `<Reaction>`
 	 * components (and their optional `<Signal>` children) here so they target this layer by default, or render
 	 * other content where the wrapper is placed.
@@ -300,8 +320,9 @@ export type SceneProps = {
 	style?: string;
 	/**
 	 * Snippet rendered inside the scene wrapper after the `<canvas>` (which is labelled `Kymo visualizer`). Put
-	 * `<Layer>`/wrapper components here (they render no DOM and register through context) or overlay markup;
-	 * snippets receive the scene context set by `<Scene>`.
+	 * `<Layer>`/wrapper components here (each renders one inert hidden anchor and registers through context) or
+	 * overlay markup; snippets receive the scene context set by `<Scene>`. Layer draw order follows component
+	 * position (ascending document order of anchors), with an optional per-layer `orderId` prop override.
 	 */
 	children?: Snippet;
 };
@@ -643,7 +664,7 @@ export type MediaAnalyzerBinding = {
 	readonly error: Error | null;
 };
 
-export type { LayerConfig };
+export type { LayerConfig, OrderId };
 
 export type {
 	DebugCorner,

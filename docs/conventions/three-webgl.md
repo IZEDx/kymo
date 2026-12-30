@@ -63,11 +63,14 @@ Follow the installed three.js release and `@types/three` for API details.
   all paint colors/opacity and view range in the key). User text follows the same cached-canvas pattern: keep a white
   glyph mask keyed on box size, DPR, content, typography and alignment, tint it through the resolved foreground ramp in
   the shader so paint color/gradient/opacity updates do not repaint the canvas, and dispose the canvas texture,
-  material and geometry with the layer. No DOM/SVG overlays where the single-canvas contract matters. The two allowed
-  exceptions live in the `<Scene>` wrapper, not layers: the non-interactive `aria-hidden` SVG outline layer driven
-  by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure paths in `src/lib/core/outline.ts`), and
-  the `<Scene debug>` stats panel (inline SVG chrome only; no Lucide/icon package in `src/lib/**`). Both use CSS
-  overlays above the canvas (outline below debug) and must never capture pointer events or alter layer rendering.
+  material and geometry with the layer. No DOM/SVG visual overlays where the single-canvas contract matters. The
+  allowed exceptions live in the `<Scene>` wrapper, not layer rendering: the non-interactive `aria-hidden` SVG
+  outline layer driven by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure paths in
+  `src/lib/core/outline.ts`), the `<Scene debug>` stats panel (inline SVG chrome only; no Lucide/icon package in
+  `src/lib/**`) and one inert hidden `<span class="kymo-layer-anchor" hidden aria-hidden="true">` per mounted
+  `<Layer>` used only as the document-position signal for Svelte order (no layout, pointer, focus or a11y role). The
+  overlay exceptions use CSS above the canvas (outline below debug) and must never capture pointer events or alter
+  layer rendering.
   `Scene.getStats()` is the debug data seam: frame stats remain wall-clock draw-time-smoothed (`fps = 1000 / drawMs`)
   and renderer counters/string come from `WebGLRenderer.info` and `WEBGL_debug_renderer_info`; the panel polls it at
   `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes. The panel's expanded `.kymo-debug-layers` toggle
@@ -88,19 +91,23 @@ Follow the installed three.js release and `@types/three` for API details.
   falling back to per-frame `readyState >= 2` updates, respect same-origin/CORS, and leave fetching/transcoding to the
   application. Report a video load error once through the layer error path while keeping the procedural fallback
   rendering. Do not filter the whole canvas with CSS for a per-layer effect.
-- Draw order is strictly the scene layer list/Map insertion order for every layer type, blend mode, effect composite
-  and material; there is no transform `z` (removed from `Transform`/`ResolvedTransform`/`DEFAULT_TRANSFORM`/
-  `resolveTransform` and `transform:z` reactions; unknown runtime `z` ignored) and no backdrop-role ordering (role is
-  replacement metadata only, video follows list order). `Scene.frame()` renders visible layers in list order; every
-  rig/composite is forced transparent and gets `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE +
-clamp(userData.localOrder, 0, 999)` (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom
-  `groupOrder` reset to `0`), with effect composites sharing their layer's base order; this prevents three.js's
-  opaque-before-transparent split and renderOrder/z/material ties from reordering layers. `Scene.setLayerOrder(ids:
-readonly string[])` performs strict exact-permutation validation (throws after disposal or for unknown/duplicate/
-  missing ids with order unchanged), reorders existing layers in place preserving config/reactions/resources/outlines,
-  and immediately updates `layerIds`, outlines/subscriptions, renderOrder/debug depth and redraws when rendered.
+- Draw order is strictly ascending effective `orderId` (ties by ascending registration sequence) for every layer
+  type, blend mode, effect composite and material; there is no transform `z` (removed from
+  `Transform`/`ResolvedTransform`/`DEFAULT_TRANSFORM`/`resolveTransform` and `transform:z` reactions; unknown runtime
+  `z` ignored) and no type/role/id sorting. `OrderId = number` (finite numbers; negative/decimal valid, strings
+  rejected) lives on `LayerConfig`/`LayerConfigPatch`, `Scene.addLayer` and `LayerHandle.setConfig({ orderId })`
+  (in-place, same-value no-op, `undefined` unchanged, invalid runtime values ignored and reported once per layer via
+  the scene error path with layer id; never throw from frames). Omitted add assigns the scene-local registration
+  sequence from `0` never reused after removal; remove/re-add appends by default or returns to an explicit numeric
+  slot. `Scene.frame()` solves/updates and renders visible layers in sorted order; every rig/composite is forced
+  transparent and gets `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(userData.localOrder, 0, 999)`
+  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, hidden layers skipped, custom `groupOrder` reset
+  to `0`), with effect composites sharing their layer's base order; `layerIds`, outlines/subscriptions, debug 3D
+  depth and redraws follow the same cached sorted helper. There is no public list-permutation reorder method; patch
+  `orderId` or add with an explicit value. Video and multiple Videos are ordinary ordered layers (the backdrop role
+  and automatic replacement are retired; legacy runtime `role` is ignored/dropped).
 - The debug 3D layers view (`Scene.setDebug3D(enabled: boolean): void`, `get debug3D`) tilts/refits the orthographic
-  camera and offsets visible rigs plus effect composites in world z by strict list index (`spacing =
+  camera and offsets visible rigs plus effect composites in world z by sorted visible index (`spacing =
 min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered on 0) while preserving render order; effect targets
   render flat with a dedicated 2D camera so only the composite mesh carries depth. Turning it off restores the exact
   flat camera (`position (0,0,1000)`, identity rotation, `0..W` × `0..H`, near `0.1`, far `5000`) and `z = 0` so

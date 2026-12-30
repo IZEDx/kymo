@@ -17,9 +17,9 @@ type $$ComponentProps = Omit<WrapperLayerProps, 'params' | 'paint' | 'view'> & {
      * string or failed load uses the procedural fallback). Omitted/`undefined` uses defaults on creation and
      * leaves the current params unchanged on updates; `{}` resets to defaults. The wrapper `src` prop
      * overrides `params.src` only when explicitly provided (including explicit `''`). Numeric leaves can be
-     * targeted by reactions with `param:<path>` and changes update the live layer without recreating it.
-     * The video layer always sorts below data layers (backdrop role) and a scene keeps only one such layer, so
-     * adding another removes the existing one.
+     * targeted by reactions with `param:<path>` and changes update the live layer without recreating it. Video is
+     * ordered like every other layer by component position (or an explicit `orderId` prop); it has no backdrop
+     * role or special sorting, and multiple `<Video>` layers are allowed in one scene.
      */
     params?: PartialConfig<VideoParams>;
     /**

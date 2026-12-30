@@ -1,7 +1,7 @@
 import * as actualThree from 'three';
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { Analyzer } from '../core/analyzer.js';
-import { LayerRegistry, type LayerDefinition } from '../core/layer.js';
+import { LayerRegistry, type LayerConfig, type LayerDefinition } from '../core/layer.js';
 import type { LayerOutlineGeometry } from '../core/outline.js';
 
 const createdRenderers: FakeWebGLRenderer[] = [];
@@ -138,13 +138,8 @@ await mock.module('three', () => ({
 	WebGLRenderer: FakeWebGLRenderer
 }));
 
-const {
-	Scene,
-	createSceneStats,
-	describeRenderer,
-	LAYER_RENDER_ORDER_STRIDE,
-	LAYER_LOCAL_ORDER_MAX
-} = await import('./scene.js');
+const { Scene, createSceneStats, describeRenderer, LAYER_RENDER_ORDER_STRIDE } =
+	await import('./scene.js');
 
 beforeAll(() => {
 	Object.defineProperty(globalThis, 'ResizeObserver', {
@@ -379,7 +374,7 @@ describe('Scene outline geometry exposure', () => {
 });
 
 describe('Scene strict render order and 3D debug view', () => {
-	function makeOrderRegistry(localOrders: number[], options: { role?: 'backdrop' } = {}) {
+	function makeOrderRegistry(localOrders: number[], options: { updates?: string[] } = {}) {
 		const registry = new LayerRegistry();
 		const objects: actualThree.Group[] = [];
 		localOrders.forEach((localOrder, index) => {
@@ -387,7 +382,6 @@ describe('Scene strict render order and 3D debug view', () => {
 				type: `layer-${index}`,
 				name: `Layer ${index}`,
 				defaults: {},
-				role: options.role && index > 0 ? options.role : undefined,
 				create() {
 					const group = new actualThree.Group();
 					const material = new actualThree.MeshBasicMaterial({ transparent: false });
@@ -400,7 +394,9 @@ describe('Scene strict render order and 3D debug view', () => {
 					objects.push(group);
 					return {
 						object: group,
-						update() {},
+						update(frame) {
+							options.updates?.push(frame.layerId);
+						},
 						dispose() {
 							mesh.geometry.dispose();
 							material.dispose();
@@ -421,173 +417,267 @@ describe('Scene strict render order and 3D debug view', () => {
 		});
 	}
 
-	test('renders strictly in list order, forces transparency and keeps renderOrder ranges separated', () => {
+	test('orders by ascending orderId with registration-sequence defaults and ties', () => {
 		createdRenderers.length = 0;
-		const { registry, objects } = makeOrderRegistry([5, 1500, -20]);
+		const { registry, objects } = makeOrderRegistry([5, 1500, -20, 0, 0, 0]);
+		const errors: unknown[] = [];
 		const scene = new Scene({
 			canvas: makeCanvas(320, 180),
 			analyzer: makeAnalyzer(),
 			registry,
-			autoStart: false
+			autoStart: false,
+			onError: (error) => errors.push(error)
 		});
+		expect((scene as unknown as Record<string, unknown>).setLayerOrder).toBeUndefined();
 		const snapshots: LayerOutlineGeometry[][] = [];
 		const unsubscribe = scene.subscribeOutlines((outlines) => snapshots.push(outlines));
-		scene.addLayer({ type: 'layer-0', id: 'a', outline: true });
+
+		const a = scene.addLayer({ type: 'layer-0', id: 'a', outline: true });
 		scene.addLayer({ type: 'layer-1', id: 'b', outline: true });
 		scene.addLayer({ type: 'layer-2', id: 'c', outline: true });
-
-		expect(LAYER_RENDER_ORDER_STRIDE).toBe(1000);
-		expect(LAYER_LOCAL_ORDER_MAX).toBe(999);
+		// Default registration sequence 0, 1, 2.
+		expect(scene.layerIds).toEqual(['a', 'b', 'c']);
+		// Negative and decimal explicit values sort ascending; ties break by registration sequence.
+		scene.addLayer({ type: 'layer-3', id: 'd', outline: true, orderId: -2 });
+		scene.addLayer({ type: 'layer-4', id: 'e', outline: true, orderId: 0.5 });
+		scene.addLayer({ type: 'layer-5', id: 'f', outline: true, orderId: 0 });
+		expect(scene.layerIds).toEqual(['d', 'a', 'f', 'e', 'b', 'c']);
+		expect(scene.getOutlines().map((entry) => entry.layerId)).toEqual([
+			'd',
+			'a',
+			'f',
+			'e',
+			'b',
+			'c'
+		]);
+		expect(snapshots.at(-1)?.map((entry) => entry.layerId)).toEqual([
+			'd',
+			'a',
+			'f',
+			'e',
+			'b',
+			'c'
+		]);
 
 		scene.frame(1);
-		const base0 = LAYER_RENDER_ORDER_STRIDE;
-		expect(objects[0]?.children[0]?.renderOrder).toBe(base0 + 5);
-		expect(objects[1]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE + 999);
-		expect(objects[2]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE);
-		const meshLess0 = objects[0]?.children[0] as actualThree.Mesh;
-		const meshLess1 = objects[1]?.children[0] as actualThree.Mesh;
-		const meshLess2 = objects[2]?.children[0] as actualThree.Mesh;
-		expect(meshLess0.material).toMatchObject({ transparent: true });
-		expect(meshLess1.material).toMatchObject({ transparent: true });
-		expect(meshLess2.material).toMatchObject({ transparent: true });
-		expect((meshLess0 as actualThree.Object3D & { groupOrder?: number }).groupOrder).toBe(0);
+		expect(objects[0]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE + 5);
+		expect(objects[1]?.children[0]?.renderOrder).toBe(5 * LAYER_RENDER_ORDER_STRIDE + 999);
+		expect(objects[2]?.children[0]?.renderOrder).toBe(6 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[3]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[4]?.children[0]?.renderOrder).toBe(4 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[5]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[0]?.children[0]).toMatchObject({ material: { transparent: true } });
+		expect(
+			(objects[0]?.children[0] as actualThree.Object3D & { groupOrder?: number }).groupOrder
+		).toBe(0);
 
-		// Render list order matches map order on every frame.
-		const mainCall = FakeWebGLRenderer.last?.renderCalls.at(-1);
-		expect(mainCall?.scene).toBeDefined();
-		expect(mainCall?.camera).toBeInstanceOf(actualThree.OrthographicCamera);
-
-		// setLayerOrder reverses in place and updates ids, outlines and renderOrder immediately.
-		const outlineOrderBefore = snapshots.at(-1)?.map((entry) => entry.layerId);
-		expect(outlineOrderBefore).toEqual(['a', 'b', 'c']);
-		scene.setLayerOrder(['c', 'a', 'b']);
-		expect(scene.layerIds).toEqual(['c', 'a', 'b']);
-		expect(scene.getOutlines().map((entry) => entry.layerId)).toEqual(['c', 'a', 'b']);
-		expect(snapshots.at(-1)?.map((entry) => entry.layerId)).toEqual(['c', 'a', 'b']);
-		expect(meshLess2.renderOrder).toBe(LAYER_RENDER_ORDER_STRIDE);
-		expect(meshLess0.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE + 5);
-		expect(meshLess1.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE + 999);
-
-		// Invalid reorders throw and leave order intact.
-		expect(() => scene.setLayerOrder(['c', 'a'])).toThrow('Missing layer id(s): b');
-		expect(() => scene.setLayerOrder(['c', 'a', 'a', 'b'])).toThrow('Duplicate layer id "a"');
-		expect(() => scene.setLayerOrder(['c', 'a', 'b', 'x'])).toThrow('Unknown layer id "x"');
-		expect(scene.layerIds).toEqual(['c', 'a', 'b']);
-
-		// Remove/re-add appends to the end (strict list order), not the old position; ordering is derived from
-		// the Map with no stale/duplicate bookkeeping.
+		// Order patches update in place, preserve identity and immediately refresh ids/outlines/renderOrder.
+		const before = scene.getOutlines();
+		const snapshotCount = snapshots.length;
+		a.setConfig({ orderId: 99 });
+		expect(scene.layerIds).toEqual(['d', 'f', 'e', 'b', 'c', 'a']);
+		expect(scene.getOutlines().map((entry) => entry.layerId)).toEqual([
+			'd',
+			'f',
+			'e',
+			'b',
+			'c',
+			'a'
+		]);
+		expect(snapshots.length).toBeGreaterThan(snapshotCount);
+		expect(before.map((entry) => entry.layerId)).toEqual(['d', 'a', 'f', 'e', 'b', 'c']);
+		expect(objects[0]?.children[0]?.renderOrder).toBe(6 * LAYER_RENDER_ORDER_STRIDE + 5);
+		// Same value is a no-op (no outline emission); undefined leaves order unchanged.
+		const afterReorderCount = snapshots.length;
+		a.setConfig({ orderId: 99 });
+		a.setConfig({ orderId: undefined });
+		expect(snapshots.length).toBe(afterReorderCount);
+		expect(scene.layerIds).toEqual(['d', 'f', 'e', 'b', 'c', 'a']);
+		// Removing and re-adding without an explicit orderId gets a fresh default sequence at the end.
 		scene.removeLayer('c');
-		scene.addLayer({ type: 'layer-0', id: 'c' });
-		expect(scene.layerIds).toEqual(['a', 'b', 'c']);
-		scene.frame(2);
-		expect(objects[0]?.children[0]?.renderOrder).toBe(LAYER_RENDER_ORDER_STRIDE + 5);
-		expect(objects[1]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE + 999);
-		expect(objects[3]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE + 5);
-		// Repeated remove/re-add cycles stay deterministic and contiguous.
-		scene.removeLayer('a');
-		scene.removeLayer('b');
-		scene.addLayer({ type: 'layer-1', id: 'a' });
-		scene.addLayer({ type: 'layer-2', id: 'b' });
-		expect(scene.layerIds).toEqual(['c', 'a', 'b']);
-		scene.setLayerOrder(['b', 'c', 'a']);
-		expect(scene.layerIds).toEqual(['b', 'c', 'a']);
+		scene.addLayer({ type: 'layer-0', id: 'c', outline: true });
+		expect(scene.layerIds).toEqual(['d', 'f', 'e', 'b', 'c', 'a']);
+		// Re-adding with an explicit orderId returns to that numeric slot.
+		scene.removeLayer('d');
+		scene.addLayer({ type: 'layer-3', id: 'd', orderId: -2 });
+		expect(scene.layerIds).toEqual(['d', 'f', 'e', 'b', 'c', 'a']);
 
 		unsubscribe();
 		scene.dispose();
-		expect(() => scene.setLayerOrder(['a'])).toThrow('Scene is disposed');
+		expect(errors).toEqual([]);
 	});
 
-	test('backdrop role still replaces the previous backdrop but never affects draw order', () => {
+	test('ignores invalid runtime orderIds, reports once per layer and never throws', () => {
 		createdRenderers.length = 0;
-		const { registry, objects } = makeOrderRegistry([0, 0, 0], { role: 'backdrop' });
+		const { registry } = makeOrderRegistry([0, 0, 0]);
+		const errors: Array<{ error: unknown; layerId?: string }> = [];
 		const scene = new Scene({
 			canvas: makeCanvas(320, 180),
 			analyzer: makeAnalyzer(),
 			registry,
-			autoStart: false
+			autoStart: false,
+			onError: (error, layerId) => errors.push({ error, layerId })
 		});
-		scene.addLayer({ type: 'layer-0', id: 'normal-a' });
-		scene.addLayer({ type: 'layer-1', id: 'backdrop-1' });
-		scene.addLayer({ type: 'layer-2', id: 'backdrop-2' });
-		expect(scene.layerIds).toEqual(['normal-a', 'backdrop-2']);
-		scene.frame(1);
-		// The backdrop layer is last in the list and receives the higher renderOrder (not sorted first).
-		expect(objects[0]?.children[0]?.renderOrder).toBe(LAYER_RENDER_ORDER_STRIDE);
-		expect(objects[2]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
+		const first = scene.addLayer({ type: 'layer-0', id: 'ok' });
+		const invalidAdd = scene.addLayer({
+			type: 'layer-1',
+			id: 'bad-add',
+			orderId: '5' as unknown as number
+		});
+		// Invalid add falls back to the default registration sequence (1) after ok (0).
+		expect(scene.layerIds).toEqual(['ok', 'bad-add']);
+		expect(errors).toHaveLength(1);
+		expect(errors[0]?.layerId).toBe('bad-add');
+		expect(String(errors[0]?.error)).toContain('Invalid orderId');
+		const validAdd = scene.addLayer({ type: 'layer-2', id: 'third', orderId: 0 });
+		expect(scene.layerIds).toEqual(['ok', 'third', 'bad-add']);
+
+		// Invalid patches are ignored (current order unchanged), reported once, and never throw.
+		invalidAdd.setConfig({ orderId: Number.NaN });
+		invalidAdd.setConfig({ orderId: Number.POSITIVE_INFINITY });
+		expect(errors).toHaveLength(1);
+		expect(scene.layerIds).toEqual(['ok', 'third', 'bad-add']);
+		// A layer that started valid reports its first invalid patch once, then stays silent.
+		first.setConfig({ orderId: 'nope' as unknown as number });
+		first.setConfig({ orderId: Number.NEGATIVE_INFINITY });
+		expect(errors).toHaveLength(2);
+		expect(errors[1]?.layerId).toBe('ok');
+		expect(scene.layerIds).toEqual(['ok', 'third', 'bad-add']);
+		// A valid update afterwards still works in place.
+		validAdd.setConfig({ orderId: -1 });
+		expect(scene.layerIds).toEqual(['third', 'ok', 'bad-add']);
 		scene.dispose();
 	});
 
-	test('effect composites share the layer renderOrder range and debug 3D z offset', () => {
+	test('video and legacy role metadata never remove layers or affect ordering', () => {
 		createdRenderers.length = 0;
-		const { registry, objects } = makeOrderRegistry([0, 0]);
+		const { registry } = makeOrderRegistry([0, 0, 0]);
 		const scene = new Scene({
 			canvas: makeCanvas(320, 180),
 			analyzer: makeAnalyzer(),
 			registry,
 			autoStart: false
 		});
-		scene.addLayer({ type: 'layer-0', id: 'plain' });
+		const roleA = scene.addLayer({
+			type: 'layer-0',
+			id: 'video-a',
+			orderId: 2,
+			role: 'backdrop'
+		} as unknown as LayerConfig);
+		scene.addLayer({ type: 'layer-1', id: 'video-b', orderId: 0 });
 		scene.addLayer({
+			type: 'layer-2',
+			id: 'video-c',
+			orderId: 1,
+			role: 'backdrop'
+		} as unknown as LayerConfig);
+		// Multiple role-tagged/video layers coexist; legacy runtime role is dropped/ignored.
+		expect(scene.layerIds).toEqual(['video-b', 'video-c', 'video-a']);
+		roleA.setConfig({ orderId: -10 });
+		expect(scene.layerIds).toEqual(['video-a', 'video-b', 'video-c']);
+		scene.dispose();
+	});
+
+	test('frame update order, effect composites and debug 3D depth follow sorted orderId', () => {
+		createdRenderers.length = 0;
+		const updates: string[] = [];
+		const { registry, objects } = makeOrderRegistry([0, 0, 0], { updates });
+		const scene = new Scene({
+			canvas: makeCanvas(320, 180),
+			analyzer: makeAnalyzer(),
+			registry,
+			autoStart: false
+		});
+		const plain = scene.addLayer({ type: 'layer-0', id: 'plain', orderId: 10 });
+		const effected = scene.addLayer({
 			type: 'layer-1',
 			id: 'effected',
+			orderId: 0,
 			effects: { brightness: 0.25 }
 		});
-		expect(scene.debug3D).toBe(false);
+		scene.addLayer({ type: 'layer-2', id: 'hidden', orderId: 5, visible: false });
+		scene.setDebug3D(true);
 		scene.frame(1);
+		expect(updates).toEqual(['effected', 'plain']);
 		const mainCall = FakeWebGLRenderer.last?.renderCalls.at(-1);
 		const composites = compositeMeshes(mainCall?.scene);
 		expect(composites).toHaveLength(1);
 		const composite = composites[0];
-		expect(composite.material).toMatchObject({ transparent: true });
-		expect(composite.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
-		expect(composite.position.z).toBe(0);
-		expect(objects[1]?.parent?.position.z).toBe(0);
-
-		scene.setDebug3D(true);
-		expect(scene.debug3D).toBe(true);
-		scene.frame(2);
-		const debugCall = FakeWebGLRenderer.last?.renderCalls.at(-1);
-		const debugCamera = debugCall?.camera as actualThree.OrthographicCamera;
-		// 3D camera is tilted and refitted, unlike the flat identity-quaternion 2D camera.
-		expect(debugCamera.position.z).toBeGreaterThan(0);
-		expect(debugCamera.quaternion.w).toBeLessThan(1);
-		// Later list layer gets greater depth (positive z), and the composite follows its layer.
-		const zPlain = objects[0]?.parent?.position.z ?? 0;
+		expect(composite.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+		// Hidden layer is skipped for visible renderOrder indices and depth.
+		expect(objects[1]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[0]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
 		const zEffected = objects[1]?.parent?.position.z ?? 0;
-		expect(zEffected).toBeGreaterThan(zPlain);
+		const zPlain = objects[0]?.parent?.position.z ?? 0;
+		expect(zPlain).toBeGreaterThan(zEffected);
 		expect(composite.position.z).toBeCloseTo(zEffected, 5);
-		expect(composite.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
-		// Layer render order still strictly follows list order in 3D.
-		expect(composite.renderOrder).toBeGreaterThan(objects[0]?.children[0]?.renderOrder ?? -1);
 
-		// Resizing while active refits the 3D camera bounds.
-		const canvas = scene.canvas as unknown as { clientWidth: number; clientHeight: number };
-		const beforeLeft = debugCamera.left;
-		const beforeChange = debugCamera.projectionMatrix.clone();
-		canvas.clientWidth = 640;
-		canvas.clientHeight = 360;
-		scene.resize();
-		scene.frame(3);
-		const resizedCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
-			?.camera as actualThree.OrthographicCamera;
-		expect(resizedCamera.left).not.toBe(beforeLeft);
-		expect(resizedCamera.projectionMatrix.equals(beforeChange)).toBe(false);
+		// Reordering through setConfig flips update order, composites and 3D depth without recreation; the rendered
+		// scene redraws synchronously on the order patch.
+		updates.length = 0;
+		effected.setConfig({ orderId: 20 });
+		expect(updates).toEqual(['plain', 'effected']);
+		updates.length = 0;
+		scene.frame(2);
+		expect(updates).toEqual(['plain', 'effected']);
+		const reorderedCall = FakeWebGLRenderer.last?.renderCalls.at(-1);
+		const reorderedComposites = compositeMeshes(reorderedCall?.scene);
+		expect(reorderedComposites[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[0]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[1]?.parent?.position.z ?? 0).toBeGreaterThan(
+			objects[0]?.parent?.position.z ?? 0
+		);
+		expect(plain).toBeDefined();
 
-		// Turning 3D off restores the exact flat camera and z=0 for rigs/composites.
+		// Turning 3D off restores the exact flat camera and z=0.
 		scene.setDebug3D(false);
-		expect(scene.debug3D).toBe(false);
-		scene.frame(4);
+		scene.frame(3);
 		const flatCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
 			?.camera as actualThree.OrthographicCamera;
 		expect(flatCamera.position.toArray()).toEqual([0, 0, 1000]);
 		expect(flatCamera.quaternion.toArray()).toEqual([0, 0, 0, 1]);
-		expect([flatCamera.left, flatCamera.right, flatCamera.top, flatCamera.bottom]).toEqual([
-			0, 640, 360, 0
-		]);
 		expect(objects[0]?.parent?.position.z).toBe(0);
 		expect(objects[1]?.parent?.position.z).toBe(0);
-		expect(composite.position.z).toBe(0);
+		expect(reorderedComposites[0]?.position.z).toBe(0);
+		scene.dispose();
+	});
 
+	test('resizes refit and keep order; repeated remove/re-add cycles stay deterministic', () => {
+		createdRenderers.length = 0;
+		const { registry, objects } = makeOrderRegistry([0, 0, 0]);
+		const scene = new Scene({
+			canvas: makeCanvas(320, 180),
+			analyzer: makeAnalyzer(),
+			registry,
+			autoStart: false
+		});
+		scene.addLayer({ type: 'layer-0', id: 'a' });
+		scene.addLayer({ type: 'layer-1', id: 'b' });
+		scene.addLayer({ type: 'layer-2', id: 'c' });
+		scene.frame(1);
+		scene.removeLayer('b');
+		scene.addLayer({ type: 'layer-1', id: 'b' });
+		expect(scene.layerIds).toEqual(['a', 'c', 'b']);
+		scene.frame(2);
+		expect(objects[0]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[2]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
+		expect(objects[3]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE);
+		scene.setDebug3D(true);
+		scene.frame(3);
+		const debugCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
+			?.camera as actualThree.OrthographicCamera;
+		const beforeLeft = debugCamera.left;
+		const beforeChange = debugCamera.projectionMatrix.clone();
+		const canvas = scene.canvas as unknown as { clientWidth: number; clientHeight: number };
+		canvas.clientWidth = 640;
+		canvas.clientHeight = 360;
+		scene.resize();
+		scene.frame(4);
+		const resizedCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
+			?.camera as actualThree.OrthographicCamera;
+		expect(resizedCamera.left).not.toBe(beforeLeft);
+		expect(resizedCamera.projectionMatrix.equals(beforeChange)).toBe(false);
+		scene.setDebug3D(false);
 		scene.dispose();
 		scene.setDebug3D(true);
 		expect(scene.debug3D).toBe(false);

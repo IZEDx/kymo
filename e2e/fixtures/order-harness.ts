@@ -1,6 +1,7 @@
 import { Analyzer, type AnalyzerTap, type SpectrumFrame } from '../../src/lib/core/analyzer.js';
 import { createDefaultRegistry } from '../../src/lib/render/registry.js';
 import { Scene } from '../../src/lib/render/scene.js';
+import type { LayerHandle, OrderId } from '../../src/lib/core/layer.js';
 
 const WIDTH = 320;
 const HEIGHT = 240;
@@ -41,7 +42,8 @@ const scene = new Scene({
 	pixelRatio: 1
 });
 
-type LayerConfig = Record<string, unknown> & { type: string; id?: string };
+type LayerConfig = Record<string, unknown> & { type: string; id?: string; orderId?: OrderId };
+const handles = new Map<string, LayerHandle>();
 
 function readPixel(x: number, y: number): [number, number, number, number] {
 	scene.frame(1);
@@ -61,16 +63,24 @@ const harness = {
 	analyzer,
 	reset(layers: LayerConfig[]): string[] {
 		for (const id of scene.layerIds) scene.removeLayer(id);
-		return layers.map((config) => scene.addLayer(config).id);
+		handles.clear();
+		return layers.map((config) => {
+			const handle = scene.addLayer(config);
+			handles.set(handle.id, handle);
+			return handle.id;
+		});
 	},
 	add(config: LayerConfig): string {
-		return scene.addLayer(config).id;
+		const handle = scene.addLayer(config);
+		handles.set(handle.id, handle);
+		return handle.id;
 	},
 	remove(id: string): void {
 		scene.removeLayer(id);
+		handles.delete(id);
 	},
-	setOrder(ids: string[]): void {
-		scene.setLayerOrder(ids);
+	setOrderId(id: string, orderId: OrderId): void {
+		handles.get(id)?.setConfig({ orderId });
 	},
 	layerIds(): string[] {
 		return scene.layerIds;

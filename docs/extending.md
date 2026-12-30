@@ -10,7 +10,7 @@ A layer has two halves:
 1. A pure definition: metadata, layer-owned `params`/`paint`/`view` schemas (defaults, optional validation and an
    optional paint resolver), optional `data.spectrum` request and parameter metadata.
 2. A `create(context)` factory that returns `{ object, update(frame), dispose() }`. The scene wraps `object` (a
-   three.js `Object3D`) in its own transform rig, owns opacity/effects/strict list render order and calls `update` every frame
+   three.js `Object3D`) in its own transform rig, owns opacity/effects/sorted orderId render order and calls `update` every frame
    with a `LayerFrame` containing resolved layer-owned config, optional spectrum readings, pre-analysis, playhead and
    helpers.
 
@@ -219,8 +219,7 @@ exact canvas-fraction box of each preset.
 `goniometer` and `spatial-meters`), `types()` returns type keys in registration order, `get(type)` returns one
 `LayerDefinition` (or `undefined`), `has(type)` checks registration and `list()` returns all definitions. Definitions
 are also importable individually (for example `videoDefinition`, `imageDefinition`, `textDefinition`,
-`levelDefinition` or `shapeDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, `role`,
-optional `cost` and `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params`
+`levelDefinition` or `shapeDefinition` from `kymo`) and include metadata (`type`, `name`, `description`, optional `cost` and `anchors`), `defaults`/`validate` (`paint`/`view` schemas where present) and flat `params`
 metadata. `params` metadata is descriptive UI metadata only: finite `min`/`max`/`step` describe numeric controls,
 boolean `default` describes a toggle, string `default` with `options` describes a select/enum control (for example
 `text` `align`/`verticalAlign` or image `fit`), and other string defaults (including `default: ''`) describe
@@ -300,23 +299,31 @@ textures/images. Applications own `blob:` URLs and revoke them themselves. Pure 
   `src/lib/render/layers/text-layout.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
-apply generic transform/opacity yourself; the scene rig does that. Layers render strictly in scene list order for every
-type, blend mode and effect composite (never sorted by role or `z`); the engine forces layer materials transparent and
-assigns `renderOrder` ranges `(index + 1) * 1000 + localOrder`, so optional per-mesh `userData.localOrder` must stay an
-integer in `0..999` for in-layer submesh ordering (for example a background mesh at `0`, labels/curve at `1`, points at
-`2`); values outside clamp. A `role: 'backdrop'` layer (the generic background slot role used by the built-in `video`
-layer) only replaces any existing backdrop-role layer and never affects draw order. Hosts reordering keyed layer lists
-call `scene.setLayerOrder(ids: readonly string[])` with an exact permutation of `scene.layerIds` (strict validation:
-throws after disposal or on unknown/duplicate/missing ids leaving order unchanged); it reorders existing layers in place
-and preserves config, reactions, resources and outlines. Remove/re-add always appends at the end. Transform `z` and
-`transform:z` reactions are removed; extra runtime `z` properties are ignored. Blend modes `normal`, `add`, `multiply`
-and `screen` all work on straight-alpha materials (`multiply`/`screen` use custom blending with explicit alpha
-factors, never three's premultiplied-only multiply path). In Svelte, `<Layer>`/wrappers register once per stable
-`(scene, type, id)` and route descriptor/param/paint/transform recomputes through in-place `setConfig`; recomputing a
-descriptor object does not remove/re-add the layer or change list order, so hosts reorder with `scene.setLayerOrder`.
-Migrating from legacy ordering: remove `z` from serialized configs/presets, remove `transform:z` reactions, map rack
-rows so the top row is the first id (bottom-most) and call `setLayerOrder` on reorder; video `role: 'backdrop'`
-replacement stays metadata-only.
+apply generic transform/opacity yourself; the scene rig does that. Layers render strictly in ascending effective
+`orderId` order (ties by registration sequence) for every type, blend mode and effect composite (never sorted by type,
+role, id or `z`); the engine forces layer materials transparent and assigns `renderOrder` ranges
+`(index + 1) * 1000 + localOrder`, so optional per-mesh `userData.localOrder` must stay an integer in `0..999` for
+in-layer submesh ordering (for example a background mesh at `0`, labels/curve at `1`, points at `2`); values outside
+clamp. Definitions have no role field: a background-style layer is an ordinary layer, multiple Videos/backgrounds are
+allowed, and legacy runtime `role` metadata is ignored/dropped. Imperative hosts set numeric `orderId` on
+`Scene.addLayer`/`LayerHandle.setConfig` (`OrderId = number`, finite; omitted add gets the next scene-local
+registration sequence from `0`, never reused after removal; invalid runtime values are ignored and reported once per
+layer with its id); there is no list-permutation reorder method. `layerIds`, outlines, frame updates, effect composites,
+debug 3D depth and stats all follow sorted order; hidden layers keep their place but skip rendering. Remove/re-add
+appends by default or returns to an explicit numeric slot. Transform `z` and `transform:z` reactions are removed;
+extra runtime `z` properties are ignored. Blend modes `normal`, `add`, `multiply` and `screen` all work on
+straight-alpha materials (`multiply`/`screen` use custom blending with explicit alpha factors, never three's
+premultiplied-only multiply path). In Svelte, `<Layer>`/wrappers register once per stable `(scene, type, id)` and
+route descriptor/param/paint/transform recomputes through in-place `setConfig`; each also emits one inert hidden
+`span.kymo-layer-anchor` whose document order among the Scene's layer components derives position `0..n-1` (first =
+bottom-most) through the internal Scene-owned `LayerOrderRegistry`. Keyed component reorders update order via
+`setConfig({ orderId })` without remounting; same-id type swaps keep position; wrappers inside components/snippets,
+multiple/nested scenes, conditionals and out-of-order mount/unmount work by anchor order. Optional `orderId` prop on
+`<Layer>` and wrappers overrides position (effective order = explicit prop else position index; mixed values sort by
+`(effectiveOrderId, registrationSequence)` with overrides still occupying a position, so prefer one ownership model
+per scene). Migrating from legacy ordering: remove `z` from serialized configs/presets, remove `transform:z` reactions,
+keep keyed layer components in document order (top/first row = bottom-most, later rows draw above), delete any host
+order sync/permutation bookkeeping and backdrop-role state; Video follows the same order rules anywhere.
 
 ## Use and customize color presets
 

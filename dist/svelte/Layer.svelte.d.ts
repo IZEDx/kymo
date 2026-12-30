@@ -1,4 +1,5 @@
 import type { Snippet } from 'svelte';
+import type { OrderId } from '../core/layer.js';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { EffectInput } from '../core/layer.js';
 import type { OutlineInput } from '../core/outline.js';
@@ -88,9 +89,19 @@ type $$ComponentProps = {
      */
     visible?: boolean;
     /**
-     * Snippet rendered inside the layer's context (no wrapper element is added). Put nested `<Reaction>`
-     * components (and their optional `<Signal>` children) here so they target this layer by default, or
-     * render other content where `<Layer>` is placed.
+     * Optional explicit numeric draw-order override (`OrderId = number`, finite; lower draws earlier/beneath,
+     * higher later/above; negative and decimal values allowed). When omitted/`undefined`, the layer's order is
+     * derived from its hidden anchor's document position among the enclosing `<Scene>` layer components
+     * (`0 = bottom-most`); an explicit value overrides position while the layer still occupies a position index.
+     * Updating it patches the live layer in place through `setConfig` without removing/recreating or resetting
+     * config/reactions; removing it falls back to the position index. Mixed explicit and position values sort by
+     * `(effectiveOrderId, registrationSequence)`; prefer one ownership model per scene.
+     */
+    orderId?: OrderId;
+    /**
+     * Snippet rendered inside the layer's context alongside the inert hidden anchor (no wrapper element). Put
+     * nested `<Reaction>` components (and their optional `<Signal>` children) here so they target this layer by
+     * default, or render other content where `<Layer>` is placed.
      */
     children?: Snippet;
 };
