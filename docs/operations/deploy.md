@@ -57,6 +57,9 @@ owns the shared route list, required-file checks and artifact verification used 
 
 ## Deploying to GitHub Pages
 
+Publishing is the finalization gate: run the full-suite `bun run test:e2e`, the final-head `bun run verify` and
+`bun run check:pages` per [gate.md](../conventions/gate.md) before `bun run deploy:pages`.
+
 `bun run deploy:pages` runs `scripts/deploy-pages.ts`. It builds `build-pages/`, verifies the shared artifact
 requirements (`index.html`, `404.html`, `.nojekyll`, route index shells, `_app/immutable/` assets, video/image files
 and all demo tracks), then creates an orphan commit from `build-pages/` using a temporary `GIT_INDEX_FILE` and

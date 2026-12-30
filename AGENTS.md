@@ -19,6 +19,7 @@ and 3D visualizers. See
     - [docs/conventions/svelte-library.md](docs/conventions/svelte-library.md)
     - [docs/conventions/three-webgl.md](docs/conventions/three-webgl.md)
     - [docs/conventions/lucide-svelte.md](docs/conventions/lucide-svelte.md)
+    - [docs/conventions/gate.md](docs/conventions/gate.md)
     - [docs/conventions/playwright-e2e.md](docs/conventions/playwright-e2e.md)
     - [docs/conventions/docs-check.md](docs/conventions/docs-check.md)
 - [docs/extending.md](docs/extending.md) is the guide for adding layers, reactions and signals, with templates in
@@ -69,10 +70,10 @@ peaks remain backlog extensions via the documented seams.
 ## How to work
 
 - Use `bun`, `bunx` and `bun run` for everything; no npm, npx, pnpm or yarn.
-- Run `bun run verify` before calling a change done. While editing, run only the checks the change touches; run
-  `bun run build` after moving or exporting files because `svelte-check` alone does not catch broken package output.
-  After changing library source, exports or package metadata, commit the rebuilt deterministic `dist/` with the
-  source change so direct GitHub installs match `main`. Run `bun run test:e2e` separately for browser/WebGL changes.
+- Follow [docs/conventions/gate.md](docs/conventions/gate.md) for checks, e2e and review; commands are in
+  [README.md](README.md). Run `bun run build` after moving or exporting files because `svelte-check` alone does not
+  catch broken package output. After changing library source, exports or package metadata, commit the rebuilt
+  deterministic `dist/` with the source change so direct GitHub installs match `main`.
 - Read the convention that owns the area before changing it. Update documents with the change that makes them true,
   following the update rules in the document strategy.
 - Update `package.json` `exports`, peer metadata and the package conventions together when entry points change.

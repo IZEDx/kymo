@@ -93,8 +93,8 @@ Use Bun for everything (`bun`, `bunx`, `bun run`).
 | `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                                      |
 | `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                         |
 
-`bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium. Run it
-before closing changes that touch rendering, WebGL, audio wiring or demo routes. Run `bun run check:pages` when
+`bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium; its
+schedule and gates are owned by [docs/conventions/gate.md](docs/conventions/gate.md). Run `bun run check:pages` when
 changing the static Pages build, base path or demo static assets. `bun run deploy:pages` builds, verifies and
 force-updates only the orphan `gh-pages` branch with `build-pages/`; see [docs/operations/deploy.md](docs/operations/deploy.md).
 Library output (`dist/`, tracked on `main` for now) and the static Pages demo (`build-pages/`, ignored and deployed

@@ -13,17 +13,17 @@ over global agent guidance or templates. Among local documents, the ownership ta
 
 ## What owns what
 
-| Document                    | Owns                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`                 | How to work here: entry points, pitfalls, prohibitions, document map and project-wide working agreements.                                                |
-| `README.md`                 | The human entry point, setup, commands and package usage notes.                                                                                          |
-| `docs/meta/doc-strategy.md` | This contract: ownership, update triggers, specification lifecycle and documentation rules.                                                              |
-| `docs/architecture.md`      | What exists now: boundaries, runtime shape, where new code belongs, accepted limitations and deferred backlog. No history.                               |
-| `docs/conventions/`         | The repository's adopted technical conventions: Bun, SvelteKit, Svelte library packaging, three.js/WebGL, Lucide icons, Playwright and the docs checker. |
-| `docs/decisions.md`         | Durable decisions and their rationale, including rejected alternatives worth remembering.                                                                |
-| `docs/specs/`               | Active specifications only; `.gitkeep` keeps the folder present when none exist. Unfinished multi-commit changes go here.                                |
-| `docs/extending.md`         | Guide for adding layers, reactions and signals, with minimal templates in `docs/templates/`.                                                             |
-| `docs/operations/deploy.md` | Static demo hosting: `/kymo/` base, Pages build/preview/check commands, zero-CI `gh-pages` branch deploy and Pages settings.                             |
+| Document                    | Owns                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md`                 | How to work here: entry points, pitfalls, prohibitions, document map and project-wide working agreements.                                                                       |
+| `README.md`                 | The human entry point, setup, commands and package usage notes.                                                                                                                 |
+| `docs/meta/doc-strategy.md` | This contract: ownership, update triggers, specification lifecycle and documentation rules.                                                                                     |
+| `docs/architecture.md`      | What exists now: boundaries, runtime shape, where new code belongs, accepted limitations and deferred backlog. No history.                                                      |
+| `docs/conventions/`         | The repository's adopted technical conventions: Bun, SvelteKit, Svelte library packaging, three.js/WebGL, Lucide icons, the verification gate, Playwright and the docs checker. |
+| `docs/decisions.md`         | Durable decisions and their rationale, including rejected alternatives worth remembering.                                                                                       |
+| `docs/specs/`               | Active specifications only; `.gitkeep` keeps the folder present when none exist. Unfinished multi-commit changes go here.                                                       |
+| `docs/extending.md`         | Guide for adding layers, reactions and signals, with minimal templates in `docs/templates/`.                                                                                    |
+| `docs/operations/deploy.md` | Static demo hosting: `/kymo/` base, Pages build/preview/check commands, zero-CI `gh-pages` branch deploy and Pages settings.                                                    |
 
 ## Update triggers
 

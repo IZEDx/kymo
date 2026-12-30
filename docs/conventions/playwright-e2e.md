@@ -16,8 +16,8 @@ Do not install a second conflicting Playwright skill.
   identity exists. Do not damage markup just to make selection easier.
 - Kymo has no database or server-side fixture data. Audio fixtures live in `static/` when supplied by the project or
   are generated deterministically for tests; tests that rely on media must reset playback or route state in `finally`.
-- The browser suite is separate from the fast `bun run verify` gate. Name `bun run test:e2e` in `README.md`; run it
-  before closing changes that touch rendering, the canvas, audio or browser-visible surfaces. The static Pages
+- The browser suite is separate from the fast `bun run verify` gate. Name `bun run test:e2e` in `README.md`; its
+  schedule and gates are owned by [gate.md](gate.md). The static Pages
   build has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
   `/kymo/` for direct route deep links (including 301 trailing-slash redirects), fallback, navigation and every build
   file. Demo routes use canonical trailing-slash URLs (`/spectrum/`, `/fullscreen/`, etc.).
