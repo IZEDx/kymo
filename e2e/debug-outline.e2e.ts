@@ -89,6 +89,10 @@ test.describe('Scene debug panel and outline overlays', () => {
 			'true'
 		);
 		await expect(panel).toHaveAttribute('data-corner', 'topRight');
+		const layersButton = panel.getByRole('button', { name: '3D layers view' });
+		await expect(layersButton).toBeVisible();
+		await expect(layersButton).toHaveAttribute('aria-pressed', 'false');
+		await expect(layersButton).toHaveAttribute('title', '3D layers view');
 		const collapse = panel.getByRole('button', { name: 'Collapse debug panel' });
 		await expect(collapse).toHaveAttribute('aria-expanded', 'true');
 		await expect(collapse).toHaveClass(/kymo-debug-toggle/);
@@ -129,7 +133,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 			.toMatch(/^\d+\.\d$/);
 		await expect
 			.poll(async () => panel.locator('[data-row-value="layerCount"]').textContent())
-			.toBe('4');
+			.toBe('6');
 		await expect
 			.poll(
 				async () => (await panel.locator('[data-row-value="renderer"]').textContent()) ?? ''
@@ -143,6 +147,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 		await expect(panel).toHaveAttribute('data-collapsed', 'true');
 		await expect(panel.locator('.kymo-debug-body')).toHaveCount(0);
 		await expect(panel.locator('.kymo-debug-corners')).toHaveCount(0);
+		await expect(panel.locator('.kymo-debug-layers')).toHaveCount(0);
 		for (const label of [
 			'Top left corner',
 			'Top right corner',
@@ -419,6 +424,9 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(enabledMarkup).toContain('data-testid="kymo-debug-panel"');
 		expect(enabledMarkup).toContain('data-corner="bottomLeft"');
 		expect(enabledMarkup).toContain('data-row="fps"');
+		expect(enabledMarkup).toContain('kymo-debug-layers');
+		expect(enabledMarkup).toContain('aria-label="3D layers view"');
+		expect(enabledMarkup).toContain('aria-pressed="false"');
 		expect(enabledMarkup).not.toContain('data-row="renderer"');
 		expect(enabledMarkup).toContain('—');
 		expect(enabledMarkup).toContain('--kymo-debug-offset-y: 12px');
@@ -441,6 +449,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(collapsedMarkup).toContain('kymo-debug-title');
 		expect(collapsedMarkup).toContain('Debug');
 		expect(collapsedMarkup).not.toContain('kymo-debug-corners');
+		expect(collapsedMarkup).not.toContain('kymo-debug-layers');
 		expect(collapsedMarkup).not.toContain('kymo-debug-body');
 	});
 });

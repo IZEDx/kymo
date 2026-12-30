@@ -1,5 +1,5 @@
 // The three.js Scene engine: one renderer, one frame loop per scene, shared analyzer data, generic layer transform
-// rigs, reactions resolved per layer, lazy per-layer effect targets and z-ordered compositing.
+// rigs, reactions resolved per layer, lazy per-layer effect targets and strict list-ordered compositing.
 import * as THREE from 'three';
 import { Analyzer } from '../core/analyzer.js';
 import { cloneLayerConfig, createSpectrumViewBinding, resolveLayerPaint, resolveLayerParams, resolveLayerView, syncSpectrumView } from '../core/layer.js';
@@ -9,6 +9,19 @@ import { applyReactionMode, createReactionSignalState, parseReactionTarget, read
 import { resolveTransform } from '../core/transform.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
+/**
+ * Spacing between consecutive layers' three.js `renderOrder` ranges. Layer `index` (in strict render order) uses
+ * `base = (index + 1) * LAYER_RENDER_ORDER_STRIDE`; a layer's meshes may use `userData.localOrder` in `0..999`
+ * (clamped by the engine) for in-layer draw order, so layer renderOrder ranges never overlap and strict scene list
+ * order is preserved.
+ */
+export const LAYER_RENDER_ORDER_STRIDE = 1000;
+/** Stride reserved for a single layer's local draw order inside its {@link LAYER_RENDER_ORDER_STRIDE} range. */
+export const LAYER_LOCAL_ORDER_MAX = LAYER_RENDER_ORDER_STRIDE - 1;
+function localRenderOrder(value) {
+    const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+    return Math.min(LAYER_LOCAL_ORDER_MAX, Math.max(0, n));
+}
 function finiteCount(value) {
     return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
 }
@@ -172,7 +185,6 @@ function cloneTransform(t) {
             ? { x: t.mirror, y: t.mirror }
             : { x: Boolean(t?.mirror?.x), y: Boolean(t?.mirror?.y) },
         opacity: Math.min(1, Math.max(0, finiteOr(t?.opacity, 1))),
-        z: finiteOr(t?.z, 0),
         blend: t?.blend ?? 'normal'
     };
 }
@@ -183,17 +195,22 @@ function clipAlpha(value) {
  * Framework-agnostic Kymo rendering engine. Owns one three.js `WebGLRenderer` (antialias, alpha, high-performance,
  * sRGB output, no tone mapping) and an orthographic camera whose coordinate system is CSS pixels with the origin at
  * the bottom-left of the canvas. It shares one {@link Analyzer} across scenes, pulls it once per frame, resolves
- * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, sorts
- * layers (backdrop-role layers first, then resolved `z`, then insertion order), applies generic opacity/blend or lazy
- * per-layer effect render-target composites (blur, hue, brightness, saturation), and renders the main scene once.
+ * each layer's multi-signal reactions (per-signal shaping, compose, then reaction-level mode) and transforms, and
+ * renders visible layers strictly in scene list (Map insertion) order — no backdrop-role or `z` sorting. It applies
+ * generic opacity/blend or lazy per-layer effect render-target composites (blur, hue, brightness, saturation) and
+ * renders the main scene once. Every layer and composite mesh is forced transparent, depth-test-free and assigned a
+ * unique `renderOrder` range (`(index + 1) * LAYER_RENDER_ORDER_STRIDE + localOrder`) so three.js's opaque-first and
+ * tie-breaking sorts cannot reorder layers.
  *
  * Layers are created from an explicit {@link LayerRegistry} through {@link addLayer}; the scene owns their transform
  * rigs, per-layer visuals/effects, error isolation and disposal, while each layer owns its geometry/materials/textures
- * and `dispose()`. Per-layer effect render targets and composite materials are lazily allocated the first time any
- * effect is active for a layer, retained for reuse while the layer lives (even when effects deactivate and the composite
- * mesh is removed from the main scene), and disposed on layer removal or scene disposal. Call {@link dispose} when
- * done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL context loss pauses
- * frames until restoration; the rAF loop resumes automatically.
+ * and `dispose()`. Hosts can reorder live layers without recreating them via {@link setLayerOrder}. Per-layer effect
+ * render targets and composite materials are lazily allocated the first time any effect is active for a layer,
+ * retained for reuse while the layer lives (even when effects deactivate and the composite mesh is removed from the
+ * main scene), and disposed on layer removal or scene disposal. {@link setDebug3D} tilts the camera and separates
+ * visible layer rigs and effect composites in depth by list index while preserving strict draw order. Call
+ * {@link dispose} when done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL
+ * context loss pauses frames until restoration; the rAF loop resumes automatically.
  */
 export class Scene {
     #canvas;
@@ -202,6 +219,7 @@ export class Scene {
     #renderer;
     #scene = new THREE.Scene();
     #camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 5000);
+    #effectCamera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 5000);
     #effectScene = new THREE.Scene();
     #compositeGeometry = new THREE.PlaneGeometry(1, 1);
     #layers = new Map();
@@ -216,6 +234,7 @@ export class Scene {
     #running = false;
     #disposed = false;
     #contextLost = false;
+    #debug3D = false;
     #pendingFrame = null;
     #resizeObserver = null;
     #lastFrameTime = Number.NaN;
@@ -260,6 +279,7 @@ export class Scene {
         this.#renderer.setPixelRatio(this.#pixelRatio);
         this.#rendererLabel = describeRenderer(typeof this.#renderer.getContext === 'function' ? this.#renderer.getContext() : null);
         this.#camera.position.set(0, 0, 1000);
+        this.#effectCamera.position.set(0, 0, 1000);
         this.#resizeObserver = new ResizeObserver(() => this.resize());
         this.#resizeObserver.observe(this.#canvas);
         this.#canvas.addEventListener('webglcontextlost', this.#handleContextLost);
@@ -281,6 +301,10 @@ export class Scene {
     /** The explicit layer registry this scene resolves layer definitions from. */
     get registry() {
         return this.#registry;
+    }
+    /** Whether the debug 3D layered view (`setDebug3D(true)`) is currently active. */
+    get debug3D() {
+        return this.#debug3D;
     }
     /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
     get frameStats() {
@@ -317,9 +341,10 @@ export class Scene {
         });
     }
     /**
-     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in layer
-     * insertion order, using each layer's resolved transform box/rotation (after anchors, scale, reactions and
-     * resize) and normalized outline options. Returns an empty array when no visible layer has an outline.
+     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in strict scene
+     * list order (as updated by {@link setLayerOrder}), using each layer's resolved transform box/rotation (after
+     * anchors, scale, reactions and resize) and normalized outline options. Returns an empty array when no visible
+     * layer has an outline.
      */
     getOutlines() {
         const outlines = [];
@@ -379,9 +404,55 @@ export class Scene {
         for (const listener of [...this.#outlineListeners])
             listener(outlines);
     }
-    /** Live layer ids in insertion order (map order), excluding removed layers. */
+    /** Live layer ids in strict scene list order (map insertion order, updated by {@link setLayerOrder}), excluding removed layers. */
     get layerIds() {
         return [...this.#layers.keys()];
+    }
+    /**
+     * Reorder existing layers in place without removing or recreating them. `ids` must contain every live layer id
+     * exactly once, with no unknown or duplicate ids (strict validation: missing, extra, unknown or duplicate ids
+     * throw and leave order unchanged). Reactions, config, GPU resources, outlines and texture ownership stay
+     * attached to their layers. Updates {@link layerIds}, {@link getOutlines}, the outlines subscription order and
+     * each layer's next-frame three.js `renderOrder`/debug depth immediately (and redraws synchronously when the
+     * scene has already rendered). Throws after {@link dispose}.
+     */
+    setLayerOrder(ids) {
+        if (this.#disposed)
+            throw new Error('Scene is disposed');
+        if (!Array.isArray(ids))
+            throw new Error('setLayerOrder requires an array of layer ids');
+        const list = ids;
+        const seen = new Set();
+        const ordered = [];
+        for (const value of list) {
+            if (typeof value !== 'string' || !this.#layers.has(value)) {
+                throw new Error(`Unknown layer id "${String(value)}"`);
+            }
+            if (seen.has(value))
+                throw new Error(`Duplicate layer id "${value}"`);
+            seen.add(value);
+            ordered.push(value);
+        }
+        const missing = [];
+        for (const id of this.#layers.keys()) {
+            if (!seen.has(id))
+                missing.push(id);
+        }
+        if (missing.length > 0) {
+            throw new Error(`Missing layer id(s): ${missing.join(', ')}`);
+        }
+        const reordered = new Map();
+        for (const id of ordered) {
+            const live = this.#layers.get(id);
+            if (live)
+                reordered.set(id, live);
+        }
+        this.#layers.clear();
+        for (const [id, live] of reordered)
+            this.#layers.set(id, live);
+        this.#refreshLayerRenderState();
+        this.#emitOutlines();
+        this.#redrawIfRendered();
     }
     /** Whether the internal animation loop is currently scheduled/running. */
     get isRunning() {
@@ -415,23 +486,47 @@ export class Scene {
             this.#renderer.setPixelRatio(ratio);
         if (sizeChanged) {
             this.#renderer.setSize(width, height, false);
-            this.#camera.left = 0;
-            this.#camera.right = width;
-            this.#camera.top = height;
-            this.#camera.bottom = 0;
-            this.#camera.updateProjectionMatrix();
+            this.#effectCamera.left = 0;
+            this.#effectCamera.right = width;
+            this.#effectCamera.top = height;
+            this.#effectCamera.bottom = 0;
+            this.#effectCamera.updateProjectionMatrix();
+            this.#applyCamera(this.#visibleLayerCount());
+            this.#refreshLayerRenderState();
         }
         // three.js resets the canvas drawing buffer when its size/pixel ratio changes. Redraw synchronously with the
         // last frame timestamp so ResizeObserver/repaint order cannot present a blank frame, and stopped scenes keep
         // their last visual instead of going blank until the next frame.
-        if (this.#hasRendered && !this.#contextLost) {
-            try {
-                this.frame(this.#lastFrameTime);
-            }
-            catch (error) {
-                this.#report(error);
-            }
+        this.#redrawIfRendered();
+    }
+    #redrawIfRendered() {
+        if (!this.#hasRendered || this.#disposed || this.#contextLost)
+            return;
+        try {
+            this.frame(this.#lastFrameTime);
         }
+        catch (error) {
+            this.#report(error);
+        }
+    }
+    /**
+     * Toggle the debug 3D view: true tilts the orthographic camera toward an angled isometric look and offsets each
+     * visible layer rig (and its effect composite mesh) in world z by its strict list index so layers separate in
+     * depth while still drawing in list order. False restores the exact flat 2D orthographic camera (position
+     * `(0, 0, 1000)`, identity rotation, bounds `0..width` × `0..height`) and every rig/composite z offset to `0`, so
+     * normal rendering is pixel-identical. Resizing while active refits the 3D camera to the canvas and layer stack.
+     * The SVG outline overlay should be hidden by the caller while active. No-op after {@link dispose}.
+     */
+    setDebug3D(enabled) {
+        if (this.#disposed)
+            return;
+        const next = Boolean(enabled);
+        if (this.#debug3D === next)
+            return;
+        this.#debug3D = next;
+        this.#applyCamera(this.#visibleLayerCount());
+        this.#refreshLayerRenderState();
+        this.#redrawIfRendered();
     }
     /**
      * Start the single `requestAnimationFrame` loop. No-op when already running or disposed. Resets the scene time
@@ -458,11 +553,12 @@ export class Scene {
     }
     /**
      * Create and mount a layer from `config.type`. Generates a unique id (`<type>-<n>` unless `config.id` is free),
-     * removes any existing `role: 'backdrop'` layer first, resolves layer-owned params/paint/view schemas and any
-     * shared spectrum view, calls the definition's `create(context)` and requires its `object` to be a traversable
-     * three.js `Object3D` (otherwise disposes it and throws). Registers `config.reactions` and returns a
-     * {@link LayerHandle}. Throws after disposal or for an unknown layer type. The initial transform/effects/visible
-     * config is applied to the live layer; later config changes go through `handle.setConfig`.
+     * removes any existing `role: 'backdrop'` layer first (role replacement only; draw order stays strict list
+     * order), resolves layer-owned params/paint/view schemas and any shared spectrum view, calls the definition's
+     * `create(context)` and requires its `object` to be a traversable three.js `Object3D` (otherwise disposes it and
+     * throws). Registers `config.reactions` and returns a {@link LayerHandle}. Throws after disposal or for an
+     * unknown layer type. The initial transform/effects/visible config is applied to the live layer; later config
+     * changes go through `handle.setConfig`.
      */
     addLayer(config) {
         if (this.#disposed)
@@ -527,7 +623,6 @@ export class Scene {
             effects: normalizeEffects(liveConfig.effects),
             outline: normalizeOutline(liveConfig.outline),
             visible: liveConfig.visible ?? true,
-            order: this.#layers.size,
             errorLogged: false,
             resolvedTransform: resolveTransform(liveConfig.transform, {
                 width: this.#width,
@@ -538,6 +633,7 @@ export class Scene {
             effectActive: false
         };
         this.#layers.set(id, live);
+        this.#refreshLayerRenderState();
         this.#refreshOutlineCount();
         if (live.outline)
             this.#emitOutlines();
@@ -575,6 +671,7 @@ export class Scene {
         this.#effectScene.remove(live.rig);
         live.rig.remove(live.object);
         this.#layers.delete(id);
+        this.#refreshLayerRenderState();
         this.#refreshOutlineCount();
         if (live.outline)
             this.#emitOutlines();
@@ -666,6 +763,7 @@ export class Scene {
         if (patch.visible !== undefined) {
             live.visible = patch.visible;
             outlineDirty = true;
+            this.#refreshLayerRenderState();
         }
         if (outlineDirty) {
             this.#refreshOutlineCount();
@@ -704,12 +802,13 @@ export class Scene {
      * Render one frame at wall-clock time `now` in seconds (defaults to `performance.now() / 1000`). Public so tests
      * and host loops can step deterministically; no-op after disposal. Computes clamped `dt` (0..0.25 s) and scene
      * `time` (`now - start`), pulls the analyzer, skips invisible layers, solves each visible layer's reactions and
-     * update hook (isolating per-layer errors through `onError`), sorts backdrop-role layers below data layers then by resolved
-     * `z` and insertion order, renders layers with active blur/hue/brightness/saturation effects into lazy per-layer
-     * targets and composites them in the main scene, and updates smoothed {@link frameStats}. `drawMs` is measured with an internal wall clock around the
-     * frame work and is independent of the caller-supplied `now`, which only drives scene `time`/`dt` and the
-     * analyzer pull. When called externally, rendering errors propagate unless routed through the internal animation
-     * loop's catch-all.
+     * update hook (isolating per-layer errors through `onError`), renders visible layers strictly in scene list order
+     * (no backdrop-role or `z` sorting), renders layers with active blur/hue/brightness/saturation effects into lazy
+     * per-layer targets and composites them in the main scene, and updates smoothed {@link frameStats}. When debug
+     * 3D is active, visible layers and their composites receive list-index depth offsets and the tilted camera
+     * refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
+     * of the caller-supplied `now`, which only drives scene `time`/`dt` and the analyzer pull. When called
+     * externally, rendering errors propagate unless routed through the internal animation loop's catch-all.
      */
     frame(now = nowSeconds()) {
         if (this.#disposed)
@@ -735,32 +834,18 @@ export class Scene {
             if (solvedLayer)
                 solved.push(solvedLayer);
         }
-        // Sort backdrop-role layers first, then by resolved z and insertion order.
-        solved.sort((a, b) => {
-            const aBackdropRole = a.live.definition.role === 'backdrop' ? 1 : 0;
-            const bBackdropRole = b.live.definition.role === 'backdrop' ? 1 : 0;
-            if (aBackdropRole !== bBackdropRole)
-                return bBackdropRole - aBackdropRole;
-            const dz = a.live.resolvedTransform.z - b.live.resolvedTransform.z;
-            if (Math.abs(dz) > 1e-6)
-                return dz;
-            return a.live.order - b.live.order;
-        });
-        for (let index = 0; index < solved.length; index += 1) {
+        const count = solved.length;
+        this.#applyCamera(count);
+        for (let index = 0; index < count; index += 1) {
             const entry = solved[index];
             const live = entry.live;
             const transform = live.resolvedTransform;
             const rig = live.rig;
-            rig.position.set(transform.centerX, this.#height - transform.centerY, 0);
+            const debugZ = this.#layerDebugZ(index, count);
+            rig.position.set(transform.centerX, this.#height - transform.centerY, debugZ);
             rig.scale.set(transform.width * (transform.mirrorX ? -1 : 1), transform.height * (transform.mirrorY ? -1 : 1), 1);
             rig.rotation.z = (-transform.rotation * Math.PI) / 180;
-            const baseOrder = (index + 1) * 100;
-            rig.traverse((child) => {
-                const mesh = child;
-                const local = typeof child.userData.localOrder === 'number' ? child.userData.localOrder : 0;
-                child.renderOrder = baseOrder + local;
-                void mesh;
-            });
+            const baseOrder = this.#applyRenderOrder(live, index);
             const effectActive = effectsActive(live.resolvedEffects);
             live.effectActive = effectActive;
             applyMaterialState(rig, effectActive ? 1 : transform.opacity, effectActive ? 'normal' : transform.blend);
@@ -775,6 +860,8 @@ export class Scene {
                         runtime.height = th;
                         runtime.target.setSize(tw, th);
                     }
+                    // Render the layer flat into its target with the dedicated 2D camera so the composite quad alone
+                    // carries the debug 3D depth offset in the main scene.
                     rig.visible = true;
                     rig.position.set(transform.centerX, this.#height - transform.centerY, 0);
                     rig.updateMatrixWorld(true);
@@ -783,9 +870,10 @@ export class Scene {
                     this.#renderer.setRenderTarget(runtime.target);
                     this.#renderer.setClearColor(0x000000, 0);
                     this.#renderer.clear(true, true, true);
-                    this.#renderer.render(this.#effectScene, this.#camera);
+                    this.#renderer.render(this.#effectScene, this.#effectCamera);
                     this.#renderer.setRenderTarget(null);
                     this.#scene.add(rig);
+                    rig.position.z = debugZ;
                     rig.visible = false;
                     const material = runtime.material;
                     material.uniforms.uDiffuse.value = runtime.target.texture;
@@ -797,7 +885,8 @@ export class Scene {
                     material.uniforms.uSaturation.value = live.resolvedEffects.saturation;
                     material.uniforms.uOpacity.value = transform.opacity;
                     applyBlendMode(material, transform.blend);
-                    runtime.mesh.position.set(this.#width / 2, this.#height / 2, 0);
+                    material.transparent = true;
+                    runtime.mesh.position.set(this.#width / 2, this.#height / 2, debugZ);
                     runtime.mesh.scale.set(this.#width, this.#height, 1);
                     runtime.mesh.renderOrder = baseOrder;
                     if (runtime.mesh.parent !== this.#scene)
@@ -837,6 +926,116 @@ export class Scene {
         const drawMs = stopFrameTimer();
         this.#averageDrawMs = smoothDrawMs(this.#averageDrawMs, drawMs);
     }
+    #visibleLayerCount() {
+        let count = 0;
+        for (const live of this.#layers.values()) {
+            if (live.visible)
+                count += 1;
+        }
+        return count;
+    }
+    #debugSpacing(count) {
+        const minDim = Math.max(1, Math.min(this.#width, this.#height));
+        const base = minDim * 0.24;
+        const maxDepth = minDim * 1.1;
+        return Math.min(base, maxDepth / Math.max(1, count - 1));
+    }
+    #layerDebugZ(index, count) {
+        if (!this.#debug3D || count <= 1)
+            return 0;
+        const spacing = this.#debugSpacing(count);
+        return (index - (count - 1) / 2) * spacing;
+    }
+    #applyRenderOrder(live, index) {
+        const base = (index + 1) * LAYER_RENDER_ORDER_STRIDE;
+        live.rig.traverse((child) => {
+            child.renderOrder = base + localRenderOrder(child.userData.localOrder);
+            // Reset any custom groupOrder so it cannot outrank renderOrder in three.js's list sort.
+            child.groupOrder = 0;
+        });
+        if (live.effectRuntime)
+            live.effectRuntime.mesh.renderOrder = base;
+        return base;
+    }
+    #refreshLayerRenderState() {
+        const total = this.#visibleLayerCount();
+        let visibleIndex = 0;
+        for (const live of this.#layers.values()) {
+            if (!live.visible) {
+                this.#applyRenderOrder(live, 0);
+                live.rig.position.z = 0;
+                continue;
+            }
+            const index = visibleIndex;
+            visibleIndex += 1;
+            const base = this.#applyRenderOrder(live, index);
+            const z = this.#layerDebugZ(index, total);
+            live.rig.position.z = z;
+            if (live.effectRuntime) {
+                live.effectRuntime.mesh.renderOrder = base;
+                live.effectRuntime.mesh.position.set(this.#width / 2, this.#height / 2, z);
+            }
+        }
+    }
+    #applyCamera(count) {
+        const width = this.#width;
+        const height = this.#height;
+        if (!this.#debug3D) {
+            this.#camera.position.set(0, 0, 1000);
+            this.#camera.up.set(0, 1, 0);
+            this.#camera.quaternion.identity();
+            this.#camera.left = 0;
+            this.#camera.right = width;
+            this.#camera.top = height;
+            this.#camera.bottom = 0;
+            this.#camera.near = 0.1;
+            this.#camera.far = 5000;
+            this.#camera.updateProjectionMatrix();
+            this.#camera.updateMatrixWorld(true);
+            return;
+        }
+        const totalDepth = this.#debugSpacing(Math.max(1, count)) * Math.max(0, count - 1);
+        const center = new THREE.Vector3(width / 2, height / 2, 0);
+        const direction = new THREE.Vector3(0.35, 0.55, 1).normalize();
+        const distance = Math.max(width, height, 1) * 2.4 + totalDepth * 1.5;
+        this.#camera.position.copy(center).addScaledVector(direction, distance);
+        this.#camera.up.set(0, 1, 0);
+        this.#camera.lookAt(center);
+        this.#camera.updateMatrixWorld(true);
+        const inverse = new THREE.Matrix4().copy(this.#camera.matrixWorld).invert();
+        const point = new THREE.Vector3();
+        const halfDepth = totalDepth / 2;
+        let minX = Number.POSITIVE_INFINITY;
+        let maxX = Number.NEGATIVE_INFINITY;
+        let minY = Number.POSITIVE_INFINITY;
+        let maxY = Number.NEGATIVE_INFINITY;
+        let minZ = Number.POSITIVE_INFINITY;
+        let maxZ = Number.NEGATIVE_INFINITY;
+        for (const x of [0, width]) {
+            for (const y of [0, height]) {
+                for (const z of [-halfDepth, halfDepth]) {
+                    point.set(x, y, z).applyMatrix4(inverse);
+                    minX = Math.min(minX, point.x);
+                    maxX = Math.max(maxX, point.x);
+                    minY = Math.min(minY, point.y);
+                    maxY = Math.max(maxY, point.y);
+                    minZ = Math.min(minZ, point.z);
+                    maxZ = Math.max(maxZ, point.z);
+                }
+            }
+        }
+        const padX = (maxX - minX) * 0.06 + 8;
+        const padY = (maxY - minY) * 0.06 + 8;
+        const margin = Math.max(10, distance * 0.05);
+        this.#camera.left = minX - padX;
+        this.#camera.right = maxX + padX;
+        this.#camera.top = maxY + padY;
+        this.#camera.bottom = minY - padY;
+        this.#camera.near = Math.max(0.1, -maxZ - margin);
+        this.#camera.far = Math.max(this.#camera.near + 1, -minZ + margin);
+        this.#camera.updateProjectionMatrix();
+        this.#camera.updateMatrixWorld(true);
+    }
     #solveLayer(live, time, dt) {
         const baseTransform = live.transform;
         const mirror = typeof baseTransform.mirror === 'boolean'
@@ -855,7 +1054,6 @@ export class Scene {
             scaleY: finiteOr(baseScale.y, 1),
             rotation: finiteOr(baseTransform.rotation, 0),
             opacity: Math.min(1, Math.max(0, finiteOr(baseTransform.opacity, 1))),
-            z: finiteOr(baseTransform.z, 0),
             mirrorX: mirror.x,
             mirrorY: mirror.y,
             anchor: baseTransform.anchor ?? 'fill',
@@ -903,9 +1101,6 @@ export class Scene {
                     case 'opacity':
                         transformState.opacity = clipAlpha(applyReactionMode(transformState.opacity, mapped, mode));
                         break;
-                    case 'z':
-                        transformState.z = applyReactionMode(transformState.z, mapped, mode);
-                        break;
                     default:
                         break;
                 }
@@ -945,7 +1140,6 @@ export class Scene {
             rotation: transformState.rotation,
             mirror: { x: transformState.mirrorX, y: transformState.mirrorY },
             opacity: transformState.opacity,
-            z: transformState.z,
             blend: transformState.blend
         };
         const resolved = resolveTransform(transformInput, {

@@ -63,10 +63,10 @@ export type LayerProps = {
      * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
      * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
      * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
-     * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and blend mode.
+     * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
      * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
      * updates; a provided object replaces the current transform in place, with missing fields using defaults
-     * (`anchor: 'fill'`, scale 1, opacity 1, z 0, blend `'normal'`), and `{}` resets to those defaults. Reactions
+     * (`anchor: 'fill'`, scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions
      * can target `transform:<property>`.
      */
     transform?: Transform;
@@ -154,10 +154,10 @@ export type WrapperLayerProps = {
      * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
      * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
      * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
-     * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and blend mode.
+     * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
      * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
      * updates; a provided object replaces the transform in place with missing fields using defaults
-     * (`anchor: 'fill'`, scale 1, opacity 1, z 0, blend `'normal'`), and `{}` resets to those defaults. Reactions
+     * (`anchor: 'fill'`, scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions
      * can target `transform:<property>`.
      */
     transform?: Transform;
@@ -252,9 +252,14 @@ export type SceneProps = {
      * corner buttons render only expanded (selected corner survives collapse/expand), and collapsed is a compact
      * transparent ghost strip (no border/shadow/backdrop-filter). The panel polls the render `Scene.getStats()`
      * snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not rAF-measured) and cleans up
-     * its timer on destroy. Runtime corner/collapse clicks live in panel state and survive corner switching
-     * (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling remounts it from current
-     * props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay reactive while mounted.
+     * its timer on destroy. Expanded header controls also include `.kymo-debug-layers` (`aria-label`/`title`
+     * `3D layers view`, `aria-pressed`), persisted under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) via
+     * defensive `readDebugLayers3D`/`writeDebugLayers3D` (in-memory fallback; first open off). Effective 3D rendering
+     * (`Scene.setDebug3D`/`debug3D`) requires the panel mounted, expanded, `debug` enabled and the stored preference
+     * on; it hides the SVG outline overlay while active, and collapsing/debug-off/unmount restores flat rendering
+     * without clearing the stored preference. Runtime corner/collapse clicks live in panel state and survive corner
+     * switching (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling remounts it from
+     * current props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay reactive while mounted.
      */
     debug?: boolean | DebugOptions;
     /**
@@ -302,7 +307,7 @@ export type ReactionProps = {
     /**
      * Numeric target as a `ReactionTarget`: either a string path or an explicit `{ kind, property }` object
      * (`kind`: `'transform' | 'effects' | 'paint' | 'param'`). String paths are `transform:<property>` (`scale`,
-     * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`, `z`), `effects:blur`/`effects:hue`/
+     * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`), `effects:blur`/`effects:hue`/
      * `effects:brightness`/`effects:saturation`, `paint:<dot.path>` (numeric leaf in resolved paint, for example
      * `paint:foreground.hue`), or
      * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized

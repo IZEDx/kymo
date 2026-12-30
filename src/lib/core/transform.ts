@@ -1,5 +1,5 @@
 // Shared layer placement: anchors resolve to a box, offsets move it, scale changes its size, rotation/mirror/opacity
-// and z are generic layer properties. No layer implements placement itself.
+// and blend are generic layer properties. No layer implements placement itself.
 
 /**
  * Placement presets for `Transform.anchor`. Each preset is a fractional canvas box independent of layer content,
@@ -76,8 +76,6 @@ export type Transform = {
 		  };
 	/** Layer opacity clamped `0..1`; default `1`, non-finite falls back to `1`. */
 	opacity?: number;
-	/** Draw order within the scene: backdrops sort below data layers, then ascending `z`, then insertion order. Default `0`; non-finite falls back to `0`. */
-	z?: number;
 	/** Blend mode used when rendering the layer; default `'normal'` and unknown/unsupported runtime values fall back to `'normal'`. */
 	blend?: BlendMode;
 };
@@ -113,8 +111,6 @@ export type ResolvedTransform = {
 	scaleY: number;
 	/** Opacity clamped `0..1`; default `1`. */
 	opacity: number;
-	/** Resolved render-order value (finite, default `0`). */
-	z: number;
 	/** Resolved blend mode (always a `BLEND_MODES` value; unknown/unsupported input defaults to `'normal'`). */
 	blend: BlendMode;
 };
@@ -178,7 +174,7 @@ type DefaultTransformAxes = {
 	mirror: DefaultTransformMirror;
 };
 
-/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, `z: 0`, blend `'normal'`. */
+/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, blend `'normal'`. */
 export const DEFAULT_TRANSFORM: Required<Omit<Transform, 'scale' | 'mirror'>> &
 	DefaultTransformAxes = {
 	anchor: 'fill',
@@ -187,7 +183,6 @@ export const DEFAULT_TRANSFORM: Required<Omit<Transform, 'scale' | 'mirror'>> &
 	rotation: 0,
 	mirror: { x: false, y: false },
 	opacity: 1,
-	z: 0,
 	blend: 'normal'
 };
 
@@ -265,7 +260,6 @@ export function resolveTransform(
 		scaleX: scaleX * (mirrorX ? -1 : 1),
 		scaleY: scaleY * (mirrorY ? -1 : 1),
 		opacity: clamp(finiteOr(t.opacity, 1), 0, 1),
-		z: finiteOr(t.z, 0),
 		blend
 	};
 }

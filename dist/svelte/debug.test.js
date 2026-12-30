@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEBUG_CORNERS, DEBUG_CORNER_LABELS, DEBUG_PLACEHOLDER, DEBUG_REFRESH_MS, DEBUG_ROW_KEYS, DEBUG_ROW_LABELS, DEFAULT_DEBUG_CORNER, DEFAULT_DEBUG_ROWS, formatDebugValue, normalizeDebugOptions } from './debug.js';
+import { DEBUG_CORNERS, DEBUG_CORNER_LABELS, DEBUG_LAYERS_3D_STORAGE_KEY, DEBUG_PLACEHOLDER, DEBUG_REFRESH_MS, DEBUG_ROW_KEYS, DEBUG_ROW_LABELS, DEFAULT_DEBUG_CORNER, DEFAULT_DEBUG_ROWS, formatDebugValue, normalizeDebugOptions, readDebugLayers3D, writeDebugLayers3D } from './debug.js';
 const stats = {
     frames: 120,
     drawMs: 4.2,
@@ -110,5 +110,91 @@ describe('formatDebugValue', () => {
         expect(formatDebugValue('unknown', stats)).toBe('—');
         for (const key of DEBUG_ROW_KEYS)
             expect(DEBUG_ROW_LABELS[key].length).toBeGreaterThan(0);
+    });
+});
+describe('debug 3D layers persistence helpers', () => {
+    function withStorage(storage, run) {
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            writable: true,
+            value: storage
+        });
+        try {
+            run();
+        }
+        finally {
+            if (original)
+                Object.defineProperty(globalThis, 'localStorage', original);
+            else
+                delete globalThis.localStorage;
+        }
+    }
+    function memoryStorage(initial = {}) {
+        const values = new Map(Object.entries(initial));
+        return {
+            getItem: (key) => values.get(key) ?? null,
+            setItem: (key, value) => {
+                values.set(key, value);
+            },
+            removeItem: (key) => {
+                values.delete(key);
+            },
+            clear: () => values.clear(),
+            key: () => null,
+            get length() {
+                return values.size;
+            }
+        };
+    }
+    test('uses the documented key, defaults off on first open, and round-trips booleans', () => {
+        expect(DEBUG_LAYERS_3D_STORAGE_KEY).toBe('kymo.debug.layers3d');
+        const storage = memoryStorage();
+        withStorage(storage, () => {
+            expect(readDebugLayers3D()).toBe(false);
+            writeDebugLayers3D(true);
+            expect(storage.getItem(DEBUG_LAYERS_3D_STORAGE_KEY)).toBe('true');
+            expect(readDebugLayers3D()).toBe(true);
+            writeDebugLayers3D(false);
+            expect(storage.getItem(DEBUG_LAYERS_3D_STORAGE_KEY)).toBe('false');
+            expect(readDebugLayers3D()).toBe(false);
+        });
+    });
+    test('treats invalid stored values as off and accepts legacy 1/0', () => {
+        for (const [raw, expected] of [
+            ['true', true],
+            ['1', true],
+            ['false', false],
+            ['0', false],
+            ['garbage', false]
+        ]) {
+            withStorage(memoryStorage({ [DEBUG_LAYERS_3D_STORAGE_KEY]: raw }), () => {
+                expect(readDebugLayers3D()).toBe(expected);
+            });
+        }
+    });
+    test('falls back to in-memory state when localStorage is missing or throws', () => {
+        withStorage(undefined, () => {
+            writeDebugLayers3D(true);
+            expect(readDebugLayers3D()).toBe(true);
+            writeDebugLayers3D(false);
+            expect(readDebugLayers3D()).toBe(false);
+        });
+        const throwing = {
+            getItem() {
+                throw new Error('blocked');
+            },
+            setItem() {
+                throw new Error('blocked');
+            }
+        };
+        withStorage(throwing, () => {
+            expect(() => writeDebugLayers3D(true)).not.toThrow();
+            expect(readDebugLayers3D()).toBe(true);
+        });
+        withStorage(undefined, () => {
+            expect(readDebugLayers3D()).toBe(true);
+            writeDebugLayers3D(false);
+        });
     });
 });

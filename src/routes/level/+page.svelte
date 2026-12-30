@@ -5,6 +5,7 @@
 		type OutlineOptions,
 		type OutlineStyle
 	} from '#lib/index.js';
+	import type { Scene as KymoScene } from '#lib/index.js';
 	import { Level, Reaction, Scene, Shape, Signal, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
@@ -15,12 +16,30 @@
 	const analyzer = $derived(binding.analyzer);
 	const error = $derived(binding.error);
 
+	let scene = $state<KymoScene | null>(null);
 	let debugOn = $state(true);
 	let debugOffset = $state(false);
 	let hideRendererRow = $state(false);
 	let levelOutlineOn = $state(true);
 	let levelOutlineStyle = $state<OutlineStyle>('corners');
 	let levelVisible = $state(true);
+	let orderAFirst = $state(true);
+
+	function handleSceneReady(instance: KymoScene): void {
+		scene = instance;
+	}
+
+	function swapLayerOrder(): void {
+		const current = scene;
+		if (!current) return;
+		const ids = current.layerIds;
+		const a = ids.indexOf('order-a');
+		const b = ids.indexOf('order-b');
+		if (a < 0 || b < 0) return;
+		[ids[a], ids[b]] = [ids[b], ids[a]];
+		current.setLayerOrder(ids);
+		orderAFirst = ids.indexOf('order-a') < ids.indexOf('order-b');
+	}
 
 	const liveOutline = $derived<OutlineOptions | false>(
 		levelOutlineOn ? { style: levelOutlineStyle, color: '#7ef0b2', thickness: 4 } : false
@@ -42,9 +61,9 @@
 		<p class="eyebrow">Kymo sample</p>
 		<h1>Level and shape primitives</h1>
 		<p class="hint">
-			The scene uses <code>debug</code> and per-layer <code>outline</code>: a solid ellipse
-			border, a dotted level border and a live corner-bracket outline you can toggle, restyle
-			and hide below.
+			The scene uses <code>debug</code>, per-layer <code>outline</code> and strict list render
+			order: two overlapping shapes swap with <code>scene.setLayerOrder</code>, and the debug
+			panel's 3D layers toggle tilts the stack in depth.
 		</p>
 	</header>
 	<div class="controls" data-testid="outline-controls" aria-label="Outline demo controls">
@@ -101,13 +120,16 @@
 		>
 			Hide renderer row
 		</button>
+		<button type="button" data-testid="order-toggle" onclick={swapLayerOrder}>
+			{orderAFirst ? 'Order: A below B' : 'Order: B below A'} — swap
+		</button>
 	</div>
 	{#if error}
 		<p class="error" role="alert">Analyzer error: {error.message}</p>
 	{/if}
 	{#if analyzer}
 		<div class="panel">
-			<Scene {analyzer} debug={debugOn ? debugOptions : false}>
+			<Scene {analyzer} debug={debugOn ? debugOptions : false} onready={handleSceneReady}>
 				<Shape
 					id="level-backdrop"
 					params={{ cornerRadius: 28 }}
@@ -146,6 +168,16 @@
 						scale: { x: 0.82, y: 0.14 },
 						offset: { x: 0, y: 0.07 }
 					}}
+				/>
+				<Shape
+					id="order-a"
+					paint={{ shape: 'rect', fill: '#ff5d73' }}
+					transform={{ anchor: 'center', offset: { x: -0.3, y: 0.24 }, scale: 0.13 }}
+				/>
+				<Shape
+					id="order-b"
+					paint={{ shape: 'rect', fill: '#4f8cff' }}
+					transform={{ anchor: 'center', offset: { x: -0.25, y: 0.24 }, scale: 0.13 }}
 				/>
 				<Level
 					id="level-vertical"

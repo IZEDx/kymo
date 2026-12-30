@@ -138,7 +138,7 @@ export type LayerFrame<
 	params: P;
 	/** Resolved, validated paint after per-frame `paint:<path>` reactions; color LUTs are refreshed when paint paths change. */
 	paint: Paint;
-	/** Resolved transform rig box/rotation/mirror/opacity/z/blend after transform reactions. When pixel effects are active, `opacity` here is `1` because the composite shader applies layer opacity. */
+	/** Resolved transform rig box/rotation/mirror/opacity/blend after transform reactions. When pixel effects are active, `opacity` here is `1` because the composite shader applies layer opacity. */
 	transform: ResolvedTransform;
 	/** Resolved per-layer pixel effects for this frame after `effects:*` reactions: `blur` `0..100`, `hue` degrees, `brightness` `-1..1`, `saturation` `0..2`. The composite shader applies hue rotation, saturation, additive brightness and blur; non-identity effects route the layer through the offscreen composite. */
 	effects: Effects;
@@ -194,7 +194,7 @@ export type LayerInstance<
 /**
  * Pure definition of a layer type: registry metadata, layer-owned `params`/`paint`/`view` schemas, optional spectral
  * data request and a `create` factory returning a `LayerInstance`. Register it with `LayerRegistry.register`; the
- * scene engine owns transform, effects, visibility, z ordering, lifecycle and reaction runtime.
+ * scene engine owns transform, effects, visibility, strict list render ordering, lifecycle and reaction runtime.
  */
 export type LayerDefinition<
 	P = Record<string, unknown>,
@@ -232,7 +232,7 @@ export type LayerDefinition<
 	anchors?: readonly Anchor[];
 	/** Relative cost hint (`low`/`medium`/`high`) for hosts/UI; not enforced by the engine. */
 	cost?: LayerCost;
-	/** Generic background-slot role: backdrop-role layers render below data layers and only one is kept per scene. */
+	/** Generic background-slot role metadata: adding a backdrop-role layer replaces any existing backdrop-role layer, but the role does not affect draw order (layers render strictly in scene list order). */
 	role?: 'layer' | 'backdrop';
 	/** Create the layer's runtime instance; called once when the layer is added to a scene. */
 	create(context: LayerCreateContext): LayerInstance<P, ResolvedPaint, View>;
@@ -254,7 +254,7 @@ export type LayerConfig = {
 	view?: Record<string, unknown>;
 	/** Paint input resolved through the definition's paint schema (`defaults` + `validate` + optional `resolve`). */
 	paint?: Record<string, unknown>;
-	/** Transform input; omitted fields use `DEFAULT_TRANSFORM` (`fill`, offset 0, scale 1, rotation 0, no mirror, opacity 1, z 0, blend `'normal'`). */
+	/** Transform input; omitted fields use `DEFAULT_TRANSFORM` (`fill`, offset 0, scale 1, rotation 0, no mirror, opacity 1, blend `'normal'`). */
 	transform?: Transform;
 	/** Per-layer pixel effects input; normalized to `blur` `0..100` px (default `0`), `hue` degrees (default `0`), `brightness` `-1..1` (default `0`) and `saturation` `0..2` (default `1`). */
 	effects?: EffectInput;

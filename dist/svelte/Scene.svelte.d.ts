@@ -44,6 +44,10 @@ type $$ComponentProps = {
      * border, shadow or backdrop-filter. The panel polls the render `Scene.getStats()` snapshot at ~4 Hz;
      * `corner`/`collapsed` seed initial panel state and runtime corner/collapse clicks stay local (surviving
      * reactive `rows`/`style`/`class` updates while mounted, with offsets preserved across corner switches).
+     * Expanded controls also hold `.kymo-debug-layers` (`aria-label`/`title` `3D layers view`, `aria-pressed`),
+     * persisted under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) with defensive in-memory fallback.
+     * Effective 3D (panel mounted && expanded && stored on) calls `Scene.setDebug3D(active)` and hides the SVG
+     * outline overlay; collapse/debug-off/unmount restores flat rendering without clearing the preference.
      * Toggling `debug` false unmounts the panel; re-enabling remounts it from current props.
      */
     debug?: boolean | DebugOptions;

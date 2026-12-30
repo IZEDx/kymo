@@ -1,5 +1,5 @@
 // Shared layer placement: anchors resolve to a box, offsets move it, scale changes its size, rotation/mirror/opacity
-// and z are generic layer properties. No layer implements placement itself.
+// and blend are generic layer properties. No layer implements placement itself.
 /**
  * Placement presets for `Transform.anchor`. Each preset is a fractional canvas box independent of layer content,
  * with overlapping boxes rather than a partition:
@@ -54,7 +54,7 @@ export const OFFSET_LIMIT = 1;
 export const SCALE_MIN = 0.05;
 /** Maximum resolved per-axis scale factor (`8`); scales above clamp to this value. */
 export const SCALE_MAX = 8;
-/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, `z: 0`, blend `'normal'`. */
+/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, blend `'normal'`. */
 export const DEFAULT_TRANSFORM = {
     anchor: 'fill',
     offset: { x: 0, y: 0 },
@@ -62,7 +62,6 @@ export const DEFAULT_TRANSFORM = {
     rotation: 0,
     mirror: { x: false, y: false },
     opacity: 1,
-    z: 0,
     blend: 'normal'
 };
 function finiteOr(value, fallback) {
@@ -124,7 +123,6 @@ export function resolveTransform(transform, canvas) {
         scaleX: scaleX * (mirrorX ? -1 : 1),
         scaleY: scaleY * (mirrorY ? -1 : 1),
         opacity: clamp(finiteOr(t.opacity, 1), 0, 1),
-        z: finiteOr(t.z, 0),
         blend
     };
 }

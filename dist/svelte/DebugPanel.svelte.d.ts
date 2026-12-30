@@ -5,6 +5,8 @@ type $$ComponentProps = {
     scene: Scene | null;
     /** Normalized debug options (defaults applied); `style`/`class` pass through to the panel root. */
     options: NormalizedDebugOptions;
+    /** Called with the effective 3D layers state whenever the scene toggle changes (for hiding the outline overlay). */
+    ondebug3dchange?: (active: boolean) => void;
 };
 declare const DebugPanel: import("svelte").Component<$$ComponentProps, {}, "">;
 type DebugPanel = ReturnType<typeof DebugPanel>;

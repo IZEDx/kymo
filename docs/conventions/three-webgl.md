@@ -31,8 +31,7 @@ Follow the installed three.js release and `@types/three` for API details.
   when a page later needs many independent views.
 - The engine owns the one frame loop, clock, size and transform rig. A layer owns its `Object3D`, geometry/materials,
   optional layer-owned `params`/`paint`/`view` schemas and update hook. Position relative to anchors, offset, scale,
-  rotation, mirroring, opacity, blend and z order are applied generically by the engine, never reimplemented per
-  layer. Anchors are engine-wide fractional canvas boxes (whole canvas, full-width half-height edge rows, full-height
+  rotation, mirroring, opacity and blend are applied generically by the engine, never reimplemented per layer. Anchors are engine-wide fractional canvas boxes (whole canvas, full-width half-height edge rows, full-height
   half-width edge columns, quarter corners, center middle-half box and edge-centre middle-column/row boxes);
   layers never reinterpret anchor names or derive anchor boxes from their content. Definitions (schema,
   defaults/validators/resolvers, anchors, cost, paint/view options, optional `data.spectrum` request) stay separate
@@ -71,7 +70,10 @@ Follow the installed three.js release and `@types/three` for API details.
   overlays above the canvas (outline below debug) and must never capture pointer events or alter layer rendering.
   `Scene.getStats()` is the debug data seam: frame stats remain wall-clock draw-time-smoothed (`fps = 1000 / drawMs`)
   and renderer counters/string come from `WebGLRenderer.info` and `WEBGL_debug_renderer_info`; the panel polls it at
-  `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes.
+  `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes. The panel's expanded `.kymo-debug-layers` toggle
+  (`aria-label`/`title` `3D layers view`, `aria-pressed`) persists under `DEBUG_LAYERS_3D_STORAGE_KEY =
+'kymo.debug.layers3d'` with defensive in-memory fallback; effective 3D requires panel mounted+expanded+debug on+stored
+  on, hides outlines, and collapse/debug-off/unmount restores flat rendering without clearing the preference.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
   aspect-preserving fit (`cover`/`contain`/`fill`/`none` in the standalone `image` layer, cover fit in radial), and
   dispose superseded/failed textures and detach their image sources instead of leaking; report load failures once
@@ -86,8 +88,29 @@ Follow the installed three.js release and `@types/three` for API details.
   falling back to per-frame `readyState >= 2` updates, respect same-origin/CORS, and leave fetching/transcoding to the
   application. Report a video load error once through the layer error path while keeping the procedural fallback
   rendering. Do not filter the whole canvas with CSS for a per-layer effect.
+- Draw order is strictly the scene layer list/Map insertion order for every layer type, blend mode, effect composite
+  and material; there is no transform `z` (removed from `Transform`/`ResolvedTransform`/`DEFAULT_TRANSFORM`/
+  `resolveTransform` and `transform:z` reactions; unknown runtime `z` ignored) and no backdrop-role ordering (role is
+  replacement metadata only, video follows list order). `Scene.frame()` renders visible layers in list order; every
+  rig/composite is forced transparent and gets `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE +
+clamp(userData.localOrder, 0, 999)` (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom
+  `groupOrder` reset to `0`), with effect composites sharing their layer's base order; this prevents three.js's
+  opaque-before-transparent split and renderOrder/z/material ties from reordering layers. `Scene.setLayerOrder(ids:
+readonly string[])` performs strict exact-permutation validation (throws after disposal or for unknown/duplicate/
+  missing ids with order unchanged), reorders existing layers in place preserving config/reactions/resources/outlines,
+  and immediately updates `layerIds`, outlines/subscriptions, renderOrder/debug depth and redraws when rendered.
+- The debug 3D layers view (`Scene.setDebug3D(enabled: boolean): void`, `get debug3D`) tilts/refits the orthographic
+  camera and offsets visible rigs plus effect composites in world z by strict list index (`spacing =
+min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered on 0) while preserving render order; effect targets
+  render flat with a dedicated 2D camera so only the composite mesh carries depth. Turning it off restores the exact
+  flat camera (`position (0,0,1000)`, identity rotation, `0..W` × `0..H`, near `0.1`, far `5000`) and `z = 0` so
+  normal 2D output is pixel-identical; resizing refits the 3D camera. The SVG outline overlay is hidden while active.
 - Blend modes are limited to the engine-supported `normal`, `add`, `multiply` and `screen` modes; unknown runtime
-  values fall back to `normal`. Do not declare unimplemented blend names in public types.
+  values fall back to `normal`. Do not declare unimplemented blend names in public types. `normal`/`add` use three's
+  standard modes; `multiply` and `screen` use `THREE.CustomBlending` with explicit RGB and alpha factors on
+  straight-alpha materials (never `THREE.MultiplyBlending`, which three only supports with `premultipliedAlpha = true`
+  and otherwise logs WebGL state errors and renders like normal). Pixel tests cover all four modes with no console
+  errors.
 - Tests: pure transform/view/effect math with injected time and plain data under `bun test --isolate`; real WebGL smoke
   tests through Playwright on the demo routes. Do not simulate WebGL in jsdom. Measure frame work with `mitata` once
   render code exists.

@@ -51,7 +51,9 @@ single hidden audio element is passed through Svelte context, cooperative
 `analyzeAudioAsync` demo pre-analysis with cancellable progress state, a `<Scene debug>` floating stats panel backed by
 `Scene.getStats()`/`SceneStats` with corner/collapse/row controls and `style`/`class`/CSS-variable styling hooks, and
 per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines()` with pure `src/lib/core/outline.ts`
-resolution/SVG geometry helpers, tests and benchmarks. All completed specifications, including the type-surface compatibility
+resolution/SVG geometry helpers, strict scene-list layer rendering with imperative `Scene.setLayerOrder(ids)` and the
+debug panel's persisted 3D layers view (`Scene.setDebug3D`/`debug`, `.kymo-debug-layers`, `kymo.debug.layers3d`), tests
+and benchmarks. All completed specifications, including the type-surface compatibility
 decisions and the multi-signal reaction and `energy` refactor, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The active specification is
 [rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
@@ -156,9 +158,9 @@ peaks remain backlog extensions via the documented seams.
   convention in `src/lib/svelte/getter.ts`; `useMediaAnalyzer` returns reactive getters that consumers must read
   reactively (not destructure once into static values).
 - `<Scene>` keeps the single canvas contract: the only DOM overlays in `src/lib/svelte/Scene.svelte` are the
-  non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug) and the
-  `<Scene debug>` panel; never draw layer-specific outlines in individual layers or add icon-package imports to
-  `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
+  non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug; hidden while the
+  debug 3D layers view is active) and the `<Scene debug>` panel; never draw layer-specific outlines in individual layers
+  or add icon-package imports to `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
   `WrapperLayerProps` (`false`/omitted off, `true` defaults `solid`/`2` px/`#f4f6ff`, object overrides
   `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`, gradients sample midpoint; `undefined`
   updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
@@ -180,10 +182,18 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `--kymo-debug-border: rgba(255, 255, 255, 0.14)`, default shadow `0 8px 24px rgba(0, 0, 0, 0.24)`).
   `corner`/`collapsed` seed initial panel state (runtime clicks persist while mounted and survive reactive
   `rows`/`style`/`class` updates; disabling/unmounting reseeds), `style` is a reactive inline style passthrough and
-  `class` appends to `.kymo-debug-panel`. Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
+  `class` appends to `.kymo-debug-panel`. Expanded header controls also hold `.kymo-debug-layers` (`aria-label`/`title`
+  `3D layers view`, `aria-pressed`), persisted as `'true'`/`'false'` under exported `DEBUG_LAYERS_3D_STORAGE_KEY`
+  (`'kymo.debug.layers3d'`) via defensive `readDebugLayers3D`/`writeDebugLayers3D` helpers (in-memory fallback when
+  storage is missing/throws; first open off). Effective 3D rendering requires the panel mounted, expanded, `debug`
+  enabled and the stored preference on: `DebugPanel` calls `Scene.setDebug3D(active)` (`get debug3D`) and hides the SVG
+  outline overlay while active; collapsing, debug off or unmount restores flat rendering without clearing storage and
+  expanding/reopening restores it. 3D mode tilts/refits the orthographic camera and offsets visible rigs plus effect
+  composites in world z by list index while keeping strict draw order; turning it off restores the exact 2D camera and
+  `z = 0` (pixel-identical). Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
   `data-collapsed`/`data-corner`, `.kymo-debug-header`, `.kymo-debug-toggle`, `.kymo-debug-title`,
   `.kymo-debug-caret`, `.kymo-debug-controls`/`.kymo-debug-corners`/`.kymo-debug-corner` (expanded only),
-  `.kymo-debug-body`/`.kymo-debug-rows`/`.kymo-debug-row`/`.kymo-debug-label`/`.kymo-debug-value`; `--kymo-debug-inset`
+  `.kymo-debug-layers` (expanded only), `.kymo-scene` root `data-debug-3d="true|false"`, `.kymo-debug-body`/`.kymo-debug-rows`/`.kymo-debug-row`/`.kymo-debug-label`/`.kymo-debug-value`; `--kymo-debug-inset`
   (default `8px`), `--kymo-debug-offset-x`/`--kymo-debug-offset-y` (lengths, default `0px`, applied inward per corner
   so positive y moves down from top corners and up from bottom corners and positive x moves right from left corners
   and left from right corners; preserved across runtime corner switches), `--kymo-debug-bg` (default
@@ -194,7 +204,7 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   both). Export debug
   types/helpers from `kymo/svelte`, never import Lucide or other icon packages into `src/lib/**` (panel uses inline SVG).
 - Layers own their `params`, `paint` (`defaults`, `validate`, optional `resolve`) and `view` schemas plus optional
-  `data.spectrum`; the engine owns transform/effects/visibility/z, lifecycle and reaction runtime. There is no global
+  `data.spectrum`; the engine owns transform/effects/visibility, lifecycle and reaction runtime. There is no global
   paint token, `PaintToken`, `resolvePaint`, universal `ViewSpec`/`defaultView`, `setReactable`, implicit string
   preset lookup in paint resolution or built-in `accent` preset. Colors are `ColorInput = string | Color | Gradient`,
   palettes are role bundles, and presets are frozen importable objects plus the metadata registry in
@@ -211,6 +221,22 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `'triangle'`/`'square'`/`'sine'`/`'random'`, default `'saw-up'`), returns `0` without positive BPM, and `random`
   interpolates a fixed deterministic per-cycle integer hash (no `Math.random` or mutable state). Keep `LFO_RATES`,
   `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE` and the Lfo types exported from the root.
+- Rendering order is strictly the scene layer list/Map insertion order for every layer type, blend mode, effect
+  composite and material — never sorted by backdrop role or transform `z` (transform `z` and `transform:z` reactions are
+  removed; unknown runtime `z` properties are ignored, and `LayerDefinition.role` is metadata/replacement only).
+  `Scene.frame()` renders visible layers in list order; every rig and effect composite is forced transparent and gets a
+  unique `renderOrder = (index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(localOrder, 0, 999)` range
+  (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`, custom `groupOrder` reset to `0`), so three.js's
+  opaque-first list split and ties cannot reorder layers. `Scene.setLayerOrder(ids: readonly string[])` validates
+  `ids` strictly (disposed/unknown/duplicate/missing throw, order unchanged), reorders existing layers in place
+  preserving resources/config/reactions/outlines, and immediately updates `layerIds`, `getOutlines()`,
+  `subscribeOutlines` order, renderOrder/debug depth and redraws when rendered. Remove/re-add appends to the end; order
+  bookkeeping is derived from Map insertion order only (no stale/duplicate stored order values). Blend modes
+  `normal`/`add`/`multiply`/`screen` are all pixel-correct (multiply and screen use explicit custom blending on
+  straight-alpha materials, avoiding three's premultiplied MultiplyBlending warning). `<Layer>` registers only on stable
+  `(scene, type, id)` keys and pushes descriptor/prop recomputes through `setConfig` in place, so new descriptor objects
+  never re-register layers or change list order; hosts reorder with `setLayerOrder(ids)` (rack top row = first id =
+  bottom-most, later rows draw above).
 - Per-layer effects are `blur` (`0..100` CSS px, default `0`), `hue` (degrees, default `0`), `brightness` (`-1..1`,
   default `0`, additive RGB after saturation) and `saturation` (`0..2`, default `1`, Rec.709 luma mix; `0` grayscale,
   `1` identity, `2` double). Non-identity effects activate the lazy composite; `effects:blur`/`hue`/`brightness`/

@@ -189,7 +189,8 @@ function resolvePaint(paint: VideoPaint): ResolvedVideoPaint {
 /**
  * Built-in `video` layer definition (type `'video'`, name `Video`, role `'backdrop'`, cost `'medium'`, anchor
  * `fill`). Renders a looping muted video plane from `params.src` or a procedural gradient fallback with ripple
- * distortion, always sorted below data layers; adding a backdrop-role layer removes any existing one. `src` is an
+ * distortion; renders strictly in scene list order (the backdrop role is metadata and never reorders it), while
+ * adding a backdrop-role layer still removes any existing one. `src` is an
  * optional editable video URL (`''` by default, trimmed; omitted/blank/non-string becomes `''` and renders the
  * gradient); video load failures are reported once through the create context's `onError` while the procedural
  * gradient fallback keeps rendering. Discoverable from `createDefaultRegistry().get('video')` / `registry.list()`;

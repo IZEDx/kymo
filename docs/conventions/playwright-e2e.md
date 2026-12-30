@@ -48,10 +48,20 @@ Do not install a second conflicting Playwright skill.
   preserved across collapse/expand, collapsed transparent borderless/shadowless/backdrop-less ghost strip hugging
   content under 220px, expanded computed background alpha lower than the old 0.62 with working unprefixed blur,
   two-column rows/values, row filtering, debug on/off, reactive `--kymo-debug-offset-y` offsets measured in all four
-  corners and preserved across corner switches) and per-layer outlines (solid/dotted/corners across shape and level
-  layers, runtime style/toggle/visibility updates, non-blocking pointer events, hidden layers omitted, omitted
-  overlay on routes without outlines) plus SSR debug placeholders/no overlay via the `SceneSsr.svelte` fixture and
-  Vite server. Pure option/geometry/formatting and engine stats/outline exposure stay in `bun test`.
+  corners and preserved across corner switches, `.kymo-debug-layers` visible only expanded) and per-layer outlines
+  (solid/dotted/corners across shape and level layers, runtime style/toggle/visibility updates, non-blocking pointer
+  events, hidden layers omitted, omitted overlay on routes without outlines) plus SSR debug placeholders/no overlay via
+  the `SceneSsr.svelte` fixture and Vite server. `e2e/strict-order-3d.e2e.ts` uses the `/e2e/fixtures/order-harness.html`
+  real-WebGL fixture to prove strict list order pixels for two radial spectrums and overlapping shapes across
+  `setLayerOrder`/remove-re-add, all four blend modes (`normal`/`add`/`multiply`/`screen`) pixel compositing with zero
+  console/page errors, effect composites and video ripple/backdrop role, plus exact flat pixel restore from
+  `setDebug3D`; it also drives `/level/` to cover the persisted 3D layers toggle (first open off, pressed
+  state/storage, outline hiding, collapse-flat without clearing storage, expand/debug-off restore, reload persistence,
+  order-swap demo), the `debug-harness.html` Svelte fixture for collapsed-start-stored-on flat-until-expanded
+  semantics and the `layer-lifecycle-harness.html` fixture proving descriptor/spread prop recomputes update config in
+  place without re-registering or reordering layers. Pure option/geometry/formatting, localStorage helper fallback,
+  engine stats/outlines, renderOrder sequence, `setLayerOrder`, order bookkeeping after remove/re-add, 3D
+  camera/rig-z/fit and effect-composite depth stay in `bun test`.
 - Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
   upload them unless the project adds CI.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console

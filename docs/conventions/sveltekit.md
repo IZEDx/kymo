@@ -32,7 +32,9 @@ framework behaviour; when a skill example invokes `npx`, use the project's Bun c
   track selector, `WaveformSeeker` (default `'waveform'` buffered mode), previous/play-pause/next controls and
   volume/mute controls; and a bounded scrollable `<main>` content area. The `/waveform` route shows all four
   `WaveformSeeker` buffered modes (`waveform` marked default) in a showcase. The `/level` route also demonstrates the
-  `<Scene debug>` panel and all three per-layer outline styles with runtime toggle/style/visibility/debug controls
+  `<Scene debug>` panel, all three per-layer outline styles with runtime toggle/style/visibility/debug controls and two
+  overlapping shapes swapped via `scene.setLayerOrder(ids)` (the panel's 3D layers toggle adds automatic ordering/depth
+  coverage)
   (`data-testid` hooks). Do not add a bottom player bar, per-page audio elements or back links; the index
   overview does not duplicate the sidebar demo links. The player lists all four tracks in `static/tracks/` using
   base-aware `asset()` URLs and credited names/artists from `CREDITS.md`, plus an `Open local file…` option backed by a

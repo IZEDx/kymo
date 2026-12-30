@@ -22,6 +22,7 @@ export * from './context.js';
 export {
 	DEBUG_CORNERS,
 	DEBUG_CORNER_LABELS,
+	DEBUG_LAYERS_3D_STORAGE_KEY,
 	DEBUG_PLACEHOLDER,
 	DEBUG_REFRESH_MS,
 	DEBUG_ROW_KEYS,
@@ -29,6 +30,8 @@ export {
 	DEFAULT_DEBUG_CORNER,
 	DEFAULT_DEBUG_ROWS,
 	formatDebugValue,
-	normalizeDebugOptions
+	normalizeDebugOptions,
+	readDebugLayers3D,
+	writeDebugLayers3D
 } from './debug.js';
 export type * from './types.js';

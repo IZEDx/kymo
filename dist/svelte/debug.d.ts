@@ -17,6 +17,20 @@ export declare const DEFAULT_DEBUG_CORNER: DebugCorner;
 export declare const DEBUG_CORNER_LABELS: Record<DebugCorner, string>;
 /** Debug panel polling interval in milliseconds (4 Hz); the panel reads `Scene.getStats()` on this timer. */
 export declare const DEBUG_REFRESH_MS = 250;
+/** localStorage key persisting the debug panel's 3D layers toggle (`'true'`/`'false'`). */
+export declare const DEBUG_LAYERS_3D_STORAGE_KEY = "kymo.debug.layers3d";
+/**
+ * Read the persisted debug 3D layers preference. Missing/invalid stored values default to `false` (first open is
+ * flat). Storage access is defensive: no `localStorage` (SSR/Node), a throwing getter/`getItem` or a blocked storage
+ * falls back to an in-memory value written by {@link writeDebugLayers3D}; never throws.
+ */
+export declare function readDebugLayers3D(): boolean;
+/**
+ * Persist the debug 3D layers preference under {@link DEBUG_LAYERS_3D_STORAGE_KEY} as `'true'`/`'false'`. Always
+ * updates the in-memory fallback first; missing or throwing `localStorage` is ignored so toggling never crashes (the
+ * preference persists for the session via {@link readDebugLayers3D}).
+ */
+export declare function writeDebugLayers3D(enabled: boolean): void;
 /** Default row visibility: every metric row (`fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`, `resolution`, `dpr`, `frames`) is shown. */
 export declare const DEFAULT_DEBUG_ROWS: DebugRows;
 /**
@@ -24,7 +38,10 @@ export declare const DEFAULT_DEBUG_ROWS: DebugRows;
  * `collapsed` seed initial panel state on mount: runtime corner/collapse clicks live in panel state and are
  * preserved across reactive `rows`/`style`/`class` option changes while the panel stays mounted (later changes to
  * `corner`/`collapsed` props do not reset that state). Setting `debug={false}`/omitting unmounts the panel; enabling
- * it again remounts from the current props. `rows`/`style`/`class` stay reactive while mounted.
+ * it again remounts from the current props. `rows`/`style`/`class` stay reactive while mounted. The expanded header
+ * also has a persisted 3D layers toggle (`DEBUG_LAYERS_3D_STORAGE_KEY`, first open flat); effective 3D rendering is
+ * active only while the panel is mounted, expanded and the stored preference is on, and the SVG outline overlay is
+ * hidden while 3D is active.
  */
 export type DebugOptions = {
     /** Corner of the scene wrapper the panel sits in; default `'topRight'`. Invalid values fall back to `'topRight'`. */

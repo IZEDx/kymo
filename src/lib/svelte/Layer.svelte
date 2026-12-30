@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import type { LayerHandle } from '../core/layer.js';
 	import type { PreAnalysis } from '../analysis/index.js';
@@ -63,10 +63,10 @@
 		 * Engine-owned placement resolved per frame: anchor preset (fractional canvas box from `ANCHORS`: `fill`,
 		 * `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and edge-centre
 		 * `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y is up),
-		 * scale, rotation in degrees (clockwise), mirror, opacity 0..1, z ordering and blend mode.
+		 * scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
 		 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on updates; a
 		 * provided object replaces the transform in place with missing fields using defaults (`anchor: 'fill'`,
-		 * scale 1, opacity 1, z 0, blend `'normal'`), and `{}` resets to those defaults. Reactions can target
+		 * scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions can target
 		 * `transform:<property>`.
 		 */
 		transform?: Transform;
@@ -116,18 +116,40 @@
 
 	const sceneContext = useKymoScene();
 	let handle = $state<LayerHandle | null>(null);
-	let currentScene: Scene | null = null;
+	let registered: {
+		scene: Scene;
+		type: string;
+		id: string | undefined;
+		handle: LayerHandle;
+	} | null = null;
 
-	// Register the layer with the scene; type/id changes rebuild the layer, other props update it.
+	function disposeRegistered(): void {
+		const current = registered;
+		registered = null;
+		if (!current) return;
+		if (handle === current.handle) handle = null;
+		current.handle.remove();
+	}
+
+	// Registration lifecycle depends only on the stable identity keys (scene, type, id). Descriptor recomputes
+	// (new params/paint/view/transform objects or spread prop objects) must update the live layer in place through
+	// setConfig below; they must never tear down/re-add it or change its list position. The equality guard also
+	// absorbs over-broad prop invalidation (for example from spread props) without returning an effect cleanup.
 	$effect(() => {
 		const scene = sceneContext.scene;
 		const layerType = type;
 		const requestedId = id;
-		if (!scene || !layerType) {
-			handle = null;
-			currentScene = null;
+		const current = registered;
+		if (
+			current &&
+			current.scene === scene &&
+			current.type === layerType &&
+			current.id === requestedId
+		) {
 			return;
 		}
+		disposeRegistered();
+		if (!scene || !layerType) return;
 		const created = scene.addLayer({
 			type: layerType,
 			id: requestedId,
@@ -140,49 +162,34 @@
 			preAnalysis: untrack(() => preAnalysis),
 			visible: untrack(() => visible)
 		});
+		registered = { scene, type: layerType, id: requestedId, handle: created };
 		handle = created;
-		currentScene = scene;
-		return () => {
-			if (handle === created) handle = null;
-			if (currentScene === scene) currentScene = null;
-			created.remove();
-		};
 	});
 
 	// Push reactive prop updates to the live layer. Undefined props are omitted from the patch and leave the
 	// live value unchanged; {} resets a layer-owned/engine config value to defaults.
 	$effect(() => {
-		if (!handle) return;
-		handle.setConfig(
-			buildLayerConfigPatch({
-				view,
-				params,
-				paint,
-				transform,
-				effects,
-				outline,
-				preAnalysis,
-				visible
-			})
-		);
+		const current = handle;
+		const patch = buildLayerConfigPatch({
+			view,
+			params,
+			paint,
+			transform,
+			effects,
+			outline,
+			preAnalysis,
+			visible
+		});
+		if (!current) return;
+		current.setConfig(patch);
 	});
+
+	onDestroy(disposeRegistered);
 
 	setKymoLayerContext({
 		get handle() {
 			return handle;
 		}
-	});
-
-	// Ensure prop reads above are always tracked even before the layer exists.
-	$effect(() => {
-		void view;
-		void params;
-		void paint;
-		void transform;
-		void effects;
-		void outline;
-		void preAnalysis;
-		void visible;
 	});
 </script>
 

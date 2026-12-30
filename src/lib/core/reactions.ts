@@ -143,7 +143,7 @@ export type SignalRef =
 /**
  * Numeric path targeted by a reaction. As a string, use `<kind>:<property>` where `property` is a dot-separated
  * numeric leaf: `transform:scale`, `transform:scale.x`, `transform:scale.y`, `transform:x`, `transform:y`,
- * `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`, `effects:hue`, `effects:brightness`,
+ * `transform:rotation`, `transform:opacity`, `effects:blur`, `effects:hue`, `effects:brightness`,
  * `effects:saturation`, `paint:<dot.path>` (for example `paint:foreground.hue`) or `param:<dot.path>` (for example
  * `param:gain`). A string without a known kind
  * prefix is parsed as `param` with the whole string as its property. Alternatively pass an explicit

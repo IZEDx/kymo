@@ -15,13 +15,20 @@ describe('applyBlendMode', () => {
 
 		const multiply = new THREE.MeshBasicMaterial();
 		applyBlendMode(multiply, 'multiply');
-		expect(multiply.blending).toBe(THREE.MultiplyBlending);
+		expect(multiply.blending).toBe(THREE.CustomBlending);
+		expect(multiply.blendSrc).toBe(THREE.DstColorFactor);
+		expect(multiply.blendDst).toBe(THREE.OneMinusSrcAlphaFactor);
+		expect(multiply.blendSrcAlpha).toBe(THREE.ZeroFactor);
+		expect(multiply.blendDstAlpha).toBe(THREE.OneFactor);
+		expect(multiply.blendEquation).toBe(THREE.AddEquation);
 
 		const screen = new THREE.MeshBasicMaterial();
 		applyBlendMode(screen, 'screen');
 		expect(screen.blending).toBe(THREE.CustomBlending);
 		expect(screen.blendSrc).toBe(THREE.OneMinusDstColorFactor);
 		expect(screen.blendDst).toBe(THREE.OneFactor);
+		expect(screen.blendSrcAlpha).toBe(THREE.OneFactor);
+		expect(screen.blendDstAlpha).toBe(THREE.OneMinusSrcAlphaFactor);
 		expect(screen.blendEquation).toBe(THREE.AddEquation);
 	});
 

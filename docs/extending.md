@@ -10,7 +10,7 @@ A layer has two halves:
 1. A pure definition: metadata, layer-owned `params`/`paint`/`view` schemas (defaults, optional validation and an
    optional paint resolver), optional `data.spectrum` request and parameter metadata.
 2. A `create(context)` factory that returns `{ object, update(frame), dispose() }`. The scene wraps `object` (a
-   three.js `Object3D`) in its own transform rig, owns opacity/effects/z ordering and calls `update` every frame
+   three.js `Object3D`) in its own transform rig, owns opacity/effects/strict list render order and calls `update` every frame
    with a `LayerFrame` containing resolved layer-owned config, optional spectrum readings, pre-analysis, playhead and
    helpers.
 
@@ -300,9 +300,23 @@ textures/images. Applications own `blob:` URLs and revoke them themselves. Pure 
   `src/lib/render/layers/text-layout.ts`).
 
 Dispose every geometry, texture, material and render target in `dispose()`. Do not run your own animation loop or
-apply generic transform/opacity yourself; the scene rig does that. A `role: 'backdrop'` layer (the generic background
-slot role used by the built-in `video` layer) is sorted below data layers and replaces any existing backdrop-role
-layer.
+apply generic transform/opacity yourself; the scene rig does that. Layers render strictly in scene list order for every
+type, blend mode and effect composite (never sorted by role or `z`); the engine forces layer materials transparent and
+assigns `renderOrder` ranges `(index + 1) * 1000 + localOrder`, so optional per-mesh `userData.localOrder` must stay an
+integer in `0..999` for in-layer submesh ordering (for example a background mesh at `0`, labels/curve at `1`, points at
+`2`); values outside clamp. A `role: 'backdrop'` layer (the generic background slot role used by the built-in `video`
+layer) only replaces any existing backdrop-role layer and never affects draw order. Hosts reordering keyed layer lists
+call `scene.setLayerOrder(ids: readonly string[])` with an exact permutation of `scene.layerIds` (strict validation:
+throws after disposal or on unknown/duplicate/missing ids leaving order unchanged); it reorders existing layers in place
+and preserves config, reactions, resources and outlines. Remove/re-add always appends at the end. Transform `z` and
+`transform:z` reactions are removed; extra runtime `z` properties are ignored. Blend modes `normal`, `add`, `multiply`
+and `screen` all work on straight-alpha materials (`multiply`/`screen` use custom blending with explicit alpha
+factors, never three's premultiplied-only multiply path). In Svelte, `<Layer>`/wrappers register once per stable
+`(scene, type, id)` and route descriptor/param/paint/transform recomputes through in-place `setConfig`; recomputing a
+descriptor object does not remove/re-add the layer or change list order, so hosts reorder with `scene.setLayerOrder`.
+Migrating from legacy ordering: remove `z` from serialized configs/presets, remove `transform:z` reactions, map rack
+rows so the top row is the first id (bottom-most) and call `setLayerOrder` on reorder; video `role: 'backdrop'`
+replacement stays metadata-only.
 
 ## Use and customize color presets
 
@@ -373,7 +387,7 @@ bundle. Preset metadata records third-party source, URL, license and modificatio
 ## Add a reaction
 
 Reactions are data; they do not require layer code. Targets are numeric engine properties (`transform:scale`,
-`transform:x`, `transform:y`, `transform:rotation`, `transform:opacity`, `transform:z`, `effects:blur`,
+`transform:x`, `transform:y`, `transform:rotation`, `transform:opacity`, `effects:blur`,
 `effects:hue`, `effects:brightness`, `effects:saturation`) or dot-separated numeric leaves in a layer's resolved paint
 or params (`paint:foreground.hue`, `paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a
 string path or an explicit `{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform

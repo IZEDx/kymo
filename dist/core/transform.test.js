@@ -121,14 +121,13 @@ describe('transform', () => {
         // Canvas y counts down; positive API y moves up.
         expect(moved.centerY).toBeCloseTo(150, 5);
     });
-    test('scale, mirror, rotation, opacity and z are returned', () => {
+    test('scale, mirror, rotation and opacity are returned', () => {
         const t = resolveTransform({
             anchor: 'fill',
             scale: { x: 0.5, y: 2 },
             mirror: { x: true, y: false },
             rotation: 30,
             opacity: 0.4,
-            z: -2,
             blend: 'add'
         }, canvas);
         expect(t.width).toBe(500);
@@ -137,8 +136,17 @@ describe('transform', () => {
         expect(t.scaleY).toBe(2);
         expect(t.rotation).toBe(30);
         expect(t.opacity).toBe(0.4);
-        expect(t.z).toBe(-2);
         expect(t.blend).toBe('add');
+    });
+    test('legacy runtime z is ignored and absent from the transform types', () => {
+        const legacy = { anchor: 'center', z: 7 };
+        const t = resolveTransform(legacy, canvas);
+        expect('z' in t).toBe(false);
+        expect(t.centerX).toBe(500);
+        expect(t.centerY).toBe(250);
+        // @ts-expect-error -- Transform no longer declares z.
+        const typed = { anchor: 'fill', z: 1 };
+        expect(typed).toBeDefined();
     });
     test('overlay is removed from blend modes and unsupported values fall back to normal', () => {
         expect(BLEND_MODES).toEqual(['normal', 'add', 'screen', 'multiply']);
@@ -155,14 +163,12 @@ describe('transform', () => {
             offset: { x: 99, y: -99 },
             scale: 100,
             opacity: 3,
-            rotation: Number.NaN,
-            z: Number.POSITIVE_INFINITY
+            rotation: Number.NaN
         }, { width: 0, height: Number.NaN });
         expect(t.anchor).toBe('fill');
         expect(t.width).toBeGreaterThanOrEqual(1);
         expect(t.height).toBeGreaterThanOrEqual(1);
         expect(t.opacity).toBe(1);
         expect(t.rotation).toBe(0);
-        expect(Number.isFinite(t.z)).toBe(true);
     });
 });

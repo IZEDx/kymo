@@ -51,8 +51,6 @@ export type Transform = {
     };
     /** Layer opacity clamped `0..1`; default `1`, non-finite falls back to `1`. */
     opacity?: number;
-    /** Draw order within the scene: backdrops sort below data layers, then ascending `z`, then insertion order. Default `0`; non-finite falls back to `0`. */
-    z?: number;
     /** Blend mode used when rendering the layer; default `'normal'` and unknown/unsupported runtime values fall back to `'normal'`. */
     blend?: BlendMode;
 };
@@ -87,8 +85,6 @@ export type ResolvedTransform = {
     scaleY: number;
     /** Opacity clamped `0..1`; default `1`. */
     opacity: number;
-    /** Resolved render-order value (finite, default `0`). */
-    z: number;
     /** Resolved blend mode (always a `BLEND_MODES` value; unknown/unsupported input defaults to `'normal'`). */
     blend: BlendMode;
 };
@@ -129,7 +125,7 @@ type DefaultTransformAxes = {
     /** Default per-axis mirror flags (`{ x: false, y: false }`), meaning no horizontal or vertical mirroring. */
     mirror: DefaultTransformMirror;
 };
-/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, `z: 0`, blend `'normal'`. */
+/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, blend `'normal'`. */
 export declare const DEFAULT_TRANSFORM: Required<Omit<Transform, 'scale' | 'mirror'>> & DefaultTransformAxes;
 /** Fractional `{ x, y, width, height }` box preset (all values in `0..1` canvas fractions) for an anchor; invalid/undefined anchors fall back to `fill`. */
 export declare function presetBox(anchor: Anchor | undefined): PresetBox;

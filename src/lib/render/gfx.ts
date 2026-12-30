@@ -361,8 +361,10 @@ export function updateFrameUniforms(
 
 /**
  * Map a supported layer {@link BlendMode} onto three.js material blending: `normal` → normal, `add` → additive,
- * `multiply` → multiply, `screen` → custom `1 - dst` source factor plus destination with additive blending. Unknown
- * runtime values outside the declared `normal`/`add`/`multiply`/`screen` modes fall back to normal blending.
+ * `multiply` → custom `dst * src` with `1 - srcAlpha` destination retention (works for straight-alpha materials; three's
+ * built-in multiply mode requires `premultipliedAlpha = true`), `screen` → custom `1 - dst` source factor plus
+ * destination with additive blending. Alpha factors are set explicitly so switching modes on a reused material cannot
+ * leak stale factors. Unknown runtime values outside the declared modes fall back to normal blending.
  */
 export function applyBlendMode(material: THREE.Material, blend: BlendMode): void {
 	switch (blend) {
@@ -370,13 +372,22 @@ export function applyBlendMode(material: THREE.Material, blend: BlendMode): void
 			material.blending = THREE.AdditiveBlending;
 			break;
 		case 'multiply':
-			material.blending = THREE.MultiplyBlending;
+			material.blending = THREE.CustomBlending;
+			material.blendSrc = THREE.DstColorFactor;
+			material.blendDst = THREE.OneMinusSrcAlphaFactor;
+			material.blendSrcAlpha = THREE.ZeroFactor;
+			material.blendDstAlpha = THREE.OneFactor;
+			material.blendEquation = THREE.AddEquation;
+			material.blendEquationAlpha = THREE.AddEquation;
 			break;
 		case 'screen':
 			material.blending = THREE.CustomBlending;
 			material.blendSrc = THREE.OneMinusDstColorFactor;
 			material.blendDst = THREE.OneFactor;
+			material.blendSrcAlpha = THREE.OneFactor;
+			material.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
 			material.blendEquation = THREE.AddEquation;
+			material.blendEquationAlpha = THREE.AddEquation;
 			break;
 		default:
 			material.blending = THREE.NormalBlending;
