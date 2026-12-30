@@ -542,4 +542,5 @@ Planned and deferred features; none are implemented yet:
   rotation or hue targets do not reimplement wrap-aware angle composition.
 - **Layer ordering via `orderId` and Svelte component position.** Replace imperative `Scene.setLayerOrder(ids)` with
   per-layer numeric `orderId` draw ordering and automatic Svelte wrapper ordering derived from layer component position
-  among `<Scene>` children; see [specs/layer-ordering.md](specs/layer-ordering.md).
+  among `<Scene>` children, with type/role-neutral ordering (including Video) and purely descriptive backdrop-role
+  metadata; see [specs/layer-ordering.md](specs/layer-ordering.md).

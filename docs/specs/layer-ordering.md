@@ -31,6 +31,21 @@ pushes order bookkeeping onto every host:
 - A same-id type change exposes the design flaw directly: `<Layer>` removes and re-adds the layer on the new type, Map
   order places it at the end, and the host must detect the `(id, type)` change and resync order. Order is a property of
   where the component sits in the tree, not of which internal Map slot the engine happened to register it in.
+- The QDD dev deploy at commit `a3ea151` still shows unreliable stacking: order appears arbitrary except Video stays at
+  the back. This revision does not claim a reproduced root cause, but the inspected QDD source shows the failure mode:
+  QDD snapshots document order and applies it asynchronously from a `tick()` retry loop with finite attempts and strict
+  all-or-nothing set validation, while kymo derives order from Map insertion order. A missed, cancelled or timed-out
+  sync, or any layer re-registration after a type/id change or edit path, leaves draw order on registration order:
+  layers that mount early and stay registered sit at the Map start (bottom/back), while layers added or re-registered
+  later append above them. A stable first-mounted Video therefore stays at the back while other layers appear in an
+  arbitrary-looking order. This is consistent with the source; whether QDD's sync or `setLayerOrder` itself is the
+  dominant trigger needs a reproduction, and the redesign below removes both failure classes by construction (no host
+  sync/retry, no all-or-nothing permutation check, and re-registration preserves position).
+- Ordering also has a video-specific legacy trap: current `15c94cc` already orders Video by list position and lets the
+  backdrop role affect no ordering, but the `<Video>` wrapper JSDoc still claims it always sorts below data layers,
+  and `LayerDefinition.role = 'backdrop'` still drives implicit single-backdrop replacement. Both preserve the old
+  assumption that every Video is a backdrop slot, which conflicts with the rule that Video may be a backdrop but is not
+  necessarily one.
 
 ## Desired outcome
 
@@ -39,7 +54,9 @@ registration-sequence tie-break for equal values; effects, blends, outlines, rea
 that same order. Core/imperative consumers get a default `orderId` from registration order; Svelte wrappers derive their
 `orderId` from their position among the enclosing `<Scene>`'s layer children and update it granularly when components
 move, mount or unmount. `Scene.setLayerOrder` is removed, and hosts like QDD have zero order wiring: they key layer
-components by id in document order and dragging rows just changes component order.
+components by id in document order and dragging rows just changes component order. Ordering is type- and role-blind:
+Video is ordered by the same `orderId`/component-position rules as every other layer, may be used as a backdrop or not,
+and never gets special treatment in order, depth, composites, outlines or stats.
 
 ## Goals and non-goals
 
@@ -54,16 +71,23 @@ In scope:
   resources, no re-registration on a pure reorder; type swaps keeping id keep position.
 - Removing `Scene.setLayerOrder` from the public API and types, updating demos, harnesses, tests and docs, and
   migrating QDD off order sync after this lands.
-- Tests and browser/e2e coverage for ordering, reorders, type swaps, edge cases and SSR.
+- Making ordering and layer lifecycle type/role-blind for Video: no Video ordering shortcut, and removing the
+  backdrop-role automatic replacement in favour of descriptive metadata plus host policy (see the Video/backdrop
+  section and open questions). Multiple Video layers are valid in one kymo scene.
+- Tests and browser/e2e coverage for ordering, reorders, type swaps, video neutrality, edge cases and SSR.
 
 Non-goals for this change:
 
 - Implementing the design or changing source/`dist/` in this specification commit.
-- Reintroducing `transform.z`, `transform:z` reactions, backdrop-role sorting or string order tokens.
+- Reintroducing `transform.z`, `transform:z` reactions, backdrop-role sorting, role-based order/depth/outline/stats
+  special cases or string order tokens.
 - A numeric order UI, layer stack panel or z-index control in kymo or QDD. Existing rack/list drag reordering is the
   UI; it reorders components.
 - Per-layer submesh ordering changes (`userData.localOrder` stays in-layer only).
-- Changing blend math, effect math, outlines, reactions, debug panel controls or the 3D layers preference.
+- Changing video rendering/params/`src` behavior, blend math, effect math, outlines, reactions, debug panel controls or
+  the 3D layers preference.
+- Forcing QDD to drop its own single-Video document policy in this change; that is a separate host product decision
+  (see open questions).
 - A Svelte list/rack helper component or an explicit index prop API; wrappers keep their current composable shape.
 - Changing `Scene`'s single-canvas contract beyond adding inert, non-visual anchor nodes for layer components (see open
   questions).
@@ -91,6 +115,14 @@ Non-goals for this change:
   swaps two shapes with `scene.setLayerOrder(ids)`; `docs/conventions/playwright-e2e.md` and `README.md` document the
   imperative API. QDD's visual stage wraps keyed `<Layer>` components in an order-sync effect that waits on `tick()`,
   retries, and calls `setLayerOrder`; its stage-order tests exist around that seam.
+- Video/backdrop today: `src/lib/render/layers/video.ts` declares `videoDefinition` with `role: 'backdrop'`;
+  `src/lib/render/scene.ts` still removes every existing backdrop-role layer when adding a new backdrop-role layer
+  (automatic single-backdrop replacement), though it never sorts by role. `src/lib/core/layer.ts` documents `role` as
+  replacement metadata, `src/lib/svelte/layers/Video.svelte` still has stale JSDoc claiming video always sorts below
+  data layers and a scene keeps only one, and `src/lib/render/layers.test.ts` asserts `role: 'backdrop'`.
+  `e2e/strict-order-3d.e2e.ts` already proves a Video can cover a shape when added last and sit under it when added
+  first. QDD separately enforces at most one Video in its visual document, catalogue, picker and duplicate action, and
+  its catalogue mirrors kymo's layer metadata including `role: 'backdrop'`.
 
 ## Proposed design
 
@@ -136,8 +168,9 @@ repeated in "Open questions".
 ### Public core `Scene` API
 
 - `Scene.addLayer(config)` accepts `orderId?: number`. An explicit value sets the effective order immediately; an
-  omitted value assigns the next registration sequence integer. Adding a layer with `role: 'backdrop'` still removes
-  the existing backdrop-role layer first as metadata replacement only; it has no order effect.
+  omitted value assigns the next registration sequence integer. Current `15c94cc` still removes existing
+  backdrop-role layers before adding a backdrop-role layer; that implicit replacement is recommended to be removed
+  with the rest of the video/backdrop changes below, and either way role never affects order.
 - `LayerHandle.setConfig(patch)` accepts `orderId?: number` (through `LayerConfigPatch`). Updating it invalidates the
   scene's cached ordered list, refreshes `layerIds`, outline subscription order, `renderOrder`/debug depth for visible
   layers, and redraws when the scene has already rendered. A change to the same effective value is a no-op. Order
@@ -158,12 +191,51 @@ repeated in "Open questions".
   coalesced into one ordered-list refresh, outline emission and synchronous redraw; the public contract is immediate
   observable order after the patch/batch settles, not N intermediate redraws.
 - **Removed behaviour.** Keep strict content order (no role/z sorting), all four blend modes, effect composite order,
-  `transform` without `z`, debug 3D, outlines and debug panel as they are. Replace only the order source and the
-  reorder API.
+  `transform` without `z`, debug 3D, outlines and debug panel as they are. Replace the order source and reorder API,
+  and (per the recommendation below) remove implicit backdrop-role replacement; `LayerDefinition.role` stays
+  descriptive metadata only and is never consulted by ordering or rendering.
+
+### Video and backdrop-role neutrality
+
+**Rule.** Video must not get any special treatment in ordering. Video can be used as a backdrop, but is not
+necessarily always one.
+
+**Current (as of `15c94cc`, not proposed).** `LayerDefinition.role?: 'layer' | 'backdrop'` is declared metadata; the
+built-in `video` definition has `role: 'backdrop'`. `Scene.addLayer` removes any existing live layer whose definition
+has `role: 'backdrop'` before adding another such layer, so a scene holds at most one backdrop-role layer (normally
+one Video) and a custom backdrop-role layer and Video evict each other. The role no longer affects draw order since
+`15c94cc`; it still causes destructive replacement. QDD independently refuses a second Video at the visual-document,
+catalogue, picker and duplicate action, and mirrors kymo's `role` metadata in its catalogue drift test. The
+`<Video>` wrapper JSDoc still claims the old role-sorted behaviour and must be corrected whichever policy is chosen.
+
+**Recommendation (proposed, pending the video/backdrop open questions).**
+
+- Remove automatic backdrop-role replacement from `Scene.addLayer`. Adding a layer never removes another layer based
+  on `role`; multiple `video` layers and multiple layers declaring `role: 'backdrop'` are valid in one scene, with no
+  distinction between the two (a Video is a backdrop only by composition/host policy). Each is an ordinary ordered
+  layer with its own id, `orderId`, anchor, config, reactions, resources and outline.
+- Make `LayerDefinition.role` purely descriptive metadata for hosts and catalogues, with no engine behaviour. Stop
+  declaring the built-in `video` definition as `role: 'backdrop'` so the type is not labelled as necessarily a
+  backdrop; if a host wants a "background slot" UI or catalogue hint it owns that metadata/policy itself. (Whether
+  to keep the optional `role` field for custom metadata or retire it is an open question; it must never affect the
+  order registry, rendering or lifecycle.)
+- Hosts own single-backdrop policy. QDD may keep its existing single-Video document rule (picker hides Video,
+  duplicate disabled, writes/presets refuse a second Video) as host product policy; kymo no longer enforces or
+  duplicates it. Relaxing QDD to multiple Videos is a separate product decision and needs no further kymo change.
+- **Ordering non-interference.** `role` and layer `type` are never inputs to `orderId` assignment, anchor position
+  indexing, the sort comparator, tie-breaks, visible `renderOrder`, effect composite ordering/association, debug 3D
+  depth/camera fit, outline geometry/order, outline overlay order, `layerCount`/stats, or redraw decisions. A Video
+  layer can be bottom-most, middle or top-most purely by its `orderId` or component position; a backdrop-role layer
+  is not pinned back, not exempt from anchors and not treated as a floor. `role` must not be used to skip anchor
+  registration or to infer replacement/removal from order changes.
+- **Bounded scope.** This does not change video rendering, `src` fallback/error handling, ripple/speed/strength
+  params, paint, placement anchors or the `<Video>` wrapper's prop merging. Only ordering and implicit
+  role-replacement/role semantics change.
 
 ### Ordering guarantees and integration points
 
-For every frame and every consumer, the sorted effective order is the single source of truth:
+For every frame and every consumer, the sorted effective order is the single source of truth, and no layer type or
+role (including `video` and `role: 'backdrop'`) is exempt:
 
 1. **Frame solve and update.** `Scene.frame()` iterates visible layers in sorted order for reaction resolution and
    `update(frame)`, so per-frame side effects occur in draw order. Reactions remain attached per layer and sequential
@@ -173,15 +245,19 @@ For every frame and every consumer, the sorted effective order is the single sou
    visible index; forced transparency, reset `groupOrder`, blend modes (`normal`/`add`/`multiply`/`screen`) and the
    per-layer effect composite order (`blur`/`hue`/`brightness`/`saturation` composite mesh carries the same base order)
    are unchanged. Hidden layers are skipped and do not consume a visible index; sorting visible layers preserves the
-   relative order of all visible layers.
+   relative order of all visible layers. A Video with active effects composites in its sorted slot exactly like any
+   other layer, and its procedural gradient fallback or loaded video never changes its order.
 3. **Outlines.** `getOutlines()` and `subscribeOutlines()` return outline geometry in sorted order; an order-only
    change that reorders outlined layers changes the snapshot key and notifies listeners immediately. The `<Scene>` SVG
    overlay renders paths in that order.
 4. **Debug 3D.** `setDebug3D(true)` offsets visible rigs and effect composites in depth by sorted visible index (same
    spacing/fit math) while draw order stays sorted; `false` still restores exact 2D pixels. `getStats().layerCount`
-   remains total live layers; debug rows keep their format and no order row/UI is added.
+   remains total live layers; debug rows keep their format and no order row/UI is added. Video and backdrop-role
+   layers participate in depth/outline/stats like any other layer, with no role-based sorting or exclusion.
 5. **Layer ids and lifecycle.** `layerIds` is sorted effective order; add/remove/re-add rules above; disposal still
    releases all resources. `Scene.dispose()` clears order caches; Svelte registry teardown disconnects its observer.
+   Removing one layer never implicitly removes another (no role-based replacement); a host or component unmount
+   removes only its own layer.
 
 Any future feature that reads or renders layers must use the same sorted order helper; no consumer may iterate the raw
 Map when order matters.
@@ -247,7 +323,16 @@ is a Scene-owned anchor registry fed by one inert DOM anchor per mounted `<Layer
   component still update props in place and never touch ordering.
 - **Out-of-order mount/unmount.** Mount, effect and teardown order do not matter; reconciliation always derives order
   from current DOM positions among registered anchors. Removing one of several layers in arbitrary order recomputes
-  contiguous indices.
+  contiguous indices. Hosts never snapshot an order list, wait for a flush, retry a bounded loop or validate an exact
+  live-id permutation: partial mount/unmount sets are valid at every moment, so the QDD-style sync/retry races that
+  leave draw order on Map insertion order cannot occur. A reorder only patches `orderId` on the layers whose index
+  changed; a type/id re-registration passes the current position orderId at creation, so it never lands at the Map
+  end while other layers keep their sorted slots.
+- **Video and role neutrality.** Every `<Video>` or generic `<Layer type="video">` gets the same one-anchor treatment
+  as any other wrapper; multiple Videos in one Scene get independent anchors and positions, and a Video can sit at
+  the bottom, middle or top. The registry never inspects `type` or `role`, and no anchor/order shortcut exists for
+  backdrop-role layers. Adding or removing a Video follows ordinary add/remove rules (no implicit removal of another
+  Video under the recommended policy); a Video that stays mounted keeps its slot while siblings reorder around it.
 - **Multiple and nested scenes.** Each `<Scene>` provides its own registry scoped to its subtree; layers use the
   nearest context. Anchors of different scenes never mix; a layer inside a nested `<Scene>` belongs to the nested
   scene only. Rebuilding a render `Scene` after an `analyzer`/`registry` change keeps the registry/anchors and
@@ -287,6 +372,14 @@ is a Scene-owned anchor registry fed by one inert DOM anchor per mounted `<Layer
 - **MutationObserver only on direct children / Svelte compiler hooks.** Rejected: moving an ancestor component subtree
   or nested snippets would be missed; subtree observation plus document-position comparison is robust. Depending on
   Svelte internal fragment APIs is fragile across Svelte 5 releases.
+- **Keep automatic single-backdrop replacement and Video's hardcoded backdrop role.** Rejected for the recommended
+  policy: implicit removal makes adding a layer destructively depend on another layer's type/role metadata, treats
+  every Video as a backdrop whether or not the composition uses it that way, and blocks legitimate multi-video
+  scenes. Hosts that want one background slot can enforce it in their own model (QDD already does); role metadata
+  alone should not remove layers or influence ordering. This remains a product decision in the open questions.
+- **Role-based ordering shortcuts (for example always drawing Video first or last).** Rejected outright by the
+  ordering rule: `15c94cc` removed role sorting, and the new `orderId`/position model has no role or type branch in
+  ordering, depth, composites, outlines or stats.
 - **Optional Svelte `orderId` prop override.** Not recommended for the first pass. Core `LayerConfig.orderId` remains
   the escape hatch for imperative consumers and exotic relative placement; adding an explicit prop to `<Layer>` and
   all wrappers would need precedence rules against position management (should the anchor still count in position
@@ -295,22 +388,33 @@ is a Scene-owned anchor registry fed by one inert DOM anchor per mounted `<Layer
 
 ## QDD migration checklist (after kymo implementation lands)
 
-QDD can deploy its current `15c94cc`-based build with `setLayerOrder` as a working stopgap before this refactor lands.
-After the kymo release containing this spec:
+QDD's current `15c94cc`-based build with `setLayerOrder` can remain as a temporary stopgap (the `a3ea151` dev deploy
+still shows the ordering glitch), but it must not be treated as a stable ordering solution. After the kymo release
+containing this spec:
 
 1. Remove all order sync calls and bookkeeping from the visual stage: the order-sync effect, the `(id, type)` order
    signature, the `tick()` retry loop, `syncStageLayerOrder`/`hasStageLayerSet`/signature helpers, and the
-   `StageOrderScene` seam.
+   `StageOrderScene` seam. Do not replace them with a new retry/wait or order snapshot; there is nothing to sync.
 2. Delete the stage-order unit tests and adjust e2e assertions that call `setLayerOrder` or inspect order sync; assert
    pixels/outline/3D depth after keyed component reorders instead.
 3. Keep rendering `stageLayers` with keyed `{#each ... (layer.id)}` `<Layer>` components in document order. Dragging
    rack rows only reorders the visual document array/components; no `orderId` props, no numeric order state, no
-   `scene.setLayerOrder` calls and no extra order UI.
+   `scene.setLayerOrder` calls and no extra order UI. Removing the sync effect removes the async `tick()` retry and
+   strict live-set validation races that leave order on Map insertion order.
 4. Confirm a same-id type replacement stays in its document position without resync (the old same-id type-change
    resync test becomes a regression test for position-derived ordering).
 5. Keep rack semantics: first row/first id is bottom-most, later rows draw above (matches ascending document order).
    Outlines, reactions, effects, debug 3D and stats follow automatically.
-6. Remove the `scene` reference only if it was kept solely for order sync; keep `onready` for any other needs (debug
+6. **Video reordering regression.** Add QDD e2e coverage that reorders a Video layer away from the first row (for
+   example a layer dragged below a Video or Video dragged above data layers) and proves Video draws at that document
+   position rather than sticking at the back; same-id type changes and add/delete/reorder cycles keep positions. A
+   Video must draw by component order exactly like any other layer.
+7. **Video/backdrop policy.** If QDD keeps its single-Video product rule (recommended for now), it remains enforced by
+   QDD's visual document/catalogue/picker/duplicate checks, not by kymo role replacement. If kymo drops
+   `role: 'backdrop'` from the built-in video definition, update QDD's catalogue metadata/drift test accordingly
+   (keeping a QDD-only single-Video guard if desired) and remove any reliance on kymo automatically removing a second
+   Video. Relaxing QDD to multiple Videos is a separate product decision and needs no kymo change.
+8. Remove the `scene` reference only if it was kept solely for order sync; keep `onready` for any other needs (debug
    panel wiring is internal to `<Scene>`). Run QDD unit checks and its e2e suite after the dependency bump.
 
 ## Relationship to other documents
@@ -322,14 +426,19 @@ After the kymo release containing this spec:
 - **Existing decision "Strict render order, setLayerOrder, z removal and debug 3D layers"** in `docs/decisions.md` is
   partly superseded by this spec: strict content order, `transform.z` removal, blend fixes, stable-key `<Layer>`
   registration and debug 3D stay, while the `Scene.setLayerOrder` imperative reorder API and Map-insertion-only
-  ordering are replaced by `orderId` plus Svelte position ordering. Per the document strategy, this specification
-  commit does not rewrite the current-behaviour architecture/decisions text; implementation updates
-  `docs/decisions.md` (record the new decision and supersession), `docs/architecture.md`, `docs/extending.md`,
-  `docs/conventions/svelte-library.md`, `docs/conventions/playwright-e2e.md`, `README.md`, `AGENTS.md`, demo routes
-  and harnesses, then deletes this specification.
+  ordering are replaced by `orderId` plus Svelte position ordering. The decision's statement that backdrop role is
+  replacement metadata only, and the earlier "Video layer rename, failure handling and wrapper src precedence"
+  decision's retention of `role: 'backdrop'` replacement, are also revisited by the video/backdrop section above;
+  implementation records the chosen role policy and supersession in `docs/decisions.md`. Per the document strategy,
+  this specification commit does not rewrite the current-behaviour architecture/decisions text; implementation updates
+  `docs/decisions.md`, `docs/architecture.md`, `docs/extending.md`, `docs/conventions/svelte-library.md`,
+  `docs/conventions/playwright-e2e.md`, `README.md`, `AGENTS.md`, stale `<Video>`/video role JSDoc, demo routes and
+  harnesses, then deletes this specification. Existing docs currently describing backdrop-role replacement (for
+  example `docs/architecture.md`, `docs/extending.md`, `README.md`) must be updated to the decided policy.
 - **Document map:** active specifications are listed in `AGENTS.md`; `docs/architecture.md`'s Backlog notes the
-  planned ordering change. The spec commit only adds this file and updates those active-spec/backlog references, not
-  current-behaviour claims.
+  planned ordering change. `docs/decisions.md` also records current Video/backdrop-role replacement as accepted
+  behaviour; the recommendation here changes that only on implementation after Emma's product decision, not in this
+  spec revision. The spec commit keeps current-behaviour claims true while marking the proposed policies clearly.
 
 ## Acceptance criteria and verification
 
@@ -346,6 +455,13 @@ When implemented, the feature is accepted when:
   and re-add with/without explicit order behaves as specified; `layerIds`, `getOutlines()`, renderOrder sequence,
   effect composite order, debug 3D rig/composite depth and frame update order all follow sorted order; hidden layers do
   not consume visible renderOrder indices.
+- Video/backdrop neutrality tests prove: multiple `video` layers can be added to one scene and each keeps its own
+  order/resources; adding a Video or any role-tagged layer does not implicitly remove another layer (under the
+  recommended policy); `role` is never consulted by sorting, renderOrder, debug 3D depth, outlines, stats or anchor
+  indexing; Video orders arbitrarily (bottom, middle, top) by `orderId` and by Svelte component position, including
+  while staying mounted around reorders and effects/blends; `<Video>` receives the ordinary anchor treatment and its
+  stale role-sorting JSDoc is corrected. If Emma keeps replacement as a product decision, tests instead pin that
+  explicit current policy without role affecting order.
 - Svelte component/Playwright fixture tests prove: keyed `{#each}` reorder changes draw order reactively without
   unmount/remount or config/reaction reset; add/remove/conditional/empty children work; same-id type change keeps
   position; wrappers inside components/snippets and multiple/nested scenes behave independently; out-of-order
@@ -353,13 +469,15 @@ When implemented, the feature is accepted when:
   hydration registers/orders layers; DOM anchor nodes are hidden, aria-hidden and do not affect layout, pointer events
   or accessibility.
 - Browser/WebGL e2e: overlapping layers and two radial spectrums reorder correctly by pixels when Svelte component
-  order changes; effects/blends composite in sorted order; outline overlay path order and debug 3D depth follow order;
-  `/level` demos reorder via component order (no `setLayerOrder`); existing strict-order/blend/debug-3D coverage stays
-  green after harness migration.
+  order changes; a Video reorders above and below shapes and composites in its sorted slot (not pinned to the back);
+  effects/blends composite in sorted order; outline overlay path order and debug 3D depth follow order; `/level` demos
+  reorder via component order (no `setLayerOrder`); existing strict-order/blend/debug-3D coverage stays green after
+  harness migration.
 - Docs and demo migration: architecture, decisions (including superseding the `setLayerOrder` portion of the 2026-12-30
-  decision), extending, Svelte/Playwright conventions, README, AGENTS and demo fixtures/scripts describe the
-  `orderId`/position model and contain no stale `setLayerOrder` API references; QDD checklist above can be executed
-  with zero order wiring; active spec is deleted after promotion.
+  decision and recording the chosen backdrop/video role policy), extending, Svelte/Playwright conventions, README,
+  AGENTS, stale `<Video>`/video JSDoc and demo fixtures/scripts describe the `orderId`/position model and video role
+  policy, and contain no stale `setLayerOrder` API references or role-sorting/replacement claims inconsistent with the
+  decision; QDD checklist above can be executed with zero order wiring; active spec is deleted after promotion.
 - Verification commands from the repository root when implementing: `bun run test:unit`, `bun run check`,
   `bun run lint`, `bun run format:check`, `bun run docs:check`, `bun run verify`, plus `bun run build` and commit
   deterministic rebuilt `dist/` with the implementation commit (library source, types and exports change); run
@@ -368,21 +486,37 @@ When implemented, the feature is accepted when:
 
 ## Open questions
 
-Decisions needed before implementation; each has a recommendation above:
+Decisions needed before implementation; each has a short recommendation:
 
-1. **Hidden DOM anchor.** Accept one inert `hidden`/`aria-hidden` `<span class="kymo-layer-anchor">` per mounted `<Layer>`
-   as the only reliable way to know sibling order across keyed components/snippets (updating the "no DOM" and
-   single-canvas-contract wording to permit anchors)? Alternatives are an explicit index/order prop (host bookkeeping) or
-   a dedicated list component; both were rejected.
+1. **Hidden DOM anchor.** Accept one inert `hidden`/`aria-hidden` `<span class="kymo-layer-anchor">` per mounted
+   `<Layer>` as the only reliable way to know sibling order across keyed components/snippets (updating the "no DOM"
+   and single-canvas-contract wording to permit anchors)? _Recommendation: accept the hidden anchor; the explicit
+   index prop and dedicated list component both reintroduce host bookkeeping or split the component model._
 2. **Numeric-only `orderId`.** Confirm finite numbers only (negative/decimal allowed, strings rejected) rather than a
    string key or branded id-based ordering. Should `orderId` be exported as `OrderId` and should `LayerFrame` also
-   expose the effective orderId (currently not proposed)?
+   expose the effective orderId? _Recommendation: finite numbers only, export `OrderId`, and leave `LayerFrame`
+   unchanged unless a layer use case needs it._
 3. **Invalid `orderId` handling.** Keep tolerant ignore-and-report-once semantics for non-finite/non-number runtime
-   values, or throw from `Scene.addLayer`/`setConfig` for invalid values? The spec recommends tolerant, matching layer
-   validation and the no-throw-from-frame/effect rule.
+   values, or throw from `Scene.addLayer`/`setConfig` for invalid values? _Recommendation: tolerant ignore-and-report
+   once, matching layer validation and the no-throw-from-frame/effect rule._
 4. **Svelte `orderId` prop override.** Confirm no `orderId` prop on `<Layer>`/wrappers in the first pass (core
    `LayerConfig.orderId` remains the imperative escape hatch), or should wrappers expose an optional explicit override
-   for exotic placements and how should it interact with position indices and removal?
+   for exotic placements and how should it interact with position indices and removal? _Recommendation: no prop in
+   the first pass; component position is authoritative and core `LayerConfig.orderId` covers exotic imperative
+   placement._
 5. **Explicit `orderId` mixing with position-managed layers.** Is documenting deterministic tie-breaks and advising
    one ownership model per scene sufficient, or do you want a reserved range/offset scheme for imperative layers added
-   to a Svelte scene?
+   to a Svelte scene? _Recommendation: document deterministic tie-breaks and advise one ownership model per scene; no
+   reserved-range scheme._
+6. **Backdrop role and automatic replacement.** Should kymo remove automatic single-backdrop replacement from
+   `Scene.addLayer` and make `LayerDefinition.role` purely descriptive metadata, or keep replacement for
+   `role: 'backdrop'` while still never letting it affect ordering? Should the built-in `video` definition drop
+   `role: 'backdrop'` (making it no longer typed as necessarily a backdrop), keep it as an advisory hint, or retire the
+   `role` field? _Recommendation: remove automatic replacement, make role descriptive-only with no engine behaviour,
+   allow multiple role-tagged layers, and drop `role: 'backdrop'` from `videoDefinition`; hosts own single-backdrop
+   policy._
+7. **Multiple Videos and QDD's single-Video policy.** Confirm kymo allows multiple `video` layers in one scene with no
+   implicit replacement, and decide whether QDD keeps its current single-Video document/catalogue/picker/duplicate rule
+   for now or relaxes it separately. _Recommendation: allow multiple Videos in kymo; QDD keeps its single-Video product
+   policy for now, updates its catalogue/drift guard if kymo drops video's `role: 'backdrop'`, and adds a regression
+   test that a Video can be reordered away from the back._
