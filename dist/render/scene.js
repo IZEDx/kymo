@@ -10,6 +10,7 @@ import { resolveTransform } from '../core/transform.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
 import { applyLayerRenderOrder, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
+import { clampHitFraction, clampView3DPitch, clampView3DZoom, normalizeView3DOptions, normalizeView3DYaw, pointInConvexQuad, quadLocalCoordinates, rotateButtonToDomButton, view3DCameraDirection } from './view3d.js';
 export { LAYER_LOCAL_ORDER_MAX, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
 function finiteCount(value) {
     return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -208,9 +209,11 @@ function clipAlpha(value) {
  * on add. Per-layer effect
  * render targets and composite materials are lazily allocated the first time any effect is active for a layer,
  * retained for reuse while the layer lives (even when effects deactivate and the composite mesh is removed from the
- * main scene), and disposed on layer removal or scene disposal. {@link setDebug3D} tilts the camera and separates
- * visible layer rigs and effect composites in depth by sorted visible index while preserving strict draw order. Call
- * {@link dispose} when done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL
+ * main scene), and disposed on layer removal or scene disposal. The 3D view (`view3D` config, {@link setView3D},
+ * {@link rotateView}, {@link zoomView}) tilts the orthographic camera, separates visible layer rigs and effect
+ * composites in depth by sorted visible index while preserving strict draw order, and exposes pointer hit-testing and
+ * events in both flat and 3D modes. Call {@link dispose} when done: it removes all layers, releases the renderer and
+ * force-loses the WebGL context. WebGL
  * context loss pauses frames until restoration; the rAF loop resumes automatically.
  */
 export class Scene {
@@ -237,7 +240,7 @@ export class Scene {
     #running = false;
     #disposed = false;
     #contextLost = false;
-    #debug3D = false;
+    #view3D = normalizeView3DOptions(null);
     #pendingFrame = null;
     #resizeObserver = null;
     #lastFrameTime = Number.NaN;
@@ -251,6 +254,10 @@ export class Scene {
     #outlineListeners = new Set();
     #lastOutlineKey = '';
     #activeOutlineCount = 0;
+    #pointerListeners = new Set();
+    #hoveredLayerId = null;
+    #dragState = null;
+    #projectionPoint = new THREE.Vector3();
     /**
      * Create the renderer, camera, resize observer and context-loss listeners, perform an initial resize, and start
      * the animation loop unless `autoStart` is `false`. Throws when `registry` is missing and lets three.js surface
@@ -266,6 +273,7 @@ export class Scene {
         this.#budgetMs = options.budgetMs ?? 1000 / 60;
         this.#onError = options.onError;
         this.#pixelRatioOption = options.pixelRatio ?? null;
+        this.#view3D = normalizeView3DOptions(options.view3D ?? null);
         this.#renderer = new THREE.WebGLRenderer({
             canvas: options.canvas,
             antialias: true,
@@ -287,6 +295,13 @@ export class Scene {
         this.#resizeObserver.observe(this.#canvas);
         this.#canvas.addEventListener('webglcontextlost', this.#handleContextLost);
         this.#canvas.addEventListener('webglcontextrestored', this.#handleContextRestored);
+        this.#canvas.addEventListener('pointerdown', this.#handlePointerDown);
+        this.#canvas.addEventListener('pointermove', this.#handlePointerMove);
+        this.#canvas.addEventListener('pointerup', this.#handlePointerUp);
+        this.#canvas.addEventListener('pointercancel', this.#handlePointerCancel);
+        this.#canvas.addEventListener('pointerleave', this.#handlePointerLeave);
+        this.#canvas.addEventListener('wheel', this.#handleWheel, { passive: false });
+        this.#updateView3DChrome();
         this.resize();
         this.#startedAt = nowSeconds();
         this.#lastFrameTime = this.#startedAt;
@@ -305,9 +320,16 @@ export class Scene {
     get registry() {
         return this.#registry;
     }
-    /** Whether the debug 3D layered view (`setDebug3D(true)`) is currently active. */
-    get debug3D() {
-        return this.#debug3D;
+    /** Snapshot of the live 3D view configuration (enabled state, camera angle, zoom and controls). */
+    get view3D() {
+        return {
+            enabled: this.#view3D.enabled,
+            angle: { yaw: this.#view3D.angle.yaw, pitch: this.#view3D.angle.pitch },
+            zoom: this.#view3D.zoom,
+            rotate: this.#view3D.rotate,
+            zoomControl: this.#view3D.zoomControl,
+            rotateButton: this.#view3D.rotateButton
+        };
     }
     /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
     get frameStats() {
@@ -346,13 +368,25 @@ export class Scene {
     /**
      * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in ascending
      * effective `orderId` order (ties by registration sequence), using each layer's resolved transform box/rotation
-     * (after anchors, scale, reactions and resize) and normalized outline options. Returns an empty array when no
-     * visible layer has an outline.
+     * (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the box's projected
+     * TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D box corners when
+     * flat). Returns an empty array when no visible layer has an outline.
      */
     getOutlines() {
+        const ordered = this.#orderedLayers();
+        let total = 0;
+        for (const live of ordered)
+            if (live.visible)
+                total += 1;
+        this.#applyCamera(total);
         const outlines = [];
-        for (const live of this.#orderedLayers()) {
-            if (!live.visible || !live.outline)
+        let visibleIndex = 0;
+        for (const live of ordered) {
+            if (!live.visible)
+                continue;
+            const index = visibleIndex;
+            visibleIndex += 1;
+            if (!live.outline)
                 continue;
             const transform = live.resolvedTransform;
             outlines.push({
@@ -363,12 +397,110 @@ export class Scene {
                 width: transform.width,
                 height: transform.height,
                 rotation: transform.rotation,
+                corners: this.#projectLayerCorners(live, index, total),
                 style: live.outline.style,
                 thickness: live.outline.thickness,
                 color: live.outline.stroke
             });
         }
         return outlines;
+    }
+    /**
+     * All visible layers containing the scene CSS point `(x, y)` (origin top-left, y down), ordered topmost first
+     * (reverse draw order: highest effective `orderId` first, ties by higher registration sequence first). Returns an
+     * empty array on a miss or after disposal. Hit boxes use the projected visible layer quads at their render depth.
+     */
+    hitTestAll(x, y) {
+        if (this.#disposed || !Number.isFinite(x) || !Number.isFinite(y))
+            return [];
+        const ordered = this.#orderedLayers();
+        const visible = [];
+        for (const live of ordered) {
+            if (live.visible)
+                visible.push({ live, index: visible.length });
+        }
+        const total = visible.length;
+        if (total === 0)
+            return [];
+        this.#applyCamera(total);
+        const hits = [];
+        const point = { x, y };
+        for (let slot = total - 1; slot >= 0; slot -= 1) {
+            const entry = visible[slot];
+            const live = entry.live;
+            const corners = this.#projectLayerCorners(live, entry.index, total);
+            if (!pointInConvexQuad(point, corners))
+                continue;
+            const local = quadLocalCoordinates(point, corners);
+            if (!local)
+                continue;
+            const u = clampHitFraction(local.u);
+            const v = clampHitFraction(local.v);
+            const width = live.resolvedTransform.width;
+            const height = live.resolvedTransform.height;
+            hits.push({
+                id: live.id,
+                type: live.type,
+                orderId: live.orderId,
+                corners,
+                localX: u * width,
+                localY: v * height,
+                u,
+                v,
+                width,
+                height
+            });
+        }
+        return hits;
+    }
+    /** Topmost visible layer hit at the scene CSS point `(x, y)`, or `null` on a miss. */
+    hitTest(x, y) {
+        return this.hitTestAll(x, y)[0] ?? null;
+    }
+    /**
+     * Subscribe to engine layer pointer events (`pointerdown`, `pointermove`, `pointerup`, `pointerenter`,
+     * `pointerleave`) fired for both flat and 3D rendering. Listeners fire on every pointer event including misses
+     * (`layer: null`, `hits: []`); `pointercancel` is emitted as `pointerup`; hover transitions emit
+     * `pointerleave` before `pointerenter` with the current pointer hit state. Returns an idempotent unsubscribe.
+     */
+    subscribeLayerPointer(listener) {
+        this.#pointerListeners.add(listener);
+        return () => {
+            this.#pointerListeners.delete(listener);
+        };
+    }
+    #projectLayerCorners(live, index, total) {
+        const transform = live.resolvedTransform;
+        const radians = (transform.rotation * Math.PI) / 180;
+        const cos = Math.cos(radians);
+        const sin = Math.sin(radians);
+        const halfWidth = transform.width / 2;
+        const halfHeight = transform.height / 2;
+        const local = [
+            [-halfWidth, -halfHeight],
+            [halfWidth, -halfHeight],
+            [halfWidth, halfHeight],
+            [-halfWidth, halfHeight]
+        ];
+        if (!this.#view3D.enabled) {
+            return local.map(([dx, dy]) => ({
+                x: transform.centerX + dx * cos - dy * sin,
+                y: transform.centerY + dx * sin + dy * cos
+            }));
+        }
+        const z = this.#layerDepthZ(index, total);
+        const camera = this.#camera;
+        return local.map(([dx, dy]) => {
+            const cssX = transform.centerX + dx * cos - dy * sin;
+            const cssY = transform.centerY + dx * sin + dy * cos;
+            const point = this.#projectionPoint.set(cssX, this.#height - cssY, z);
+            point.applyMatrix4(camera.matrixWorldInverse);
+            point.applyMatrix4(camera.projectionMatrix);
+            return {
+                x: (point.x * 0.5 + 0.5) * this.#width,
+                y: (0.5 - point.y * 0.5) * this.#height
+            };
+        });
     }
     /**
      * Subscribe to outline geometry changes. The listener is called immediately with the current snapshot, then after
@@ -459,6 +591,7 @@ export class Scene {
             this.#effectCamera.updateProjectionMatrix();
             this.#applyCamera(this.#visibleLayerCount());
             this.#refreshLayerRenderState();
+            this.#emitOutlines();
         }
         // three.js resets the canvas drawing buffer when its size/pixel ratio changes. Redraw synchronously with the
         // last frame timestamp so ResizeObserver/repaint order cannot present a blank frame, and stopped scenes keep
@@ -476,23 +609,82 @@ export class Scene {
         }
     }
     /**
-     * Toggle the debug 3D view: true tilts the orthographic camera toward an angled isometric look and offsets each
-     * visible layer rig (and its effect composite mesh) in world z by its sorted visible index so layers separate in
-     * depth while still drawing in sorted order. False restores the exact flat 2D orthographic camera (position
-     * `(0, 0, 1000)`, identity rotation, bounds `0..width` × `0..height`) and every rig/composite z offset to `0`, so
-     * normal rendering is pixel-identical. Resizing while active refits the 3D camera to the canvas and layer stack.
-     * The SVG outline overlay should be hidden by the caller while active. No-op after {@link dispose}.
+     * Replace the 3D view configuration, normalized over defaults (`enabled` defaults `false`, yaw `-20`, pitch `28`,
+     * zoom `1`, `rotate`/`zoomControl` `true`, `rotateButton` `'primary'`). Applies the enabled state and camera
+     * geometry, refits the active camera and layer depth offsets, updates the canvas cursor/touch-action, emits
+     * projected outlines and redraws synchronously when a frame was already rendered. Disabling restores the exact
+     * flat 2D camera and `z = 0` (pixel-identical). No-op after {@link dispose}.
      */
-    setDebug3D(enabled) {
+    setView3D(input) {
         if (this.#disposed)
             return;
-        const next = Boolean(enabled);
-        if (this.#debug3D === next)
+        const next = normalizeView3DOptions(input);
+        if (sameView3D(this.#view3D, next))
             return;
-        this.#debug3D = next;
+        const previousButton = this.#view3D.rotateButton;
+        this.#view3D = next;
+        if (this.#dragState &&
+            (!next.enabled || !next.rotate || next.rotateButton !== previousButton)) {
+            this.#endDrag();
+        }
         this.#applyCamera(this.#visibleLayerCount());
         this.#refreshLayerRenderState();
+        this.#updateView3DChrome();
+        this.#emitOutlines();
         this.#redrawIfRendered();
+    }
+    /**
+     * Orbit the 3D camera by adding delta yaw/pitch degrees (finite values only): yaw wraps to `(-180, 180]`, pitch
+     * clamps to `-85..85`, the camera refits and already-rendered scenes redraw synchronously with updated outlines.
+     * No-op after disposal or for non-finite deltas.
+     */
+    rotateView(deltaYaw, deltaPitch) {
+        if (this.#disposed)
+            return;
+        if (!Number.isFinite(deltaYaw) || !Number.isFinite(deltaPitch))
+            return;
+        const yaw = normalizeView3DYaw(this.#view3D.angle.yaw + deltaYaw);
+        const pitch = clampView3DPitch(this.#view3D.angle.pitch + deltaPitch);
+        if (yaw === this.#view3D.angle.yaw && pitch === this.#view3D.angle.pitch)
+            return;
+        this.#view3D = { ...this.#view3D, angle: { yaw, pitch } };
+        this.#applyCamera(this.#visibleLayerCount());
+        this.#emitOutlines();
+        this.#redrawIfRendered();
+    }
+    /**
+     * Multiply the 3D orthographic zoom by a positive finite factor, clamped to `0.25..4`, refitting the camera and
+     * redrawing already-rendered scenes synchronously with updated outlines. No-op after disposal or for non-positive
+     * / non-finite factors.
+     */
+    zoomView(factor) {
+        if (this.#disposed)
+            return;
+        if (!Number.isFinite(factor) || factor <= 0)
+            return;
+        const zoom = clampView3DZoom(this.#view3D.zoom * factor);
+        if (zoom === this.#view3D.zoom)
+            return;
+        this.#view3D = { ...this.#view3D, zoom };
+        this.#applyCamera(this.#visibleLayerCount());
+        this.#emitOutlines();
+        this.#redrawIfRendered();
+    }
+    #endDrag() {
+        const drag = this.#dragState;
+        if (!drag)
+            return;
+        this.#dragState = null;
+        try {
+            const canvas = this.#canvas;
+            if (typeof canvas.releasePointerCapture === 'function') {
+                canvas.releasePointerCapture(drag.pointerId);
+            }
+        }
+        catch {
+            // Pointer capture may already be released (for example after pointercancel).
+        }
+        this.#updateView3DChrome();
     }
     /**
      * Start the single `requestAnimationFrame` loop. No-op when already running or disposed. Resets the scene time
@@ -803,8 +995,8 @@ export class Scene {
      * update hook (isolating per-layer errors through `onError`), renders visible layers strictly in ascending
      * effective `orderId` order (ties by registration sequence; no type/role or `z` sorting), renders layers with
      * active blur/hue/brightness/saturation effects into lazy per-layer targets and composites them in the main
-     * scene, and updates smoothed {@link frameStats}. When debug 3D is active, visible layers and their composites
-     * receive sorted visible-index depth offsets and the tilted camera refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
+     * scene, and updates smoothed {@link frameStats}. When 3D is enabled, visible layers and their composites receive
+     * sorted visible-index depth offsets and the tilted/zoomed camera refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
      * of the caller-supplied `now`, which only drives scene `time`/`dt` and the analyzer pull. When called
      * externally, rendering errors propagate unless routed through the internal animation loop's catch-all.
      */
@@ -839,7 +1031,7 @@ export class Scene {
             const live = entry.live;
             const transform = live.resolvedTransform;
             const rig = live.rig;
-            const debugZ = this.#layerDebugZ(index, count);
+            const debugZ = this.#layerDepthZ(index, count);
             rig.position.set(transform.centerX, this.#height - transform.centerY, debugZ);
             rig.scale.set(transform.width * (transform.mirrorX ? -1 : 1), transform.height * (transform.mirrorY ? -1 : 1), 1);
             rig.rotation.z = (-transform.rotation * Math.PI) / 180;
@@ -859,7 +1051,7 @@ export class Scene {
                         runtime.target.setSize(tw, th);
                     }
                     // Render the layer flat into its target with the dedicated 2D camera so the composite quad alone
-                    // carries the debug 3D depth offset in the main scene.
+                    // carries the 3D depth offset in the main scene.
                     rig.visible = true;
                     rig.position.set(transform.centerX, this.#height - transform.centerY, 0);
                     rig.updateMatrixWorld(true);
@@ -932,16 +1124,16 @@ export class Scene {
         }
         return count;
     }
-    #debugSpacing(count) {
+    #layerDepthSpacing(count) {
         const minDim = Math.max(1, Math.min(this.#width, this.#height));
         const base = minDim * 0.24;
         const maxDepth = minDim * 1.1;
         return Math.min(base, maxDepth / Math.max(1, count - 1));
     }
-    #layerDebugZ(index, count) {
-        if (!this.#debug3D || count <= 1)
+    #layerDepthZ(index, count) {
+        if (!this.#view3D.enabled || count <= 1)
             return 0;
-        const spacing = this.#debugSpacing(count);
+        const spacing = this.#layerDepthSpacing(count);
         return (index - (count - 1) / 2) * spacing;
     }
     #applyRenderOrder(live, index) {
@@ -963,7 +1155,7 @@ export class Scene {
             const index = visibleIndex;
             visibleIndex += 1;
             const base = this.#applyRenderOrder(live, index);
-            const z = this.#layerDebugZ(index, total);
+            const z = this.#layerDepthZ(index, total);
             live.rig.position.z = z;
             if (live.effectRuntime) {
                 live.effectRuntime.mesh.renderOrder = base;
@@ -974,7 +1166,8 @@ export class Scene {
     #applyCamera(count) {
         const width = this.#width;
         const height = this.#height;
-        if (!this.#debug3D) {
+        const view = this.#view3D;
+        if (!view.enabled) {
             this.#camera.position.set(0, 0, 1000);
             this.#camera.up.set(0, 1, 0);
             this.#camera.quaternion.identity();
@@ -988,9 +1181,10 @@ export class Scene {
             this.#camera.updateMatrixWorld(true);
             return;
         }
-        const totalDepth = this.#debugSpacing(Math.max(1, count)) * Math.max(0, count - 1);
+        const totalDepth = this.#layerDepthSpacing(Math.max(1, count)) * Math.max(0, count - 1);
         const center = new THREE.Vector3(width / 2, height / 2, 0);
-        const direction = new THREE.Vector3(0.35, 0.55, 1).normalize();
+        const cameraDirection = view3DCameraDirection(view.angle.yaw, view.angle.pitch);
+        const direction = new THREE.Vector3(cameraDirection.x, cameraDirection.y, cameraDirection.z).normalize();
         const distance = Math.max(width, height, 1) * 2.4 + totalDepth * 1.5;
         this.#camera.position.copy(center).addScaledVector(direction, distance);
         this.#camera.up.set(0, 1, 0);
@@ -1021,10 +1215,18 @@ export class Scene {
         const padX = (maxX - minX) * 0.06 + 8;
         const padY = (maxY - minY) * 0.06 + 8;
         const margin = Math.max(10, distance * 0.05);
-        this.#camera.left = minX - padX;
-        this.#camera.right = maxX + padX;
-        this.#camera.top = maxY + padY;
-        this.#camera.bottom = minY - padY;
+        const left = minX - padX;
+        const right = maxX + padX;
+        const bottom = minY - padY;
+        const top = maxY + padY;
+        const centerX = (left + right) / 2;
+        const centerY = (bottom + top) / 2;
+        const halfWidth = (right - left) / 2;
+        const halfHeight = (top - bottom) / 2;
+        this.#camera.left = centerX - halfWidth / view.zoom;
+        this.#camera.right = centerX + halfWidth / view.zoom;
+        this.#camera.top = centerY + halfHeight / view.zoom;
+        this.#camera.bottom = centerY - halfHeight / view.zoom;
         this.#camera.near = Math.max(0.1, -maxZ - margin);
         this.#camera.far = Math.max(this.#camera.near + 1, -minZ + margin);
         this.#camera.updateProjectionMatrix();
@@ -1250,6 +1452,187 @@ export class Scene {
         runtime.material.dispose();
         live.effectRuntime = null;
     }
+    #updateView3DChrome() {
+        const style = this.#canvas.style;
+        if (!style)
+            return;
+        const view = this.#view3D;
+        const cursor = this.#dragState
+            ? 'grabbing'
+            : !view.enabled
+                ? 'default'
+                : view.rotate
+                    ? 'grab'
+                    : view.zoomControl
+                        ? 'zoom-in'
+                        : 'default';
+        if (style.cursor !== cursor)
+            style.cursor = cursor;
+        const touchAction = view.enabled && (view.rotate || view.zoomControl) ? 'none' : '';
+        if (style.touchAction !== touchAction)
+            style.touchAction = touchAction;
+    }
+    #pointerCoords(event) {
+        const clientX = typeof event.clientX === 'number' && Number.isFinite(event.clientX) ? event.clientX : 0;
+        const clientY = typeof event.clientY === 'number' && Number.isFinite(event.clientY) ? event.clientY : 0;
+        let rect = null;
+        try {
+            if (typeof this.#canvas.getBoundingClientRect === 'function') {
+                rect = this.#canvas.getBoundingClientRect();
+            }
+        }
+        catch {
+            rect = null;
+        }
+        if (rect && rect.width > 0 && rect.height > 0) {
+            return {
+                x: (clientX - rect.left) * (this.#width / rect.width),
+                y: (clientY - rect.top) * (this.#height / rect.height)
+            };
+        }
+        const fallback = event;
+        return {
+            x: typeof fallback.offsetX === 'number' && Number.isFinite(fallback.offsetX)
+                ? fallback.offsetX
+                : clientX,
+            y: typeof fallback.offsetY === 'number' && Number.isFinite(fallback.offsetY)
+                ? fallback.offsetY
+                : clientY
+        };
+    }
+    #makePointerEvent(type, event, hits, x, y) {
+        const clientX = typeof event.clientX === 'number' && Number.isFinite(event.clientX) ? event.clientX : 0;
+        const clientY = typeof event.clientY === 'number' && Number.isFinite(event.clientY) ? event.clientY : 0;
+        return {
+            type,
+            layer: hits[0] ?? null,
+            hits,
+            x,
+            y,
+            clientX,
+            clientY,
+            pointerId: typeof event.pointerId === 'number' && Number.isFinite(event.pointerId)
+                ? event.pointerId
+                : 0,
+            pointerType: typeof event.pointerType === 'string' ? event.pointerType : '',
+            button: typeof event.button === 'number' && Number.isFinite(event.button)
+                ? event.button
+                : 0,
+            buttons: typeof event.buttons === 'number' && Number.isFinite(event.buttons)
+                ? event.buttons
+                : 0,
+            shiftKey: Boolean(event.shiftKey),
+            ctrlKey: Boolean(event.ctrlKey),
+            altKey: Boolean(event.altKey),
+            metaKey: Boolean(event.metaKey),
+            originalEvent: event
+        };
+    }
+    #emitPointer(event) {
+        for (const listener of [...this.#pointerListeners])
+            listener(event);
+    }
+    #updateHover(event, hits, x, y) {
+        const nextId = hits[0]?.id ?? null;
+        if (nextId === this.#hoveredLayerId)
+            return;
+        const previousId = this.#hoveredLayerId;
+        this.#hoveredLayerId = nextId;
+        if (previousId !== null) {
+            this.#emitPointer(this.#makePointerEvent('pointerleave', event, hits, x, y));
+        }
+        if (nextId !== null) {
+            this.#emitPointer(this.#makePointerEvent('pointerenter', event, hits, x, y));
+        }
+    }
+    #handlePointerDown = (event) => {
+        if (this.#disposed)
+            return;
+        const { x, y } = this.#pointerCoords(event);
+        const hits = this.hitTestAll(x, y);
+        this.#emitPointer(this.#makePointerEvent('pointerdown', event, hits, x, y));
+        const view = this.#view3D;
+        const matchesButton = event.button === rotateButtonToDomButton(view.rotateButton);
+        if (view.enabled && view.rotate && !this.#dragState && matchesButton) {
+            this.#dragState = {
+                pointerId: event.pointerId,
+                lastClientX: event.clientX,
+                lastClientY: event.clientY
+            };
+            try {
+                const canvas = this.#canvas;
+                if (typeof canvas.setPointerCapture === 'function') {
+                    canvas.setPointerCapture(event.pointerId);
+                }
+            }
+            catch {
+                // Pointer capture is best-effort (synthetic events and detached canvases may reject it).
+            }
+            if (typeof event.preventDefault === 'function')
+                event.preventDefault();
+            this.#updateView3DChrome();
+        }
+    };
+    #handlePointerMove = (event) => {
+        if (this.#disposed)
+            return;
+        const { x, y } = this.#pointerCoords(event);
+        const hits = this.hitTestAll(x, y);
+        this.#updateHover(event, hits, x, y);
+        this.#emitPointer(this.#makePointerEvent('pointermove', event, hits, x, y));
+        const drag = this.#dragState;
+        if (drag && event.pointerId === drag.pointerId) {
+            const dx = event.clientX - drag.lastClientX;
+            const dy = event.clientY - drag.lastClientY;
+            drag.lastClientX = event.clientX;
+            drag.lastClientY = event.clientY;
+            if (typeof event.preventDefault === 'function')
+                event.preventDefault();
+            if (Number.isFinite(dx) && Number.isFinite(dy)) {
+                this.rotateView(dx * 0.3, dy * 0.3);
+            }
+        }
+    };
+    #finishPointer(event, type) {
+        if (this.#disposed)
+            return;
+        const { x, y } = this.#pointerCoords(event);
+        const hits = this.hitTestAll(x, y);
+        this.#emitPointer(this.#makePointerEvent(type, event, hits, x, y));
+        if (this.#dragState && event.pointerId === this.#dragState.pointerId) {
+            this.#endDrag();
+        }
+    }
+    #handlePointerUp = (event) => {
+        this.#finishPointer(event, 'pointerup');
+    };
+    #handlePointerCancel = (event) => {
+        this.#finishPointer(event, 'pointerup');
+    };
+    #handlePointerLeave = (event) => {
+        if (this.#disposed)
+            return;
+        const { x, y } = this.#pointerCoords(event);
+        const previous = this.#hoveredLayerId;
+        this.#hoveredLayerId = null;
+        if (previous !== null) {
+            this.#emitPointer(this.#makePointerEvent('pointerleave', event, [], x, y));
+        }
+    };
+    #handleWheel = (event) => {
+        if (this.#disposed)
+            return;
+        const view = this.#view3D;
+        if (!view.enabled || !view.zoomControl)
+            return;
+        if (typeof event.preventDefault === 'function')
+            event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.#height : 1;
+        const deltaY = typeof event.deltaY === 'number' && Number.isFinite(event.deltaY) ? event.deltaY : 0;
+        const factor = Math.exp(-deltaY * unit * 0.0015);
+        if (Number.isFinite(factor) && factor > 0)
+            this.zoomView(factor);
+    };
     #report(error, layerId) {
         if (this.#onError) {
             this.#onError(error, layerId);
@@ -1285,6 +1668,20 @@ export class Scene {
         this.#resizeObserver = null;
         this.#canvas.removeEventListener('webglcontextlost', this.#handleContextLost);
         this.#canvas.removeEventListener('webglcontextrestored', this.#handleContextRestored);
+        this.#canvas.removeEventListener('pointerdown', this.#handlePointerDown);
+        this.#canvas.removeEventListener('pointermove', this.#handlePointerMove);
+        this.#canvas.removeEventListener('pointerup', this.#handlePointerUp);
+        this.#canvas.removeEventListener('pointercancel', this.#handlePointerCancel);
+        this.#canvas.removeEventListener('pointerleave', this.#handlePointerLeave);
+        this.#canvas.removeEventListener('wheel', this.#handleWheel);
+        this.#endDrag();
+        this.#hoveredLayerId = null;
+        this.#pointerListeners.clear();
+        const style = this.#canvas.style;
+        if (style) {
+            style.touchAction = '';
+            style.cursor = 'default';
+        }
         for (const id of [...this.#layers.keys()])
             this.removeLayer(id);
         this.#invalidateOrder();
@@ -1303,8 +1700,19 @@ export class Scene {
 }
 function outlineSnapshotKey(outlines) {
     return outlines
-        .map((outline) => `${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.style}:${outline.thickness}:${outline.color}`)
+        .map((outline) => `${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.corners
+        .map((corner) => `${corner.x.toFixed(3)},${corner.y.toFixed(3)}`)
+        .join(';')}:${outline.style}:${outline.thickness}:${outline.color}`)
         .join('|');
+}
+function sameView3D(a, b) {
+    return (a.enabled === b.enabled &&
+        a.angle.yaw === b.angle.yaw &&
+        a.angle.pitch === b.angle.pitch &&
+        a.zoom === b.zoom &&
+        a.rotate === b.rotate &&
+        a.zoomControl === b.zoomControl &&
+        a.rotateButton === b.rotateButton);
 }
 function nowSeconds() {
     return typeof performance !== 'undefined' && typeof performance.now === 'function'

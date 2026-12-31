@@ -1,4 +1,5 @@
 export * from './audio.js';
+export * from './view3d.js';
 export * from './scene.js';
 export * from './registry.js';
 export * from './ticks.js';

@@ -9,10 +9,12 @@ import {
 	buildOutlinePrimitive,
 	buildOutlinePrimitives,
 	normalizeOutline,
-	outlineCornersPath,
+	outlineBoxCorners,
 	outlineDashArray,
-	outlineRectPath,
-	type LayerOutlineGeometry
+	outlineQuadCornersPath,
+	outlineQuadPath,
+	type LayerOutlineGeometry,
+	type OutlinePoint
 } from './outline.js';
 
 describe('normalizeOutline', () => {
@@ -79,20 +81,75 @@ describe('normalizeOutline', () => {
 });
 
 describe('outline geometry helpers', () => {
-	test('solid rectangle path is a closed path around the origin', () => {
-		expect(outlineRectPath(100, 40)).toBe('M -50 -20 L 50 -20 L 50 20 L -50 20 Z');
-		expect(outlineRectPath(0, 10)).toContain('M 0');
+	const boxCorners: [OutlinePoint, OutlinePoint, OutlinePoint, OutlinePoint] = [
+		{ x: 100, y: 60 },
+		{ x: 180, y: 60 },
+		{ x: 180, y: 100 },
+		{ x: 100, y: 100 }
+	];
+
+	test('outlineBoxCorners derives clockwise TL, TR, BR, BL including rotation', () => {
+		expect(outlineBoxCorners(160, 90, 80, 40, 0)).toEqual([
+			{ x: 120, y: 70 },
+			{ x: 200, y: 70 },
+			{ x: 200, y: 110 },
+			{ x: 120, y: 110 }
+		]);
+		const rotated = outlineBoxCorners(0, 0, 100, 20, 90);
+		expect(rotated[0]?.x).toBeCloseTo(10, 3);
+		expect(rotated[0]?.y).toBeCloseTo(-50, 3);
+		expect(outlineBoxCorners(0, 0, 0, 0, 45).every((corner) => corner.x === 0)).toBe(true);
 	});
 
-	test('corner path has four L brackets and clamps arm length', () => {
-		const path = outlineCornersPath(200, 120, 4);
+	test('quad path is a closed path through the absolute corners', () => {
+		expect(outlineQuadPath(boxCorners)).toBe('M 100 60 L 180 60 L 180 100 L 100 100 Z');
+		// Arbitrary projected parallelogram still closes through all four corners.
+		const skewed: OutlinePoint[] = [
+			{ x: 10, y: 20 },
+			{ x: 50, y: 5 },
+			{ x: 70, y: 35 },
+			{ x: 30, y: 50 }
+		];
+		expect(outlineQuadPath(skewed)).toBe('M 10 20 L 50 5 L 70 35 L 30 50 Z');
+	});
+
+	test('corner path has four L brackets along adjacent edges and clamps arm length', () => {
+		const path = outlineQuadCornersPath(boxCorners, 4);
 		expect(path.match(/M /g)).toHaveLength(4);
 		expect(path).not.toContain('Z');
-		// Arm length is clamp(thickness*4, 8, 24) = 16 and each bracket has two segments.
-		expect(path).toContain('M -100 -44 L -100 -60 L -84 -60');
-		const small = outlineCornersPath(10, 8, 8);
-		expect(small).toContain('M -5 0 L -5 -4 L -1 -4');
+		// Arm length is clamp(thickness*4, 8, 24) = 16 along each 80x40 box edge: TL bracket runs up? y-down:
+		// from 16px below TL -> TL -> 16px right of TL.
+		expect(path).toContain('M 100 76 L 100 60 L 116 60');
+		expect(path).toContain('M 164 60 L 180 60 L 180 76');
+		expect(path).toContain('M 180 84 L 180 100 L 164 100');
+		expect(path).toContain('M 116 100 L 100 100 L 100 84');
+
+		// Small box caps each arm at half the adjacent edge length so corners stay separate.
+		const small = outlineQuadCornersPath(
+			[
+				{ x: 0, y: 0 },
+				{ x: 8, y: 0 },
+				{ x: 8, y: 10 },
+				{ x: 0, y: 10 }
+			],
+			8
+		);
+		expect(small).toContain('M 0 5 L 0 0 L 4 0');
 		expect(small.match(/M /g)).toHaveLength(4);
+
+		// Bracket arms follow projected/skewed edges rather than axis-aligned offsets.
+		const skewed = outlineQuadCornersPath(
+			[
+				{ x: 10, y: 20 },
+				{ x: 50, y: 20 },
+				{ x: 70, y: 50 },
+				{ x: 30, y: 50 }
+			],
+			2
+		);
+		expect(skewed.match(/M /g)).toHaveLength(4);
+		// TR->BR edge direction is (20,30), length ~36.056; 8px arm ends at (54.438, 26.656).
+		expect(skewed).toContain('L 54.438 26.656');
 	});
 
 	test('dotted style produces a round-capped dash array; others do not', () => {
@@ -102,7 +159,7 @@ describe('outline geometry helpers', () => {
 		expect(outlineDashArray('corners', 2)).toBeNull();
 	});
 
-	test('buildOutlinePrimitive emits rotated/translated SVG path primitives', () => {
+	test('buildOutlinePrimitive emits absolute-coordinate SVG paths without a transform', () => {
 		const geometry: LayerOutlineGeometry = {
 			layerId: 'shape-1',
 			type: 'shape',
@@ -111,6 +168,12 @@ describe('outline geometry helpers', () => {
 			width: 80,
 			height: 40,
 			rotation: 30,
+			corners: [
+				{ x: 132, y: 82 },
+				{ x: 166, y: 62 },
+				{ x: 188, y: 98 },
+				{ x: 154, y: 118 }
+			],
 			style: 'dotted',
 			thickness: 2,
 			color: 'rgba(255, 209, 102, 1.000)'
@@ -119,18 +182,19 @@ describe('outline geometry helpers', () => {
 		expect(primitive).toMatchObject({
 			layerId: 'shape-1',
 			style: 'dotted',
-			transform: 'translate(160 90) rotate(30)',
 			color: 'rgba(255, 209, 102, 1.000)',
 			thickness: 2,
 			dashArray: '1.2 3.6',
 			lineCap: 'round'
 		});
-		expect(primitive.d).toBe('M -40 -20 L 40 -20 L 40 20 L -40 20 Z');
+		expect(primitive).not.toHaveProperty('transform');
+		expect(primitive.d).toBe('M 132 82 L 166 62 L 188 98 L 154 118 Z');
 
 		const corners = buildOutlinePrimitive({ ...geometry, style: 'corners', thickness: 4 });
 		expect(corners.dashArray).toBeNull();
 		expect(corners.lineCap).toBe('butt');
 		expect(corners.d.match(/M /g)).toHaveLength(4);
+		expect(corners.d).not.toContain('Z');
 
 		expect(buildOutlinePrimitives([geometry])).toHaveLength(1);
 		expect(buildOutlinePrimitives([])).toEqual([]);

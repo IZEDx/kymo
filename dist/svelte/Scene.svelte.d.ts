@@ -1,9 +1,12 @@
 import type { Analyzer } from '../core/analyzer.js';
 import { Scene as KymoScene } from '../render/scene.js';
+import { type View3DOptions } from '../render/view3d.js';
+import type { LayerPointerEvent } from '../render/view3d.js';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { LayerRegistry } from '../core/layer.js';
 import type { Snippet } from 'svelte';
 import { type DebugOptions } from './debug.js';
+type View3DProp = boolean | View3DOptions;
 type $$ComponentProps = {
     /**
      * Shared `Analyzer` driving the scene's frame loop and layer data. Changing it disposes the current
@@ -33,10 +36,11 @@ type $$ComponentProps = {
     /**
      * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and starts no timer, `true`
      * shows default options (`corner: 'topRight'`, expanded, all metric rows), and `DebugOptions` overrides
-     * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
-     * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
-     * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
-     * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`,
+     * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, `layers3D`
+     * (whether the expanded header renders the `.kymo-debug-layers` 3D toggle button; default `true`), a
+     * per-row boolean `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/
+     * `geometries`/`resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class`
+     * passthroughs for custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`,
      * `--kymo-debug-bg` (default `rgba(8, 10, 20, 0.32)`) or `--kymo-debug-backdrop-filter` (default
      * `blur(12px) saturate(140%)`). The header's `.kymo-debug-toggle` button wraps the `Debug` title and caret
      * and toggles collapse (click/keyboard; `aria-expanded`); corner buttons render only expanded and the
@@ -44,13 +48,37 @@ type $$ComponentProps = {
      * border, shadow or backdrop-filter. The panel polls the render `Scene.getStats()` snapshot at ~4 Hz;
      * `corner`/`collapsed` seed initial panel state and runtime corner/collapse clicks stay local (surviving
      * reactive `rows`/`style`/`class` updates while mounted, with offsets preserved across corner switches).
-     * Expanded controls also hold `.kymo-debug-layers` (`aria-label`/`title` `3D layers view`, `aria-pressed`),
-     * persisted under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) with defensive in-memory fallback.
-     * Effective 3D (panel mounted && expanded && stored on) calls `Scene.setDebug3D(active)` and hides the SVG
-     * outline overlay; collapse/debug-off/unmount restores flat rendering without clearing the preference.
-     * Toggling `debug` false unmounts the panel; re-enabling remounts it from current props.
+     * When `layers3D` is true (mode A), the expanded `.kymo-debug-layers` button (`aria-label`/`title`
+     * `3D layers view`, `aria-pressed`) toggles 3D and persists under `DEBUG_LAYERS_3D_STORAGE_KEY`
+     * (`'kymo.debug.layers3d'`); effective 3D is button-on and panel-open (collapsing, `debug={false}` or
+     * unmounting disables 3D without clearing the preference; expanding/re-enabling restores it); the
+     * `view3d` prop seeds the button state only when it explicitly provides `enabled`. When `layers3D` is
+     * false or `debug` is disabled (mode B), the button is hidden and `view3d`'s own `enabled` state drives 3D
+     * under manual control independent of the panel. Toggling `debug` false unmounts the panel; re-enabling
+     * remounts it from current props.
      */
     debug?: boolean | DebugOptions;
+    /**
+     * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables the
+     * angled 3D view; `View3DOptions` overrides `angle { yaw?, pitch? }` default yaw `-20` (camera left) /
+     * pitch `28`, `zoom` `0.25..4` default `1`, `rotate` and `zoomControl` default `true`, and `rotateButton`
+     * `'primary' | 'middle' | 'secondary'` default `'primary'`). In debug-button mode A (default with
+     * `debug`) an explicit boolean `enabled` seeds the button state and the button/menu-open govern runtime
+     * 3D; otherwise (`debug` absent or `debug.layers3D === false`) this prop's `enabled` drives 3D directly.
+     * Reactive changes apply config while preserving runtime orbit/zoom unless the prop's angle/zoom values
+     * change. Outlines stay visible and are projected through the 3D camera.
+     */
+    view3d?: View3DProp;
+    /** Called for engine layer `pointerdown` events (flat or 3D, including misses with `layer: null`, `hits: []`). */
+    onlayerpointerdown?: (event: LayerPointerEvent) => void;
+    /** Called for engine layer `pointermove` events (including misses). */
+    onlayerpointermove?: (event: LayerPointerEvent) => void;
+    /** Called for engine layer `pointerup` events (`pointercancel` is emitted as `pointerup`). */
+    onlayerpointerup?: (event: LayerPointerEvent) => void;
+    /** Called when the topmost hovered layer changes to a layer (payload reflects current pointer state). */
+    onlayerpointerenter?: (event: LayerPointerEvent) => void;
+    /** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
+    onlayerpointerleave?: (event: LayerPointerEvent) => void;
     /**
      * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
      * empty.

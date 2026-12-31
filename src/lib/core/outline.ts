@@ -81,25 +81,38 @@ export function normalizeOutline(input: OutlineInput | null | undefined): Resolv
 	};
 }
 
+/** A 2D point in scene CSS pixel coordinates (origin top-left, y down). */
+export type OutlinePoint = {
+	/** Horizontal CSS pixel coordinate from the scene's left edge. */
+	x: number;
+	/** Vertical CSS pixel coordinate from the scene's top edge (y down). */
+	y: number;
+};
+
 /**
  * Per-frame resolved outline geometry emitted by the render `Scene` for one visible layer with an active outline.
- * Coordinates are CSS pixels in the scene wrapper (origin top-left, y down) matching the canvas box.
+ * Coordinates are CSS pixels in the scene wrapper (origin top-left, y down) matching the canvas box. The box fields
+ * (`centerX`/`centerY`/`width`/`height`/`rotation`) describe the resolved 2D box; `corners` are the box's projected
+ * corners in clockwise TL, TR, BR, BL order (equal to the rotated 2D box corners in flat mode and projected through
+ * the 3D camera at the layer's depth when 3D is enabled).
  */
 export type LayerOutlineGeometry = {
 	/** Layer id assigned by the scene (configured id or generated `<type>-<n>`). */
 	layerId: string;
 	/** Layer type key. */
 	type: string;
-	/** Layer box center x in CSS pixels. */
+	/** Layer box center x in CSS pixels (resolved 2D box). */
 	centerX: number;
-	/** Layer box center y in CSS pixels (y down). */
+	/** Layer box center y in CSS pixels (y down; resolved 2D box). */
 	centerY: number;
-	/** Layer box width in CSS pixels (positive, after transform/anchor/scale). */
+	/** Layer box width in CSS pixels (positive, after transform/anchor/scale; resolved 2D box). */
 	width: number;
-	/** Layer box height in CSS pixels (positive, after transform/anchor/scale). */
+	/** Layer box height in CSS pixels (positive, after transform/anchor/scale; resolved 2D box). */
 	height: number;
-	/** Resolved rotation in degrees, positive clockwise. */
+	/** Resolved rotation in degrees, positive clockwise (resolved 2D box). */
 	rotation: number;
+	/** Projected box corners in clockwise TL, TR, BR, BL order in scene CSS pixels. */
+	corners: [OutlinePoint, OutlinePoint, OutlinePoint, OutlinePoint];
 	/** Outline treatment. */
 	style: OutlineStyle;
 	/** Outline thickness in CSS pixels. */
@@ -114,10 +127,8 @@ export type OutlinePrimitive = {
 	layerId: string;
 	/** Outline treatment; exposed as `data-outline-style`. */
 	style: OutlineStyle;
-	/** SVG path data in the layer's centered coordinate space. */
+	/** SVG path data in absolute scene CSS pixel coordinates (origin top-left). */
 	d: string;
-	/** SVG `transform` placing the path at the layer center and rotation. */
-	transform: string;
 	/** CSS stroke color. */
 	color: string;
 	/** Stroke width in CSS pixels. */
@@ -138,38 +149,96 @@ function n(value: number): string {
 	return String(round(value));
 }
 
-/** Closed rectangle path centered on the origin with the given width/height (zero sizes collapse cleanly). */
-export function outlineRectPath(width: number, height: number): string {
-	const halfWidth = Math.max(0, round(width)) / 2;
-	const halfHeight = Math.max(0, round(height)) / 2;
-	return `M ${n(-halfWidth)} ${n(-halfHeight)} L ${n(halfWidth)} ${n(-halfHeight)} L ${n(halfWidth)} ${n(halfHeight)} L ${n(-halfWidth)} ${n(halfHeight)} Z`;
+type QuadCorners = readonly [OutlinePoint, OutlinePoint, OutlinePoint, OutlinePoint];
+
+function normaliseCorners(corners: readonly OutlinePoint[]): QuadCorners {
+	const points = [0, 1, 2, 3].map((index) => {
+		const point = corners[index];
+		return {
+			x: round(point?.x ?? 0),
+			y: round(point?.y ?? 0)
+		};
+	});
+	return points as unknown as QuadCorners;
+}
+
+/** Derive clockwise TL, TR, BR, BL corners from a resolved centered box/rotation (flat-mode fallback). */
+export function outlineBoxCorners(
+	centerX: number,
+	centerY: number,
+	width: number,
+	height: number,
+	rotation: number
+): [OutlinePoint, OutlinePoint, OutlinePoint, OutlinePoint] {
+	const halfWidth = Math.max(0, width) / 2;
+	const halfHeight = Math.max(0, height) / 2;
+	const radians = (rotation * Math.PI) / 180;
+	const cos = Math.cos(radians);
+	const sin = Math.sin(radians);
+	const map = (dx: number, dy: number): OutlinePoint => ({
+		x: round(centerX + dx * cos - dy * sin),
+		y: round(centerY + dx * sin + dy * cos)
+	});
+	return [
+		map(-halfWidth, -halfHeight),
+		map(halfWidth, -halfHeight),
+		map(halfWidth, halfHeight),
+		map(-halfWidth, halfHeight)
+	];
+}
+
+/** Closed quadrilateral path through the four corners in order. */
+export function outlineQuadPath(corners: readonly OutlinePoint[]): string {
+	const [tl, tr, br, bl] = normaliseCorners(corners);
+	return `M ${n(tl.x)} ${n(tl.y)} L ${n(tr.x)} ${n(tr.y)} L ${n(br.x)} ${n(br.y)} L ${n(bl.x)} ${n(bl.y)} Z`;
 }
 
 /**
- * Four L-shaped corner bracket subpaths centered on the origin, not a full border. Arm length is
- * `clamp(thickness * 4, 8, 24)` capped at half the box width/height so small layers keep separate corners.
+ * Four L-shaped corner bracket subpaths along the quad's adjacent edges, not a full border. Arm length is
+ * `clamp(thickness * 4, 8, 24)` along each edge, capped at half the adjacent edge length so small/edge-on quads keep
+ * separate corners and brackets stay aligned with the projected (rotated/skewed) edges.
  */
-export function outlineCornersPath(width: number, height: number, thickness: number): string {
-	const halfWidth = Math.max(0, round(width)) / 2;
-	const halfHeight = Math.max(0, round(height)) / 2;
+export function outlineQuadCornersPath(
+	corners: readonly OutlinePoint[],
+	thickness: number
+): string {
+	const points = normaliseCorners(corners);
 	const requested = Math.max(
 		OUTLINE_CORNER_ARM_MIN,
 		Math.min(OUTLINE_CORNER_ARM_MAX, Math.max(0, round(thickness)) * 4)
 	);
-	const arm = Math.min(requested, halfWidth, halfHeight);
-	const left = -halfWidth;
-	const right = halfWidth;
-	const top = -halfHeight;
-	const bottom = halfHeight;
-	if (arm <= 0) {
-		return `M ${n(left)} ${n(top)} M ${n(right)} ${n(top)} M ${n(right)} ${n(bottom)} M ${n(left)} ${n(bottom)}`;
-	}
-	return [
-		`M ${n(left)} ${n(top + arm)} L ${n(left)} ${n(top)} L ${n(left + arm)} ${n(top)}`,
-		`M ${n(right - arm)} ${n(top)} L ${n(right)} ${n(top)} L ${n(right)} ${n(top + arm)}`,
-		`M ${n(right)} ${n(bottom - arm)} L ${n(right)} ${n(bottom)} L ${n(right - arm)} ${n(bottom)}`,
-		`M ${n(left + arm)} ${n(bottom)} L ${n(left)} ${n(bottom)} L ${n(left)} ${n(bottom - arm)}`
-	].join(' ');
+	return points
+		.map((corner, index) => {
+			const prev = points[(index + 3) % 4];
+			const next = points[(index + 1) % 4];
+			const prevDx = prev.x - corner.x;
+			const prevDy = prev.y - corner.y;
+			const nextDx = next.x - corner.x;
+			const nextDy = next.y - corner.y;
+			const prevLen = Math.hypot(prevDx, prevDy);
+			const nextLen = Math.hypot(nextDx, nextDy);
+			const prevArm = Math.min(requested, prevLen / 2);
+			const nextArm = Math.min(requested, nextLen / 2);
+			if (prevLen <= 1e-9 && nextLen <= 1e-9) {
+				return `M ${n(corner.x)} ${n(corner.y)}`;
+			}
+			const prevPoint =
+				prevLen > 1e-9
+					? {
+							x: corner.x + (prevDx / prevLen) * prevArm,
+							y: corner.y + (prevDy / prevLen) * prevArm
+						}
+					: corner;
+			const nextPoint =
+				nextLen > 1e-9
+					? {
+							x: corner.x + (nextDx / nextLen) * nextArm,
+							y: corner.y + (nextDy / nextLen) * nextArm
+						}
+					: corner;
+			return `M ${n(prevPoint.x)} ${n(prevPoint.y)} L ${n(corner.x)} ${n(corner.y)} L ${n(nextPoint.x)} ${n(nextPoint.y)}`;
+		})
+		.join(' ');
 }
 
 /**
@@ -183,21 +252,29 @@ export function outlineDashArray(style: OutlineStyle, thickness: number): string
 	return `${n(dot)} ${n(gap)}`;
 }
 
-/** Convert one engine outline geometry snapshot into an SVG path primitive in centered layer coordinates. */
+/** Convert one engine outline geometry snapshot into an SVG path primitive in absolute scene CSS coordinates. */
 export function buildOutlinePrimitive(geometry: LayerOutlineGeometry): OutlinePrimitive {
 	const thickness = Math.max(OUTLINE_THICKNESS_MIN, round(geometry.thickness));
-	const width = Math.max(0, geometry.width);
-	const height = Math.max(0, geometry.height);
+	const corners = normaliseCorners(
+		Array.isArray(geometry.corners) && geometry.corners.length === 4
+			? geometry.corners
+			: outlineBoxCorners(
+					geometry.centerX,
+					geometry.centerY,
+					geometry.width,
+					geometry.height,
+					geometry.rotation
+				)
+	);
 	const d =
 		geometry.style === 'corners'
-			? outlineCornersPath(width, height, thickness)
-			: outlineRectPath(width, height);
+			? outlineQuadCornersPath(corners, thickness)
+			: outlineQuadPath(corners);
 	const dashArray = outlineDashArray(geometry.style, thickness);
 	return {
 		layerId: geometry.layerId,
 		style: geometry.style,
 		d,
-		transform: `translate(${n(geometry.centerX)} ${n(geometry.centerY)}) rotate(${n(geometry.rotation)})`,
 		color: geometry.color,
 		thickness,
 		dashArray,

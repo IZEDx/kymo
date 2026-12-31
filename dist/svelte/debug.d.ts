@@ -17,7 +17,7 @@ export declare const DEFAULT_DEBUG_CORNER: DebugCorner;
 export declare const DEBUG_CORNER_LABELS: Record<DebugCorner, string>;
 /** Debug panel polling interval in milliseconds (4 Hz); the panel reads `Scene.getStats()` on this timer. */
 export declare const DEBUG_REFRESH_MS = 250;
-/** localStorage key persisting the debug panel's 3D layers toggle (`'true'`/`'false'`). */
+/** localStorage key persisting the debug panel's 3D layers toggle (`'true'`/`'false'`; first open is off). */
 export declare const DEBUG_LAYERS_3D_STORAGE_KEY = "kymo.debug.layers3d";
 /**
  * Read the persisted debug 3D layers preference. Missing/invalid stored values default to `false` (first open is
@@ -38,16 +38,23 @@ export declare const DEFAULT_DEBUG_ROWS: DebugRows;
  * `collapsed` seed initial panel state on mount: runtime corner/collapse clicks live in panel state and are
  * preserved across reactive `rows`/`style`/`class` option changes while the panel stays mounted (later changes to
  * `corner`/`collapsed` props do not reset that state). Setting `debug={false}`/omitting unmounts the panel; enabling
- * it again remounts from the current props. `rows`/`style`/`class` stay reactive while mounted. The expanded header
- * also has a persisted 3D layers toggle (`DEBUG_LAYERS_3D_STORAGE_KEY`, first open flat); effective 3D rendering is
- * active only while the panel is mounted, expanded and the stored preference is on, and the SVG outline overlay is
- * hidden while 3D is active.
+ * it again remounts from the current props. `rows`/`style`/`class` stay reactive while mounted. `layers3D`
+ * (default `true`) controls whether the expanded header renders the persisted 3D layers toggle button: when true
+ * the button toggles 3D for the scene and is tied to the open debug panel (effective 3D = button on and panel open,
+ * first open flat, persisted under `DEBUG_LAYERS_3D_STORAGE_KEY`); when false the button is absent and `<Scene>`'s
+ * own `view3d` enabled state drives 3D independently of the panel. The SVG outline overlay stays visible in 3D.
  */
 export type DebugOptions = {
     /** Corner of the scene wrapper the panel sits in; default `'topRight'`. Invalid values fall back to `'topRight'`. */
     corner?: DebugCorner;
     /** Whether the panel starts collapsed as a compact ghost strip (Debug title + caret only); default `false` (expanded). */
     collapsed?: boolean;
+    /**
+     * Whether the expanded debug header shows the `.kymo-debug-layers` 3D toggle button; default `true`.
+     * Non-boolean/omitted values resolve to `true`; explicit `false` hides the button and leaves `<Scene view3d>`
+     * enabled state under manual consumer control (no debug/storage coupling).
+     */
+    layers3D?: boolean;
     /** Per-row visibility overrides; omitted keys stay visible and explicit `false` hides that row. */
     rows?: Partial<DebugRows>;
     /**
@@ -69,6 +76,8 @@ export type NormalizedDebugOptions = {
     corner: DebugCorner;
     /** Initial collapsed flag (boolean `true` only; anything else is expanded). */
     collapsed: boolean;
+    /** Whether the expanded header shows the 3D layers toggle button (boolean `false` hides it; otherwise `true`). */
+    layers3D: boolean;
     /** Complete row map merged over `DEFAULT_DEBUG_ROWS`; unknown/non-boolean entries are ignored. */
     rows: DebugRows;
     /** Inline style passthrough string (default `''`). */
@@ -79,7 +88,8 @@ export type NormalizedDebugOptions = {
 /**
  * Normalize the `debug` prop: `false`/`null`/`undefined` returns `null` (no panel, no polling), `true` returns
  * default options, and an object merges over defaults with tolerant fallbacks (invalid corner -> `'topRight'`,
- * non-boolean collapsed -> `false`, row toggles filtered to known boolean keys, non-string style/class -> `''`).
+ * non-boolean collapsed -> `false`, non-boolean `layers3D` -> `true`, row toggles filtered to known boolean keys,
+ * non-string style/class -> `''`).
  */
 export declare function normalizeDebugOptions(input: boolean | DebugOptions | null | undefined): NormalizedDebugOptions | null;
 /** Stable placeholder shown for a row when no engine data is available. */

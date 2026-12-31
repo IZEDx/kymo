@@ -40,7 +40,7 @@ export const DEBUG_CORNER_LABELS = {
 };
 /** Debug panel polling interval in milliseconds (4 Hz); the panel reads `Scene.getStats()` on this timer. */
 export const DEBUG_REFRESH_MS = 250;
-/** localStorage key persisting the debug panel's 3D layers toggle (`'true'`/`'false'`). */
+/** localStorage key persisting the debug panel's 3D layers toggle (`'true'`/`'false'`; first open is off). */
 export const DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d';
 let memoryLayers3D = false;
 /**
@@ -101,7 +101,8 @@ export const DEFAULT_DEBUG_ROWS = {
 /**
  * Normalize the `debug` prop: `false`/`null`/`undefined` returns `null` (no panel, no polling), `true` returns
  * default options, and an object merges over defaults with tolerant fallbacks (invalid corner -> `'topRight'`,
- * non-boolean collapsed -> `false`, row toggles filtered to known boolean keys, non-string style/class -> `''`).
+ * non-boolean collapsed -> `false`, non-boolean `layers3D` -> `true`, row toggles filtered to known boolean keys,
+ * non-string style/class -> `''`).
  */
 export function normalizeDebugOptions(input) {
     if (input === false || input === null || input === undefined)
@@ -121,6 +122,7 @@ export function normalizeDebugOptions(input) {
     return {
         corner,
         collapsed: options.collapsed === true,
+        layers3D: options.layers3D === false ? false : true,
         rows,
         style: typeof options.style === 'string' ? options.style : '',
         class: typeof options.class === 'string' ? options.class : ''

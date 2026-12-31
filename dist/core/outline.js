@@ -50,34 +50,77 @@ function round(value) {
 function n(value) {
     return String(round(value));
 }
-/** Closed rectangle path centered on the origin with the given width/height (zero sizes collapse cleanly). */
-export function outlineRectPath(width, height) {
-    const halfWidth = Math.max(0, round(width)) / 2;
-    const halfHeight = Math.max(0, round(height)) / 2;
-    return `M ${n(-halfWidth)} ${n(-halfHeight)} L ${n(halfWidth)} ${n(-halfHeight)} L ${n(halfWidth)} ${n(halfHeight)} L ${n(-halfWidth)} ${n(halfHeight)} Z`;
+function normaliseCorners(corners) {
+    const points = [0, 1, 2, 3].map((index) => {
+        const point = corners[index];
+        return {
+            x: round(point?.x ?? 0),
+            y: round(point?.y ?? 0)
+        };
+    });
+    return points;
+}
+/** Derive clockwise TL, TR, BR, BL corners from a resolved centered box/rotation (flat-mode fallback). */
+export function outlineBoxCorners(centerX, centerY, width, height, rotation) {
+    const halfWidth = Math.max(0, width) / 2;
+    const halfHeight = Math.max(0, height) / 2;
+    const radians = (rotation * Math.PI) / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const map = (dx, dy) => ({
+        x: round(centerX + dx * cos - dy * sin),
+        y: round(centerY + dx * sin + dy * cos)
+    });
+    return [
+        map(-halfWidth, -halfHeight),
+        map(halfWidth, -halfHeight),
+        map(halfWidth, halfHeight),
+        map(-halfWidth, halfHeight)
+    ];
+}
+/** Closed quadrilateral path through the four corners in order. */
+export function outlineQuadPath(corners) {
+    const [tl, tr, br, bl] = normaliseCorners(corners);
+    return `M ${n(tl.x)} ${n(tl.y)} L ${n(tr.x)} ${n(tr.y)} L ${n(br.x)} ${n(br.y)} L ${n(bl.x)} ${n(bl.y)} Z`;
 }
 /**
- * Four L-shaped corner bracket subpaths centered on the origin, not a full border. Arm length is
- * `clamp(thickness * 4, 8, 24)` capped at half the box width/height so small layers keep separate corners.
+ * Four L-shaped corner bracket subpaths along the quad's adjacent edges, not a full border. Arm length is
+ * `clamp(thickness * 4, 8, 24)` along each edge, capped at half the adjacent edge length so small/edge-on quads keep
+ * separate corners and brackets stay aligned with the projected (rotated/skewed) edges.
  */
-export function outlineCornersPath(width, height, thickness) {
-    const halfWidth = Math.max(0, round(width)) / 2;
-    const halfHeight = Math.max(0, round(height)) / 2;
+export function outlineQuadCornersPath(corners, thickness) {
+    const points = normaliseCorners(corners);
     const requested = Math.max(OUTLINE_CORNER_ARM_MIN, Math.min(OUTLINE_CORNER_ARM_MAX, Math.max(0, round(thickness)) * 4));
-    const arm = Math.min(requested, halfWidth, halfHeight);
-    const left = -halfWidth;
-    const right = halfWidth;
-    const top = -halfHeight;
-    const bottom = halfHeight;
-    if (arm <= 0) {
-        return `M ${n(left)} ${n(top)} M ${n(right)} ${n(top)} M ${n(right)} ${n(bottom)} M ${n(left)} ${n(bottom)}`;
-    }
-    return [
-        `M ${n(left)} ${n(top + arm)} L ${n(left)} ${n(top)} L ${n(left + arm)} ${n(top)}`,
-        `M ${n(right - arm)} ${n(top)} L ${n(right)} ${n(top)} L ${n(right)} ${n(top + arm)}`,
-        `M ${n(right)} ${n(bottom - arm)} L ${n(right)} ${n(bottom)} L ${n(right - arm)} ${n(bottom)}`,
-        `M ${n(left + arm)} ${n(bottom)} L ${n(left)} ${n(bottom)} L ${n(left)} ${n(bottom - arm)}`
-    ].join(' ');
+    return points
+        .map((corner, index) => {
+        const prev = points[(index + 3) % 4];
+        const next = points[(index + 1) % 4];
+        const prevDx = prev.x - corner.x;
+        const prevDy = prev.y - corner.y;
+        const nextDx = next.x - corner.x;
+        const nextDy = next.y - corner.y;
+        const prevLen = Math.hypot(prevDx, prevDy);
+        const nextLen = Math.hypot(nextDx, nextDy);
+        const prevArm = Math.min(requested, prevLen / 2);
+        const nextArm = Math.min(requested, nextLen / 2);
+        if (prevLen <= 1e-9 && nextLen <= 1e-9) {
+            return `M ${n(corner.x)} ${n(corner.y)}`;
+        }
+        const prevPoint = prevLen > 1e-9
+            ? {
+                x: corner.x + (prevDx / prevLen) * prevArm,
+                y: corner.y + (prevDy / prevLen) * prevArm
+            }
+            : corner;
+        const nextPoint = nextLen > 1e-9
+            ? {
+                x: corner.x + (nextDx / nextLen) * nextArm,
+                y: corner.y + (nextDy / nextLen) * nextArm
+            }
+            : corner;
+        return `M ${n(prevPoint.x)} ${n(prevPoint.y)} L ${n(corner.x)} ${n(corner.y)} L ${n(nextPoint.x)} ${n(nextPoint.y)}`;
+    })
+        .join(' ');
 }
 /**
  * Dash array for an outline style: `'dotted'` uses a round-capped dot/dash pattern of `max(1, thickness*0.6)` on
@@ -90,20 +133,20 @@ export function outlineDashArray(style, thickness) {
     const gap = Math.max(2, round(thickness) * 1.8);
     return `${n(dot)} ${n(gap)}`;
 }
-/** Convert one engine outline geometry snapshot into an SVG path primitive in centered layer coordinates. */
+/** Convert one engine outline geometry snapshot into an SVG path primitive in absolute scene CSS coordinates. */
 export function buildOutlinePrimitive(geometry) {
     const thickness = Math.max(OUTLINE_THICKNESS_MIN, round(geometry.thickness));
-    const width = Math.max(0, geometry.width);
-    const height = Math.max(0, geometry.height);
+    const corners = normaliseCorners(Array.isArray(geometry.corners) && geometry.corners.length === 4
+        ? geometry.corners
+        : outlineBoxCorners(geometry.centerX, geometry.centerY, geometry.width, geometry.height, geometry.rotation));
     const d = geometry.style === 'corners'
-        ? outlineCornersPath(width, height, thickness)
-        : outlineRectPath(width, height);
+        ? outlineQuadCornersPath(corners, thickness)
+        : outlineQuadPath(corners);
     const dashArray = outlineDashArray(geometry.style, thickness);
     return {
         layerId: geometry.layerId,
         style: geometry.style,
         d,
-        transform: `translate(${n(geometry.centerX)} ${n(geometry.centerY)}) rotate(${n(geometry.rotation)})`,
         color: geometry.color,
         thickness,
         dashArray,

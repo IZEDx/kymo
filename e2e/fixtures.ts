@@ -1,7 +1,9 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect as baseExpect } from '@playwright/test';
 import { startPreviewServer, type PreviewServer } from './preview-server.js';
 
-export { expect };
+// Do not starve auto-retrying assertions under two-worker software-WebGL contention; heavy WebGL waits still pass
+// their own 120s timeouts.
+export const expect = baseExpect.configure({ timeout: 30_000 });
 export type { Page } from '@playwright/test';
 
 /**

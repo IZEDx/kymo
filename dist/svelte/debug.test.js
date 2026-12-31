@@ -29,6 +29,7 @@ describe('normalizeDebugOptions', () => {
         expect(options).toEqual({
             corner: 'topRight',
             collapsed: false,
+            layers3D: true,
             rows: DEFAULT_DEBUG_ROWS,
             style: '',
             class: ''
@@ -49,10 +50,11 @@ describe('normalizeDebugOptions', () => {
             'frames'
         ]);
     });
-    test('overrides corner, collapsed, row toggles and style/class passthroughs', () => {
+    test('overrides corner, collapsed, layers3D, row toggles and style/class passthroughs', () => {
         const options = normalizeDebugOptions({
             corner: 'bottomLeft',
             collapsed: true,
+            layers3D: false,
             rows: { fps: false, renderer: false, triangles: true },
             style: '--kymo-debug-offset-y: 36px',
             class: 'qdd-debug'
@@ -60,17 +62,21 @@ describe('normalizeDebugOptions', () => {
         expect(options).not.toBeNull();
         expect(options?.corner).toBe('bottomLeft');
         expect(options?.collapsed).toBe(true);
+        expect(options?.layers3D).toBe(false);
         expect(options?.style).toBe('--kymo-debug-offset-y: 36px');
         expect(options?.class).toBe('qdd-debug');
         expect(options?.rows.fps).toBe(false);
         expect(options?.rows.renderer).toBe(false);
         expect(options?.rows.triangles).toBe(true);
         expect(options?.rows.layerCount).toBe(true);
+        const defaultLayers = normalizeDebugOptions({ layers3D: 'yes' });
+        expect(defaultLayers?.layers3D).toBe(true);
     });
     test('tolerant fallbacks for invalid values and unknown rows', () => {
         const options = normalizeDebugOptions({
             corner: 'middle',
             collapsed: 'yes',
+            layers3D: 0,
             rows: { fps: 'no', drawCalls: 0, unknown: false },
             style: 42,
             class: {}
@@ -78,6 +84,7 @@ describe('normalizeDebugOptions', () => {
         expect(options).toEqual({
             corner: DEFAULT_DEBUG_CORNER,
             collapsed: false,
+            layers3D: true,
             rows: DEFAULT_DEBUG_ROWS,
             style: '',
             class: ''

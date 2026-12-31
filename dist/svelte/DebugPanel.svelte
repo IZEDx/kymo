@@ -8,8 +8,6 @@
 		DEBUG_ROW_KEYS,
 		DEBUG_ROW_LABELS,
 		formatDebugValue,
-		readDebugLayers3D,
-		writeDebugLayers3D,
 		type DebugCorner,
 		type NormalizedDebugOptions
 	} from './debug.js';
@@ -17,37 +15,32 @@
 	let {
 		scene,
 		options,
-		ondebug3dchange = undefined
+		layers3D = false,
+		onlayers3dtoggle = undefined,
+		onopenchange = undefined
 	}: {
 		/** Live render scene supplying stats snapshots, or `null` before the scene exists/after disposal. */
 		scene: Scene | null;
 		/** Normalized debug options (defaults applied); `style`/`class` pass through to the panel root. */
 		options: NormalizedDebugOptions;
-		/** Called with the effective 3D layers state whenever the scene toggle changes (for hiding the outline overlay). */
-		ondebug3dchange?: (active: boolean) => void;
+		/** Current 3D button on/off state, mirrored by `<Scene>` (`aria-pressed`). */
+		layers3D?: boolean;
+		/** Called when the expanded header's 3D layers button is clicked; `<Scene>` toggles/persists 3D state. */
+		onlayers3dtoggle?: () => void;
+		/** Reports whether the panel is open (mounted and expanded) for the debug-coupled 3D mode. */
+		onopenchange?: (open: boolean) => void;
 	} = $props();
 
 	let corner = $state<DebugCorner>(untrack(() => options.corner));
 	let collapsed = $state(untrack(() => options.collapsed));
-	let layers3D = $state(untrack(() => readDebugLayers3D()));
 	let stats = $state<SceneStats | null>(null);
 
-	function toggleLayers3D(): void {
-		layers3D = !layers3D;
-		writeDebugLayers3D(layers3D);
-	}
-
-	// Effective 3D layers state = panel mounted && expanded && stored preference on && live scene. Collapse, debug off
-	// or unmount turns rendering flat without clearing the stored preference; expanding/reopening restores it.
+	// Report panel open state (mounted && expanded) to <Scene>; cleanup on unmount clamps to closed.
 	$effect(() => {
-		const current = scene;
-		const active = Boolean(current && !collapsed && layers3D);
-		if (current) current.setDebug3D(active);
-		ondebug3dchange?.(active);
-		return () => {
-			if (current) current.setDebug3D(false);
-			ondebug3dchange?.(false);
-		};
+		onopenchange?.(!collapsed);
+	});
+	$effect(() => {
+		return () => onopenchange?.(false);
 	});
 
 	// Prop corner/collapsed seed initial panel state on mount; runtime clicks live here and survive option changes
@@ -93,20 +86,22 @@
 		</button>
 		{#if !collapsed}
 			<div class="kymo-debug-controls">
-				<button
-					type="button"
-					class="kymo-debug-layers"
-					aria-label="3D layers view"
-					title="3D layers view"
-					aria-pressed={layers3D}
-					onclick={toggleLayers3D}
-				>
-					<svg viewBox="0 0 12 12" aria-hidden="true">
-						<path d="M6 1.5 10.5 3.7 6 5.9 1.5 3.7Z" />
-						<path d="M2 6 6 8l4-2" />
-						<path d="M2 8.3 6 10.3l4-2" />
-					</svg>
-				</button>
+				{#if options.layers3D}
+					<button
+						type="button"
+						class="kymo-debug-layers"
+						aria-label="3D layers view"
+						title="3D layers view"
+						aria-pressed={layers3D}
+						onclick={() => onlayers3dtoggle?.()}
+					>
+						<svg viewBox="0 0 12 12" aria-hidden="true">
+							<path d="M6 1.5 10.5 3.7 6 5.9 1.5 3.7Z" />
+							<path d="M2 6 6 8l4-2" />
+							<path d="M2 8.3 6 10.3l4-2" />
+						</svg>
+					</button>
+				{/if}
 				<div class="kymo-debug-corners" role="group" aria-label="Debug panel corner">
 					{#each DEBUG_CORNERS as option (option)}
 						<button

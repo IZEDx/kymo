@@ -571,7 +571,7 @@ describe('Scene strict render order and 3D debug view', () => {
             effects: { brightness: 0.25 }
         });
         scene.addLayer({ type: 'layer-2', id: 'hidden', orderId: 5, visible: false });
-        scene.setDebug3D(true);
+        scene.setView3D(true);
         scene.frame(1);
         expect(updates).toEqual(['effected', 'plain']);
         const mainCall = FakeWebGLRenderer.last?.renderCalls.at(-1);
@@ -615,7 +615,7 @@ describe('Scene strict render order and 3D debug view', () => {
         expect(objects[1]?.parent?.position.z ?? 0).toBeGreaterThan(objects[0]?.parent?.position.z ?? 0);
         expect(plain).toBeDefined();
         // Turning 3D off restores the exact flat camera and z=0.
-        scene.setDebug3D(false);
+        scene.setView3D(false);
         scene.frame(3);
         const flatCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
             ?.camera;
@@ -646,7 +646,7 @@ describe('Scene strict render order and 3D debug view', () => {
         expect(objects[0]?.children[0]?.renderOrder).toBe(1 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[2]?.children[0]?.renderOrder).toBe(2 * LAYER_RENDER_ORDER_STRIDE);
         expect(objects[3]?.children[0]?.renderOrder).toBe(3 * LAYER_RENDER_ORDER_STRIDE);
-        scene.setDebug3D(true);
+        scene.setView3D(true);
         scene.frame(3);
         const debugCamera = FakeWebGLRenderer.last?.renderCalls.at(-1)
             ?.camera;
@@ -661,9 +661,9 @@ describe('Scene strict render order and 3D debug view', () => {
             ?.camera;
         expect(resizedCamera.left).not.toBe(beforeLeft);
         expect(resizedCamera.projectionMatrix.equals(beforeChange)).toBe(false);
-        scene.setDebug3D(false);
+        scene.setView3D(false);
         scene.dispose();
-        scene.setDebug3D(true);
-        expect(scene.debug3D).toBe(false);
+        scene.setView3D(true);
+        expect(scene.view3D.enabled).toBe(false);
     });
 });

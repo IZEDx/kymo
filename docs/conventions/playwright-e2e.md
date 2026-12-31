@@ -56,19 +56,25 @@ Do not install a second conflicting Playwright skill.
   preserved across collapse/expand, collapsed transparent borderless/shadowless/backdrop-less ghost strip hugging
   content under 220px, expanded computed background alpha lower than the old 0.62 with working unprefixed blur,
   two-column rows/values, row filtering, debug on/off, reactive `--kymo-debug-offset-y` offsets measured in all four
-  corners and preserved across corner switches, `.kymo-debug-layers` visible only expanded) and per-layer outlines
-  (solid/dotted/corners across shape and level layers, runtime style/toggle/visibility updates, non-blocking pointer
-  events, hidden layers omitted, omitted overlay on routes without outlines) plus SSR debug placeholders/no overlay via
-  the `SceneSsr.svelte` fixture and Vite server (asserting inert hidden layer anchors). `e2e/strict-order-3d.e2e.ts`
-  uses the `/e2e/fixtures/order-harness.html` real-WebGL fixture to prove sorted `orderId` pixels for two radial
-  spectrums and overlapping shapes across `setConfig({ orderId })`/remove-re-add, all four blend modes
-  (`normal`/`add`/`multiply`/`screen`) pixel compositing with zero console/page errors, effect composites, Video
-  ordering/ripple, multiple Videos coexisting with legacy `role` ignored, plus exact flat pixel restore from
-  `setDebug3D`; it also drives `/level/` to cover the persisted 3D layers toggle (first open off, pressed
-  state/storage, outline hiding, collapse-flat without clearing storage, expand/debug-off restore, reload persistence,
-  component-order swap demo), the `debug-harness.html` Svelte fixture for collapsed-start-stored-on flat-until-expanded
-  semantics and the `layer-lifecycle-harness.html` fixture proving descriptor/spread prop recomputes update config in
-  place without re-registering or reordering layers. `e2e/layer-order-svelte.e2e.ts` drives `LayerOrderHarness.svelte`
+  corners and preserved across corner switches, `.kymo-debug-layers` visible only expanded; `layers3D: false` hides
+  the button and manual `view3d` drives 3D) and per-layer outlines (solid/dotted/corners across shape and level layers,
+  runtime style/toggle/visibility updates, non-blocking pointer events, hidden layers omitted, omitted overlay on
+  routes without outlines) plus SSR debug placeholders/no overlay, `layers3D: false`, manual `view3d` and
+  `data-debug-3d` markup via the `SceneSsr.svelte` fixture and Vite server (asserting inert hidden layer anchors).
+  `e2e/view3d-interaction.e2e.ts` drives `/level/` to cover default-flat 3D via the debug button, outlines visible and
+  projecting in 3D, rotate/zoom/rotateButton/reset controls, drag/wheel/cursors/clamps, pointer hit stacks including
+  misses/enter/leave/local UV in flat and 3D, and the `view3d-modes-harness.html` fixture for manual `view3d` without
+  debug, `layers3D: false` independence from panel collapse/debug-off, explicit prop seeding over storage and
+  rerender orbit/zoom preservation. `e2e/strict-order-3d.e2e.ts` uses the `/e2e/fixtures/order-harness.html`
+  real-WebGL fixture to prove sorted `orderId` pixels for two radial spectrums and overlapping shapes across
+  `setConfig({ orderId })`/remove-re-add, all four blend modes (`normal`/`add`/`multiply`/`screen`) pixel compositing
+  with zero console/page errors, effect composites, Video ordering/ripple, multiple Videos coexisting with legacy
+  `role` ignored, plus exact flat pixel restore from `setView3D(false)`; it also drives `/level/` to cover the
+  persisted 3D layers toggle (first open off, pressed state/storage, outlines remain in 3D, collapse-flat without
+  clearing storage, expand/debug-off restore, reload persistence, component-order swap demo), the `debug-harness.html`
+  Svelte fixture for collapsed-start-stored-on flat-until-expanded semantics and the `layer-lifecycle-harness.html`
+  fixture proving descriptor/spread prop recomputes update config in place without re-registering or reordering
+  layers. `e2e/layer-order-svelte.e2e.ts` drives `LayerOrderHarness.svelte`
   to prove hidden inert anchors, document-order reconciliation on keyed reorders without add/remove, conditional/add/
   remove, same-id type swap preserving orderId, `orderId` prop override/mixed ownership, independent/nested scenes,
   Video reordering by component position and SSR anchor output. Pure option/geometry/formatting, localStorage helper

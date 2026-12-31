@@ -2,8 +2,15 @@
 	import {
 		EmberGradient,
 		RainbowGradient,
+		VIEW3D_DEFAULT_PITCH,
+		VIEW3D_DEFAULT_YAW,
+		VIEW3D_DEFAULT_ZOOM,
+		type LayerPointerEvent,
 		type OutlineOptions,
-		type OutlineStyle
+		type OutlineStyle,
+		type ResolvedView3D,
+		type Scene as KymoScene,
+		type View3DRotateButton
 	} from '#lib/index.js';
 	import { Level, Reaction, Scene, Shape, Signal, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
@@ -22,10 +29,79 @@
 	let levelOutlineStyle = $state<OutlineStyle>('corners');
 	let levelVisible = $state(true);
 	let orderAFirst = $state(true);
+	let rotateEnabled = $state(true);
+	let zoomControlEnabled = $state(true);
+	let rotateButton = $state<View3DRotateButton>('primary');
+	let levelScene = $state<KymoScene | null>(null);
+	let view3DState = $state<ResolvedView3D | null>(null);
+	let pointerState = $state<{
+		type: string;
+		layerId: string;
+		hits: string[];
+		x: number;
+		y: number;
+		u: number | null;
+		v: number | null;
+	} | null>(null);
+	let pointerLog = $state<string[]>([]);
+
+	const view3dOptions = $derived({
+		rotate: rotateEnabled,
+		zoomControl: zoomControlEnabled,
+		rotateButton
+	});
 
 	function swapLayerOrder(): void {
 		orderAFirst = !orderAFirst;
 	}
+
+	function handleSceneReady(instance: KymoScene): void {
+		levelScene = instance;
+		view3DState = instance.view3D;
+	}
+
+	function handleRotateButton(event: Event): void {
+		rotateButton = (event.currentTarget as HTMLSelectElement).value as View3DRotateButton;
+	}
+
+	function resetView(): void {
+		if (!levelScene) return;
+		const view = levelScene.view3D;
+		levelScene.setView3D({
+			enabled: view.enabled,
+			angle: { yaw: VIEW3D_DEFAULT_YAW, pitch: VIEW3D_DEFAULT_PITCH },
+			zoom: VIEW3D_DEFAULT_ZOOM,
+			rotate: view.rotate,
+			zoomControl: view.zoomControl,
+			rotateButton: view.rotateButton
+		});
+		view3DState = levelScene.view3D;
+	}
+
+	function handlePointer(type: string, event: LayerPointerEvent): void {
+		const layerId = event.layer?.id ?? 'none';
+		pointerState = {
+			type,
+			layerId,
+			hits: event.hits.map((hit) => hit.id),
+			x: Math.round(event.x * 10) / 10,
+			y: Math.round(event.y * 10) / 10,
+			u: event.layer ? Math.round(event.layer.u * 1000) / 1000 : null,
+			v: event.layer ? Math.round(event.layer.v * 1000) / 1000 : null
+		};
+		pointerLog = [...pointerLog.slice(-11), `${type}:${layerId}`];
+	}
+
+	$effect(() => {
+		if (!levelScene) return;
+		const current = levelScene;
+		const update = () => {
+			view3DState = current.view3D;
+		};
+		update();
+		const timer = setInterval(update, 100);
+		return () => clearInterval(timer);
+	});
 
 	const orderShapes = $derived(
 		orderAFirst
@@ -91,9 +167,13 @@
 		<p class="eyebrow">Kymo sample</p>
 		<h1>Level and shape primitives</h1>
 		<p class="hint">
-			The scene uses <code>debug</code>, per-layer <code>outline</code> and component-position render
-			order: two overlapping shapes swap by reordering their keyed components, and the debug panel's
-			3D layers toggle tilts the stack in depth.
+			The scene uses <code>debug</code>, per-layer <code>outline</code> and component-position
+			render order: two overlapping shapes swap by reordering their keyed components. The
+			debug panel's 3D layers toggle turns on the angled 3D view (outlines stay visible and
+			project with the layers); drag with the selected mouse button to orbit, wheel to zoom,
+			and move the pointer over layers to try the hit-test readout. 3D defaults off; turning
+			the debug panel off also turns 3D off in button mode, or pass the <code>view3d</code> prop
+			for manual control.
 		</p>
 	</header>
 	<div class="controls" data-testid="outline-controls" aria-label="Outline demo controls">
@@ -153,13 +233,86 @@
 		<button type="button" data-testid="order-toggle" onclick={swapLayerOrder}>
 			{orderAFirst ? 'Order: A below B' : 'Order: B below A'} — swap
 		</button>
+		<button
+			type="button"
+			data-testid="rotate-toggle"
+			aria-pressed={rotateEnabled}
+			onclick={() => (rotateEnabled = !rotateEnabled)}
+		>
+			Drag rotate
+		</button>
+		<button
+			type="button"
+			data-testid="zoom-toggle"
+			aria-pressed={zoomControlEnabled}
+			onclick={() => (zoomControlEnabled = !zoomControlEnabled)}
+		>
+			Wheel zoom
+		</button>
+		<label class="control-field">
+			<span>Rotate button</span>
+			<select
+				data-testid="rotate-button"
+				aria-label="Rotate mouse button"
+				value={rotateButton}
+				onchange={handleRotateButton}
+			>
+				<option value="primary">Primary</option>
+				<option value="middle">Middle</option>
+				<option value="secondary">Secondary</option>
+			</select>
+		</label>
+		<button type="button" data-testid="reset-view" onclick={resetView}>Reset view</button>
+	</div>
+	<div class="readouts" aria-label="View and pointer readouts">
+		<div class="readout" data-testid="view3d-readout">
+			<span class="readout-label">3D</span>
+			<span data-testid="view3d-enabled">{view3DState?.enabled ? 'on' : 'off'}</span>
+			<span data-testid="view3d-yaw">yaw {view3DState?.angle.yaw.toFixed(1) ?? '—'}</span>
+			<span data-testid="view3d-pitch"
+				>pitch {view3DState?.angle.pitch.toFixed(1) ?? '—'}</span
+			>
+			<span data-testid="view3d-zoom">zoom {view3DState?.zoom.toFixed(2) ?? '—'}</span>
+			<span data-testid="view3d-rotate">rotate {view3DState?.rotate ? 'on' : 'off'}</span>
+			<span data-testid="view3d-zoom-control"
+				>zoomControl {view3DState?.zoomControl ? 'on' : 'off'}</span
+			>
+			<span data-testid="view3d-button">{view3DState?.rotateButton ?? 'primary'}</span>
+		</div>
+		<div class="readout" data-testid="pointer-readout">
+			<span class="readout-label">Pointer</span>
+			<span data-testid="pointer-type">{pointerState?.type ?? 'none'}</span>
+			<span data-testid="pointer-layer">{pointerState?.layerId ?? 'none'}</span>
+			<span data-testid="pointer-hits">{pointerState?.hits.join(',') || 'none'}</span>
+			<span data-testid="pointer-xy"
+				>{pointerState ? `${pointerState.x}, ${pointerState.y}` : '—'}</span
+			>
+			<span data-testid="pointer-uv"
+				>{pointerState?.u != null ? `${pointerState.u}, ${pointerState.v}` : '—'}</span
+			>
+			<span data-testid="pointer-log">{pointerLog.join(' ') || '—'}</span>
+		</div>
 	</div>
 	{#if error}
 		<p class="error" role="alert">Analyzer error: {error.message}</p>
 	{/if}
 	{#if analyzer}
 		<div class="panel">
-			<Scene {analyzer} debug={debugOn ? debugOptions : false}>
+			<Scene
+				{analyzer}
+				debug={debugOn ? debugOptions : false}
+				view3d={view3dOptions}
+				onready={handleSceneReady}
+				onlayerpointerdown={(event: LayerPointerEvent) =>
+					handlePointer('pointerdown', event)}
+				onlayerpointermove={(event: LayerPointerEvent) =>
+					handlePointer('pointermove', event)}
+				onlayerpointerup={(event: LayerPointerEvent) => handlePointer('pointerup', event)}
+				onlayerpointerenter={(event: LayerPointerEvent) =>
+					handlePointer('pointerenter', event)}
+				onlayerpointerleave={(event: LayerPointerEvent) =>
+					handlePointer('pointerleave', event)}
+			>
 				<Shape
 					id="level-backdrop"
 					params={{ cornerRadius: 28 }}
@@ -296,6 +449,37 @@
 		align-items: center;
 		gap: 6px;
 		color: #9da3bf;
+	}
+	.readouts {
+		display: grid;
+		gap: 6px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 0.78rem;
+		color: #c7d2fe;
+	}
+	.readout {
+		display: flex;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 6px 12px;
+		box-sizing: border-box;
+		height: 30px;
+		padding: 6px 10px;
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 8px;
+		background: rgba(11, 12, 22, 0.72);
+		font-variant-numeric: tabular-nums;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+	.readout > span {
+		flex: 0 0 auto;
+	}
+	.readout-label {
+		color: #8b93b5;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		font-size: 0.68rem;
 	}
 	.error {
 		margin: 0;

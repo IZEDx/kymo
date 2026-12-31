@@ -65,18 +65,19 @@ Follow the installed three.js release and `@types/three` for API details.
   the shader so paint color/gradient/opacity updates do not repaint the canvas, and dispose the canvas texture,
   material and geometry with the layer. No DOM/SVG visual overlays where the single-canvas contract matters. The
   allowed exceptions live in the `<Scene>` wrapper, not layer rendering: the non-interactive `aria-hidden` SVG
-  outline layer driven by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure paths in
-  `src/lib/core/outline.ts`), the `<Scene debug>` stats panel (inline SVG chrome only; no Lucide/icon package in
-  `src/lib/**`) and one inert hidden `<span class="kymo-layer-anchor" hidden aria-hidden="true">` per mounted
-  `<Layer>` used only as the document-position signal for Svelte order (no layout, pointer, focus or a11y role). The
-  overlay exceptions use CSS above the canvas (outline below debug) and must never capture pointer events or alter
-  layer rendering.
+  outline layer driven by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure projected-corner paths in
+  `src/lib/core/outline.ts`, visible in flat and 3D), the `<Scene debug>` stats panel (inline SVG chrome only; no
+  Lucide/icon package in `src/lib/**`) and one inert hidden `<span class="kymo-layer-anchor" hidden
+aria-hidden="true">` per mounted `<Layer>` used only as the document-position signal for Svelte order (no layout,
+  pointer, focus or a11y role). The overlay exceptions use CSS above the canvas (outline below debug) and must never
+  capture pointer events or alter layer rendering.
   `Scene.getStats()` is the debug data seam: frame stats remain wall-clock draw-time-smoothed (`fps = 1000 / drawMs`)
   and renderer counters/string come from `WebGLRenderer.info` and `WEBGL_debug_renderer_info`; the panel polls it at
-  `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes. The panel's expanded `.kymo-debug-layers` toggle
-  (`aria-label`/`title` `3D layers view`, `aria-pressed`) persists under `DEBUG_LAYERS_3D_STORAGE_KEY =
-'kymo.debug.layers3d'` with defensive in-memory fallback; effective 3D requires panel mounted+expanded+debug on+stored
-  on, hides outlines, and collapse/debug-off/unmount restores flat rendering without clearing the preference.
+  `DEBUG_REFRESH_MS` (250 ms) instead of per-frame DOM writes. `DebugOptions.layers3D` (default true) controls the
+  expanded `.kymo-debug-layers` toggle (`aria-label`/`title` `3D layers view`, `aria-pressed`) persisted under
+  `DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d'` with defensive in-memory fallback; with the button enabled
+  effective 3D requires button-on + panel mounted/expanded (`debug` off/collapse disables without clearing storage);
+  with `layers3D: false` or no debug prop, `<Scene view3d>` enabled drives 3D manually. Outlines stay visible in 3D.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
   aspect-preserving fit (`cover`/`contain`/`fill`/`none` in the standalone `image` layer, cover fit in radial), and
   dispose superseded/failed textures and detach their image sources instead of leaking; report load failures once
@@ -111,12 +112,26 @@ Follow the installed three.js release and `@types/three` for API details.
   redraws follow the same cached sorted helper. There is no public list-permutation reorder method; patch `orderId` or
   add with an explicit value. Video and multiple Videos are ordinary ordered layers (the backdrop role and automatic
   replacement are retired; legacy runtime `role` is ignored/dropped).
-- The debug 3D layers view (`Scene.setDebug3D(enabled: boolean): void`, `get debug3D`) tilts/refits the orthographic
-  camera and offsets visible rigs plus effect composites in world z by sorted visible index (`spacing =
-min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered on 0) while preserving render order; effect targets
-  render flat with a dedicated 2D camera so only the composite mesh carries depth. Turning it off restores the exact
-  flat camera (`position (0,0,1000)`, identity rotation, `0..W` × `0..H`, near `0.1`, far `5000`) and `z = 0` so
-  normal 2D output is pixel-identical; resizing refits the 3D camera. The SVG outline overlay is hidden while active.
+- The 3D view (`src/lib/render/view3d.ts`; `Scene.view3D`/`setView3D`/`rotateView`/`zoomView`, default enabled
+  `false`, yaw `-20` camera-left, pitch `28`, zoom `1` clamped `0.25..4`, `rotate`/`zoomControl` default `true`,
+  `rotateButton` `primary`/`middle`/`secondary` -> DOM 0/1/2) tilts/refits the orthographic camera with zoom scaling
+  bounds around the center and offsets visible rigs plus effect composites in world z by sorted visible index
+  (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered on 0) while preserving render order;
+  effect targets render flat with a dedicated 2D camera so only the composite mesh carries depth. Turning it off
+  restores the exact flat camera (`position (0,0,1000)`, identity rotation, `0..W` × `0..H`, near `0.1`, far `5000`)
+  and `z = 0` so normal 2D output is pixel-identical; resizing refits the 3D camera. The engine owns canvas pointer
+  and `passive: false` wheel listeners (removed on dispose): drag orbit on the configured button with pointer capture,
+  wheel zoom `exp(-deltaY * 0.0015)` and preventDefault only when enabled with `zoomControl`, cursors
+  `grabbing`/`grab`/`zoom-in`/`default` and `touch-action: none` while enabled with controls. Outlines remain visible
+  and project through the 3D camera at each layer's depth.
+- Pointer picking is engine-owned: `Scene.hitTestAll(x,y)` returns visible layers whose projected box quads contain
+  scene CSS `(x,y)` topmost first (reverse draw order, ties by higher registration sequence; pure convex-quad/affine
+  helpers in `src/lib/render/view3d.ts`), `hitTest(x,y)` returns the topmost hit or `null`, and `subscribeLayerPointer`
+  emits pointer down/move/up/enter/leave (misses included with `layer: null`, `hits: []`; `pointercancel` as
+  `pointerup`; hover leave-before-enter; canvas leave clears hover) in both flat and 3D. `<Scene>` forwards optional
+  pointer callback props; hit metadata includes projected corners, local CSS px and `0..1` `u`/`v`. Keep this
+  projection/hit path reusable for future layer-edge drag, move/resize and absolute-pixel positioning; do not bake
+  hit logic into individual layers.
 - Blend modes are limited to the engine-supported `normal`, `add`, `multiply` and `screen` modes; unknown runtime
   values fall back to `normal`. Do not declare unimplemented blend names in public types. `normal`/`add` use three's
   standard modes; `multiply` and `screen` use `THREE.CustomBlending` with explicit RGB and alpha factors on

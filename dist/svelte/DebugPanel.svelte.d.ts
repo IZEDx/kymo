@@ -5,8 +5,12 @@ type $$ComponentProps = {
     scene: Scene | null;
     /** Normalized debug options (defaults applied); `style`/`class` pass through to the panel root. */
     options: NormalizedDebugOptions;
-    /** Called with the effective 3D layers state whenever the scene toggle changes (for hiding the outline overlay). */
-    ondebug3dchange?: (active: boolean) => void;
+    /** Current 3D button on/off state, mirrored by `<Scene>` (`aria-pressed`). */
+    layers3D?: boolean;
+    /** Called when the expanded header's 3D layers button is clicked; `<Scene>` toggles/persists 3D state. */
+    onlayers3dtoggle?: () => void;
+    /** Reports whether the panel is open (mounted and expanded) for the debug-coupled 3D mode. */
+    onopenchange?: (open: boolean) => void;
 };
 declare const DebugPanel: import("svelte").Component<$$ComponentProps, {}, "">;
 type DebugPanel = ReturnType<typeof DebugPanel>;

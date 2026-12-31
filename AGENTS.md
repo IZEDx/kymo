@@ -51,10 +51,13 @@ waveform seeker fed by the fixed 256-bucket `PreAnalysis.waveform` display envel
 single hidden audio element is passed through Svelte context, cooperative
 `analyzeAudioAsync` demo pre-analysis with cancellable progress state, a `<Scene debug>` floating stats panel backed by
 `Scene.getStats()`/`SceneStats` with corner/collapse/row controls and `style`/`class`/CSS-variable styling hooks, and
-per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines()` with pure `src/lib/core/outline.ts`
-resolution/SVG geometry helpers, numeric `orderId` draw ordering with Svelte component-position anchors and the debug
-panel's persisted 3D layers view (`Scene.setDebug3D`/`debug`, `.kymo-debug-layers`, `kymo.debug.layers3d`), tests and
-benchmarks. All completed specifications, including the type-surface compatibility decisions, the multi-signal
+per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines()` with projected corners and pure
+`src/lib/core/outline.ts` resolution/SVG geometry helpers, numeric `orderId` draw ordering with Svelte component-position
+anchors, a configurable 3D view (`Scene.view3D`/`setView3D`/`rotateView`/`zoomView`, default off, yaw `-20`/pitch `28`/zoom `1`,
+drag orbit + wheel zoom, `rotate`/`zoomControl`/`rotateButton` config) with outlines projected in 3D, engine hit-testing
+(`hitTest`/`hitTestAll`, topmost-first `hits`) and canvas pointer events (`subscribeLayerPointer`, `<Scene>` pointer callback
+props) in flat and 3D, and the debug panel's persisted 3D layers toggle (`.kymo-debug-layers`, `kymo.debug.layers3d`,
+`DebugOptions.layers3D`), tests and benchmarks. All completed specifications, including the type-surface compatibility decisions, the multi-signal
 reaction and `energy` refactor and layer ordering, have been promoted into the architecture, decisions, conventions
 and guides and deleted. The active specification is
 [rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
@@ -166,16 +169,19 @@ peaks remain backlog extensions via the documented seams.
   convention in `src/lib/svelte/getter.ts`; `useMediaAnalyzer` returns reactive getters that consumers must read
   reactively (not destructure once into static values).
 - `<Scene>` keeps the single canvas contract: the only DOM in `src/lib/svelte/Scene.svelte` is the `<canvas>`, the
-  non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug; hidden while the
-  debug 3D layers view is active), the `<Scene debug>` panel and layer-emitted inert hidden
+  non-interactive `aria-hidden` SVG outline layer (`pointer-events: none`, above canvas, below debug; visible in both
+  flat and 3D views), the `<Scene debug>` panel and layer-emitted inert hidden
   `<span class="kymo-layer-anchor" hidden aria-hidden="true">` anchor markers (one per mounted `<Layer>`; no layout,
   pointer, focus or accessibility role). Never draw layer-specific outlines in individual layers or add icon-package
   imports to `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
   `WrapperLayerProps` (`false`/omitted off, `true` defaults `solid`/`2` px/`#f4f6ff`, object overrides
   `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`, gradients sample midpoint; `undefined`
   updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
-  `getOutlines()`/`subscribeOutlines()` using resolved transform boxes/rotations and ignoring hidden layers; pure
-  option/geometry helpers live in `src/lib/core/outline.ts` and are exported from `kymo`.
+  `getOutlines()`/`subscribeOutlines()` using resolved transform boxes/rotations and projected TL/TR/BR/BL `corners`
+  (flat corners or orthographic 3D projection at the layer's depth; snapshot key includes corners), ignoring hidden
+  layers; pure option/geometry helpers in `src/lib/core/outline.ts` (`outlineBoxCorners`, `outlineQuadPath`,
+  `outlineQuadCornersPath`, `outlineDashArray`, `buildOutlinePrimitive(s)`) build absolute-coordinate SVG paths with
+  no transform attribute and export from `kymo`.
 - `Scene.getStats()` (`SceneStats = FrameStats & { layerCount, width, height, pixelRatio, drawingBufferWidth,
 drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) reads draw-time-smoothed fps/frame
   time plus three renderer info; `frameStats` is unchanged. `debug?: boolean | DebugOptions` on `<Scene>` (default
@@ -192,15 +198,26 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `--kymo-debug-border: rgba(255, 255, 255, 0.14)`, default shadow `0 8px 24px rgba(0, 0, 0, 0.24)`).
   `corner`/`collapsed` seed initial panel state (runtime clicks persist while mounted and survive reactive
   `rows`/`style`/`class` updates; disabling/unmounting reseeds), `style` is a reactive inline style passthrough and
-  `class` appends to `.kymo-debug-panel`. Expanded header controls also hold `.kymo-debug-layers` (`aria-label`/`title`
-  `3D layers view`, `aria-pressed`), persisted as `'true'`/`'false'` under exported `DEBUG_LAYERS_3D_STORAGE_KEY`
-  (`'kymo.debug.layers3d'`) via defensive `readDebugLayers3D`/`writeDebugLayers3D` helpers (in-memory fallback when
-  storage is missing/throws; first open off). Effective 3D rendering requires the panel mounted, expanded, `debug`
-  enabled and the stored preference on: `DebugPanel` calls `Scene.setDebug3D(active)` (`get debug3D`) and hides the SVG
-  outline overlay while active; collapsing, debug off or unmount restores flat rendering without clearing storage and
-  expanding/reopening restores it. 3D mode tilts/refits the orthographic camera and offsets visible rigs plus effect
-  composites in world z by sorted visible index while keeping strict draw order; turning it off restores the exact 2D camera and
-  `z = 0` (pixel-identical). Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
+  `class` appends to `.kymo-debug-panel`. `DebugOptions` includes `layers3D` (default `true`; non-boolean -> `true`,
+  explicit `false` hides the button). `DebugPanel` holds no own 3D state/persistence: `<Scene>` owns `button3DOn`
+  (seeded by explicit `view3d` boolean/`enabled`, else `readDebugLayers3D()` default off; runtime `.kymo-debug-layers`
+  toggles it and writes `'true'`/`'false'` under `DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d'` via defensive
+  in-memory fallback). Mode A (`debug` with `layers3D: true`): expanded header shows `.kymo-debug-layers` (`aria-label`/
+  `title` `3D layers view`, `aria-pressed`); effective 3D = button on && panel open (mounted && expanded), so
+  collapsing/debug-off/unmount disables 3D without clearing storage and expanding/re-enabling restores it (outlines
+  stay visible). Mode B (`debug` absent/false or `debug.layers3D: false`): no button; `view3d` prop `enabled` (default
+  off) drives 3D manually, independent of panel mount/collapse and without storage. Engine config lives in
+  `src/lib/render/view3d.ts` (default off, yaw `-20` left, pitch `28`, zoom `1` clamped `0.25..4`, pitch `-85..85`,
+  yaw wrapped `(-180,180]`, `rotate`/`zoomControl` default `true`, `rotateButton` `primary`/`middle`/`secondary`
+  mapping DOM 0/1/2) with `Scene.view3D`/`setView3D`/`rotateView`/`zoomView`; drag rotates (±0.3 deg/px) with pointer
+  capture, wheel zooms (`exp(-deltaY * 0.0015)`), cursors `grabbing`/`grab`/`zoom-in`/`default`, `touch-action` set to
+  `none` while enabled with controls; enabled 3D tilts/refits and offsets visible rigs plus effect composites in world
+  z by sorted visible index while keeping strict draw order, off restores exact flat camera and `z = 0` pixel-identical.
+  `Scene.hitTest`/`hitTestAll` hit-test projected visible layer boxes (`LayerHit`: `id`, `type`, `orderId`, projected
+  `corners`, `localX`/`localY`, `u`/`v`, `width`/`height`; `hitTestAll` topmost-first reverse draw order, ties higher
+  registration sequence first); `subscribeLayerPointer` and `<Scene>` `onlayerpointerdown`/`move`/`up`/`enter`/`leave`
+  fire flat and 3D including misses (`layer: null`, `hits: []`), `pointercancel` as `pointerup`, hover transitions emit
+  leave before enter with current state; engine attaches/removes canvas listeners on construct/dispose. Documented CSS hooks/key selectors: `.kymo-debug-panel` root with
   `data-collapsed`/`data-corner`, `.kymo-debug-header`, `.kymo-debug-toggle`, `.kymo-debug-title`,
   `.kymo-debug-caret`, `.kymo-debug-controls`/`.kymo-debug-corners`/`.kymo-debug-corner` (expanded only),
   `.kymo-debug-layers` (expanded only), `.kymo-scene` root `data-debug-3d="true|false"`, `.kymo-debug-body`/`.kymo-debug-rows`/`.kymo-debug-row`/`.kymo-debug-label`/`.kymo-debug-value`; `--kymo-debug-inset`
@@ -247,7 +264,7 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   because three.js derives each item's primary `groupOrder` from ancestor `Group.renderOrder`; non-zero group order
   outranks `renderOrder` and sorts direct rigs relative to effect composites regardless of `orderId`. Pure
   `applyLayerRenderOrder` in `src/lib/render/render-order.ts` owns this invariant. `layerIds`, `getOutlines()`/
-  `subscribeOutlines`, effect composites, debug 3D depth, stats and redraws all follow that same sorted order.
+  `subscribeOutlines`, effect composites, 3D depth, stats, hit-testing and redraws all follow that same sorted order.
   `Scene.setLayerOrder` is removed with no alias; `LayerDefinition.role` and automatic backdrop replacement are
   retired (legacy runtime `role` is ignored/dropped), Video and multiple Videos are ordinary ordered layers.
   Blend modes `normal`/`add`/`multiply`/`screen` are all pixel-correct (multiply and screen use explicit custom

@@ -654,16 +654,24 @@ Every layer type gets per-layer outline support without touching its `create()` 
 Defaults are `style: 'solid'`, `thickness: 2` (CSS px, clamped `1..16`) and `color: '#f4f6ff'`; colors resolve
 through core `resolveColor` and gradients sample their midpoint as one stroke color. On updates, `undefined` leaves
 the outline unchanged, `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets
-to defaults). `normalizeOutline` and pure SVG geometry helpers (`outlineRectPath`, `outlineCornersPath`,
+to defaults). `normalizeOutline` and pure SVG geometry helpers (`outlineBoxCorners`, `outlineQuadPath`, `outlineQuadCornersPath`,
 `outlineDashArray`, `buildOutlinePrimitive`, `buildOutlinePrimitives`) live in `src/lib/core/outline.ts` and are
-exported from `kymo`.
+exported from `kymo`; they build absolute-coordinate paths from projected corners with no transform attribute.
 
 The render `Scene` exposes `getOutlines(): LayerOutlineGeometry[]` and
 `subscribeOutlines(listener): () => void`; geometry comes from each visible layer's resolved transform box and
 rotation (including anchors, scale, rotation, reactions and resize) and ignores hidden layers and layers without an
-outline. `<Scene>` renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`) above the canvas
-and below the debug panel, so all twelve layer types behave identically and layers never draw their own outline.
+outline. `corners` are the box's projected TL/TR/BR/BL points in scene CSS pixels (flat rotated corners when 3D is
+off, projected through the 3D camera at the layer's depth when on; snapshot updates on orbit/zoom/resize). `<Scene>`
+renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`) above the canvas and below the debug
+panel in both flat and 3D, so all twelve layer types behave identically and layers never draw their own outline.
 If a custom layer needs nothing extra, do not add outline handling to it.
+
+Pointer picking and the 3D view are engine/Svelte-owned too: custom layers need no pointer or debug code. The render
+`Scene` exposes `hitTest(x,y)`/`hitTestAll(x,y)` against projected visible layer boxes (topmost-first `hits`) and
+`subscribeLayerPointer(listener)`; `<Scene>` forwards `onlayerpointerdown`/`move`/`up`/`enter`/`leave` callbacks in
+both flat and 3D. Configure 3D with `SceneOptions.view3D`/`setView3D` or `<Scene view3d>` (`enabled` defaults off;
+`angle`, `zoom`, `rotate`, `zoomControl`, `rotateButton`).
 
 Custom layers also need no debug code: `Scene.getStats()` returns a `SceneStats` snapshot (`FrameStats` plus
 `layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`, `triangles`, `geometries`,

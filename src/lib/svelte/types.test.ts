@@ -5,14 +5,20 @@ import { ANCHORS, type Transform } from '../core/transform.js';
 import { color, gradient, resolveColor } from '../core/paint.js';
 import type {
 	DebugOptions,
+	LayerHit,
+	LayerPointerEvent,
 	LayerProps,
 	OutlineOptions,
 	ReactionProps,
 	ResolvedVideoPaint,
+	ResolvedView3D,
 	SceneProps,
 	SignalProps,
 	VideoPaint,
 	VideoParams,
+	View3DAngle,
+	View3DOptions,
+	View3DRotateButton,
 	WaveformBufferedMode,
 	WaveformSeekerPaint,
 	WaveformSeekerProps,
@@ -401,5 +407,94 @@ describe('Debug and outline types', () => {
 		// @ts-expect-error -- outline thickness must be a number.
 		const badThickness: OutlineOptions = { thickness: '2px' };
 		expect([badStyle, badThickness]).toHaveLength(2);
+	});
+
+	test('accepts layers3D in DebugOptions', () => {
+		const options: DebugOptions = { layers3D: false };
+		expect(options.layers3D).toBe(false);
+		// @ts-expect-error -- layers3D must be a boolean.
+		const badLayers3D: DebugOptions = { layers3D: 'no' };
+		expect(badLayers3D).toBeDefined();
+	});
+});
+
+describe('View3D and layer pointer types', () => {
+	test('accepts view3d config, pointer callback props and pointer payload shapes', () => {
+		const angle: View3DAngle = { yaw: -20, pitch: 28 };
+		const button: View3DRotateButton = 'middle';
+		const options: View3DOptions = {
+			enabled: true,
+			angle,
+			zoom: 2,
+			rotate: true,
+			zoomControl: false,
+			rotateButton: button
+		};
+		const hit: LayerHit = {
+			id: 'shape-1',
+			type: 'shape',
+			orderId: 0,
+			corners: [
+				{ x: 0, y: 0 },
+				{ x: 10, y: 0 },
+				{ x: 10, y: 10 },
+				{ x: 0, y: 10 }
+			],
+			localX: 5,
+			localY: 5,
+			u: 0.5,
+			v: 0.5,
+			width: 10,
+			height: 10
+		};
+		const event = {
+			type: 'pointerdown',
+			layer: hit,
+			hits: [hit],
+			x: 5,
+			y: 5,
+			clientX: 5,
+			clientY: 5,
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			buttons: 1,
+			shiftKey: false,
+			ctrlKey: false,
+			altKey: false,
+			metaKey: false,
+			originalEvent: {} as PointerEvent
+		} satisfies LayerPointerEvent;
+		const scene: SceneProps = {
+			analyzer: {} as never,
+			view3d: options,
+			onlayerpointerdown: (pointerEvent) => void pointerEvent.layer,
+			onlayerpointermove: () => undefined,
+			onlayerpointerup: () => undefined,
+			onlayerpointerenter: () => undefined,
+			onlayerpointerleave: () => undefined
+		};
+		const booleanView: SceneProps = { analyzer: {} as never, view3d: false };
+		const resolved: ResolvedView3D = {
+			enabled: false,
+			angle: { yaw: -20, pitch: 28 },
+			zoom: 1,
+			rotate: true,
+			zoomControl: true,
+			rotateButton: 'primary'
+		};
+		expect(scene.view3d).toBe(options);
+		expect(booleanView.view3d).toBe(false);
+		expect(event.hits[0]?.u).toBe(0.5);
+		expect(resolved.enabled).toBe(false);
+
+		// @ts-expect-error -- rotateButton is restricted to the supported DOM button names.
+		const badButton: View3DOptions = { rotateButton: 'back' };
+		const badCallback: SceneProps = {
+			analyzer: {} as never,
+			// @ts-expect-error -- pointer callbacks receive LayerPointerEvent.
+			onlayerpointerdown: (value: number) => value
+		};
+		expect([badButton, badCallback]).toHaveLength(2);
 	});
 });

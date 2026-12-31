@@ -267,7 +267,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   values ignored and reported once per layer through `onError`/fallback log with the layer id). Omitted on add assigns
   a scene-local registration sequence from `0` never reused after removal; equal orderIds tie-break by ascending
   sequence. `layerIds`, `getOutlines()`/`subscribeOutlines`, `frame()` solve/update/render iteration, renderOrder,
-  effect composites, debug 3D depth and stats all derive from the cached sorted order; hidden layers keep their place
+  effect composites, 3D depth, hit-testing and stats all derive from the cached sorted order; hidden layers keep their place
   and skip rendering. There is no public list-permutation reorder method; callers patch per-layer `orderId` or add with
   explicit values. `LayerDefinition.role` and automatic backdrop replacement are retired (legacy runtime `role` is
   dropped; multiple Video/role-tagged layers coexist). All
@@ -383,13 +383,16 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   `thickness` clamped `1..16`, `style` `solid`/`dotted`/`corners`; `undefined` updates leave it unchanged, `false`
   clears, objects replace with omitted fields using defaults). `Scene.getOutlines()` and
   `Scene.subscribeOutlines(listener)` expose per-frame resolved geometry (`LayerOutlineGeometry`: layer id/type,
-  center, width, height, rotation, style, thickness, color) for visible layers only; the scene tracks an active
-  outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate
-  initial snapshot plus updates, including removal). `Scene` itself renders no DOM; `<Scene>` in
+  resolved 2D box fields center/width/height/rotation, projected TL/TR/BR/BL `corners`, style, thickness, color) for
+  visible layers only; corners are the rotated box in flat mode and are projected through the current camera at the
+  layer's depth in 3D (the snapshot key includes corners, so orbit/zoom/resize emit updates). `Scene` tracks an active
+  outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate initial
+  snapshot plus updates, including removal). `Scene` itself renders no DOM; `<Scene>` in
   `src/lib/svelte/Scene.svelte` renders the canvas, inert hidden per-layer anchors, the non-interactive `aria-hidden`
-  SVG overlay (`pointer-events: none`, above canvas and below debug) using pure `buildOutlinePrimitive(s)` path geometry (solid/dotted rects, four
-  corner-bracket L paths, rotation/translation, round-capped dotted dash); the overlay is hidden while the debug 3D
-  layers view is active. The `<Scene debug>` panel
+  SVG overlay (`pointer-events: none`, above canvas and below debug; visible in flat and 3D) using pure
+  `buildOutlinePrimitive(s)` absolute-coordinate paths in `src/lib/core/outline.ts` (`outlineBoxCorners`,
+  `outlineQuadPath`, `outlineQuadCornersPath` for solid/dotted quads and edge-aligned four L brackets,
+  `outlineDashArray`, round-capped dotted dash) with no per-path transform. The `<Scene debug>` panel
   (`debug?: boolean | DebugOptions`) polls `Scene.getStats()` at 4 Hz (`DEBUG_REFRESH_MS = 250`, timer disposed
   with the panel/scene) and formats `fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`,
   `textures`, `geometries`, `resolution`, `dpr` and `frames`, with `'—'` placeholders, two-column grid rows,
@@ -400,28 +403,41 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   across collapse/expand. Collapsed `[data-collapsed='true']` is a compact ghost strip (`min-width: 0`, transparent
   background, no border/box-shadow/backdrop-filter, text-shadow legibility) still positioned by corner + offsets.
   Expanded defaults are `--kymo-debug-bg: rgba(8, 10, 20, 0.32)`, `--kymo-debug-border:
-rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `corner` (`topRight` default) and
-  `collapsed` (`false` default) seed panel state; runtime changes persist while mounted and across reactive
-  `rows`/`style`/`class` options, and toggling `debug={false}` unmounts/reseeds the panel. Expanded controls also hold
-  `.kymo-debug-layers` (`aria-label`/`title` `3D layers view`, `aria-pressed`), persisted as `'true'`/`'false'` under
-  `DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d'` via defensive `readDebugLayers3D`/`writeDebugLayers3D` (in-memory
-  fallback when storage is missing/throws; first open off). Effective 3D is active only when the panel is mounted,
-  expanded, `debug` enabled and the stored preference on: `DebugPanel` calls `Scene.setDebug3D(active)` (`get debug3D`)
-  and notifies `<Scene>` to hide the outline overlay; collapsing, debug off or unmount restores flat rendering without
-  clearing storage, and expanding/reopening restores it. Engine 3D mode tilts the orthographic camera to an angled
-  isometric view, fits the canvas plus depth stack on resize and offsets visible layer rigs (effect composites included)
-  in world z by sorted visible index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`, centered around 0) while
-  keeping strict render order; `setDebug3D(false)` restores the exact flat camera and `z = 0` (pixel-identical).
-  `DebugOptions.style` is a
-  reactive inline style passthrough and `class` appends to `.kymo-debug-panel`; corner-aware CSS variables
-  `--kymo-debug-inset` (`8px`), `--kymo-debug-offset-x` and `--kymo-debug-offset-y` (default `0px`) move the panel
-  inward in every corner (positive y down from top, up from bottom; positive x right from left, left from right) and
-  survive corner switches; `--kymo-debug-backdrop-filter` (default `blur(12px) saturate(140%)`) overrides the panel
-  backdrop filter, applied unprefixed in the base rule with a `-webkit-backdrop-filter` fallback inside
-  `@supports not (backdrop-filter: blur(1px))` so minifiers keep both (and `none` when collapsed). Debug option
-  helpers/constants/types are pure in `src/lib/svelte/debug.ts` and exported from `kymo/svelte`; the panel uses
-  inline SVG only (no Lucide/icon dependency in `src/lib/**`). The `.kymo-scene` root carries
-  `data-debug-3d="true|false"` reflecting the effective 3D layers state.
+rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `corner` (`topRight` default),
+  `collapsed` (`false` default) and `layers3D` (`true` default; non-boolean -> `true`) seed panel state; runtime
+  collapse/corner changes persist while mounted across reactive `rows`/`style`/`class` options, and toggling
+  `debug={false}` unmounts/reseeds the panel. Expanded controls hold `.kymo-debug-layers` (`aria-label`/`title`
+  `3D layers view`, `aria-pressed`) only when `layers3D` is true; `DebugPanel.svelte` owns no 3D state/persistence.
+  `<Scene>` owns the 3D button state seeded from an explicit `view3d` enabled boolean/value, otherwise defensive
+  `readDebugLayers3D()`/`writeDebugLayers3D()` under `DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d'` (in-memory
+  fallback; first open off). Debug-button mode A (`debug` set and `layers3D: true`): the button toggles/persists 3D
+  and effective 3D is button-on && panel-open (mounted && expanded), so collapsing/debug-off/unmount disables 3D
+  without clearing storage, expanding/re-enabling restores it, and outlines remain visible. Manual mode B (`debug`
+  absent/false or `layers3D: false`): no button, and the `<Scene view3d>` prop's own `enabled` state (default off)
+  controls 3D independent of panel mount/collapse without storage; reactive prop changes apply config while
+  unrelated rerenders keep runtime orbit/zoom (equality-guarded prop config snapshots).
+- 3D view and pointer picking: `src/lib/render/view3d.ts` owns constants/types/normalizers (`VIEW3D_*`: default
+  enabled `false`, yaw `-20` camera-left, pitch `28`, zoom `1` clamped `0.25..4`, pitch `-85..85`, yaw wrapped
+  `(-180,180]`, `rotate`/`zoomControl` default `true`, `rotateButton` `primary`/`middle`/`secondary` mapping DOM
+  button 0/1/2) and pure geometry helpers (`pointInConvexQuad`, `quadLocalCoordinates`, `view3DCameraDirection`).
+  `SceneOptions.view3D` defaults flat; `Scene.view3D` returns a snapshot of `ResolvedView3D`, `setView3D(input)`
+  normalizes over defaults, `rotateView(dyaw,dpitch)` wraps/clamps, and `zoomView(factor)` clamps. 3D tilts/refits
+  the orthographic camera from yaw/pitch with zoom scaling bounds around the center, offsets visible rigs/effect
+  composites in world z by sorted visible index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`
+  around 0) while keeping strict render order, and restores the exact flat camera and `z = 0` when disabled
+  (pixel-identical). The engine owns canvas pointer/wheel listeners (removed on dispose): drag orbit on the
+  configured rotate button (`0.3` deg/px, pointer capture, `grabbing` cursor), wheel zoom
+  (`exp(-deltaY * 0.0015)`, preventDefault only when enabled with `zoomControl`), cursors
+  `grabbing`/`grab`/`zoom-in`/`default`, and `touch-action: none` while enabled with controls (restored otherwise).
+  `Scene.hitTestAll(x,y)` returns every visible layer whose projected box quad contains scene CSS `(x,y)` ordered
+  topmost first (reverse draw order, ties by higher registration sequence; hidden excluded), with `LayerHit`
+  `{ id, type, orderId, corners, localX, localY, u, v, width, height }`; `hitTest(x,y)` returns the topmost hit or
+  `null`. `Scene.subscribeLayerPointer(listener)` emits `LayerPointerEvent` (`type`, `layer`, `hits`, scene `x`/`y`,
+  native client/pointer/modifier fields and `originalEvent`) for `pointerdown`/`move`/`up`/`enter`/`leave` in both
+  flat and 3D including misses (`layer: null`, `hits: []`); `pointercancel` maps to `pointerup`; hover identity
+  transitions emit `pointerleave` before `pointerenter` with current pointer state; canvas `pointerleave` clears
+  hover. `<Scene>` forwards `onlayerpointerdown`/`move`/`up`/`enter`/`leave` callback props through one
+  subscription. `.kymo-scene` carries `data-debug-3d="true|false"` for the effective 3D state.
 
 ## Svelte and demos
 
@@ -496,8 +512,9 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   shadowed image samples and `/level` shows level/shape primitives plus the `<Scene debug>` panel, an outline demo
   (solid shape, dotted horizontal level, runtime-controlled corners/solid/dotted vertical level with toggle, style
   select, visibility and debug on/off/offset/row controls) and two overlapping shapes swapped by reordering their
-  keyed components, with stable `data-testid` hooks; the debug panel's 3D layers toggle and outline hiding
-  are wired through the real component route. The root layout
+  keyed components plus 3D rotate/zoom/rotate-button/reset controls and view/pointer readouts, with stable
+  `data-testid` hooks; the debug panel's 3D layers toggle, projected outlines in 3D and pointer callbacks are wired
+  through the real component route. The root layout
   (`src/routes/+layout.svelte`) is a responsive app shell with a sidebar containing the brand, the
   `<nav aria-label="Demos">` links (active state from `$app/state` `page.url.pathname` with `aria-current="page"`) and
   a sticky player at the bottom of the sidebar, plus a bounded scrollable `<main>` content area. The player

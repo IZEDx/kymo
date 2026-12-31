@@ -2,10 +2,11 @@ import { Analyzer } from '../core/analyzer.js';
 import type { Effects, LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
 import { type LayerOutlineGeometry } from '../core/outline.js';
 import { type Reaction } from '../core/reactions.js';
+import { type LayerHit, type LayerPointerEvent, type ResolvedView3D, type View3DOptions } from './view3d.js';
 export { LAYER_LOCAL_ORDER_MAX, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
- * orthographic camera in CSS-pixel coordinates (tilted for the debug 3D view), one animation loop and per-layer GPU
+ * orthographic camera in CSS-pixel coordinates (tilted for the optional 3D view), one animation loop and per-layer GPU
  * effect targets; it shares the supplied analyzer's CPU-side readings.
  */
 export type SceneOptions = {
@@ -40,6 +41,12 @@ export type SceneOptions = {
      * layer instance until it is removed.
      */
     onError?: (error: unknown, layerId?: string) => void;
+    /**
+     * 3D view configuration (`false`/omitted = flat 2D by default; `true` enables defaults; `View3DOptions` overrides
+     * `enabled`, `angle`, `zoom`, `rotate`, `zoomControl` and `rotateButton`). The live state can be updated with
+     * {@link Scene.setView3D}, {@link Scene.rotateView} and {@link Scene.zoomView}.
+     */
+    view3D?: boolean | View3DOptions;
 };
 /** Rolling render statistics exposed by {@link Scene.frameStats}; times are wall-clock measurements of `frame()` work. */
 export type FrameStats = {
@@ -147,9 +154,11 @@ export declare function normalizeEffects(input: Partial<Effects> | undefined): E
  * on add. Per-layer effect
  * render targets and composite materials are lazily allocated the first time any effect is active for a layer,
  * retained for reuse while the layer lives (even when effects deactivate and the composite mesh is removed from the
- * main scene), and disposed on layer removal or scene disposal. {@link setDebug3D} tilts the camera and separates
- * visible layer rigs and effect composites in depth by sorted visible index while preserving strict draw order. Call
- * {@link dispose} when done: it removes all layers, releases the renderer and force-loses the WebGL context. WebGL
+ * main scene), and disposed on layer removal or scene disposal. The 3D view (`view3D` config, {@link setView3D},
+ * {@link rotateView}, {@link zoomView}) tilts the orthographic camera, separates visible layer rigs and effect
+ * composites in depth by sorted visible index while preserving strict draw order, and exposes pointer hit-testing and
+ * events in both flat and 3D modes. Call {@link dispose} when done: it removes all layers, releases the renderer and
+ * force-loses the WebGL context. WebGL
  * context loss pauses frames until restoration; the rAF loop resumes automatically.
  */
 export declare class Scene {
@@ -166,8 +175,8 @@ export declare class Scene {
     get analyzer(): Analyzer;
     /** The explicit layer registry this scene resolves layer definitions from. */
     get registry(): LayerRegistry;
-    /** Whether the debug 3D layered view (`setDebug3D(true)`) is currently active. */
-    get debug3D(): boolean;
+    /** Snapshot of the live 3D view configuration (enabled state, camera angle, zoom and controls). */
+    get view3D(): ResolvedView3D;
     /** Snapshot of smoothed frame timing and draw count; computed on read, not live-updating state. */
     get frameStats(): FrameStats;
     /**
@@ -180,10 +189,26 @@ export declare class Scene {
     /**
      * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in ascending
      * effective `orderId` order (ties by registration sequence), using each layer's resolved transform box/rotation
-     * (after anchors, scale, reactions and resize) and normalized outline options. Returns an empty array when no
-     * visible layer has an outline.
+     * (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the box's projected
+     * TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D box corners when
+     * flat). Returns an empty array when no visible layer has an outline.
      */
     getOutlines(): LayerOutlineGeometry[];
+    /**
+     * All visible layers containing the scene CSS point `(x, y)` (origin top-left, y down), ordered topmost first
+     * (reverse draw order: highest effective `orderId` first, ties by higher registration sequence first). Returns an
+     * empty array on a miss or after disposal. Hit boxes use the projected visible layer quads at their render depth.
+     */
+    hitTestAll(x: number, y: number): LayerHit[];
+    /** Topmost visible layer hit at the scene CSS point `(x, y)`, or `null` on a miss. */
+    hitTest(x: number, y: number): LayerHit | null;
+    /**
+     * Subscribe to engine layer pointer events (`pointerdown`, `pointermove`, `pointerup`, `pointerenter`,
+     * `pointerleave`) fired for both flat and 3D rendering. Listeners fire on every pointer event including misses
+     * (`layer: null`, `hits: []`); `pointercancel` is emitted as `pointerup`; hover transitions emit
+     * `pointerleave` before `pointerenter` with the current pointer hit state. Returns an idempotent unsubscribe.
+     */
+    subscribeLayerPointer(listener: (event: LayerPointerEvent) => void): () => void;
     /**
      * Subscribe to outline geometry changes. The listener is called immediately with the current snapshot, then after
      * frames/config changes only when the snapshot actually changes (including becoming empty when the last outline is
@@ -205,14 +230,25 @@ export declare class Scene {
      */
     resize(): void;
     /**
-     * Toggle the debug 3D view: true tilts the orthographic camera toward an angled isometric look and offsets each
-     * visible layer rig (and its effect composite mesh) in world z by its sorted visible index so layers separate in
-     * depth while still drawing in sorted order. False restores the exact flat 2D orthographic camera (position
-     * `(0, 0, 1000)`, identity rotation, bounds `0..width` × `0..height`) and every rig/composite z offset to `0`, so
-     * normal rendering is pixel-identical. Resizing while active refits the 3D camera to the canvas and layer stack.
-     * The SVG outline overlay should be hidden by the caller while active. No-op after {@link dispose}.
+     * Replace the 3D view configuration, normalized over defaults (`enabled` defaults `false`, yaw `-20`, pitch `28`,
+     * zoom `1`, `rotate`/`zoomControl` `true`, `rotateButton` `'primary'`). Applies the enabled state and camera
+     * geometry, refits the active camera and layer depth offsets, updates the canvas cursor/touch-action, emits
+     * projected outlines and redraws synchronously when a frame was already rendered. Disabling restores the exact
+     * flat 2D camera and `z = 0` (pixel-identical). No-op after {@link dispose}.
      */
-    setDebug3D(enabled: boolean): void;
+    setView3D(input: boolean | View3DOptions): void;
+    /**
+     * Orbit the 3D camera by adding delta yaw/pitch degrees (finite values only): yaw wraps to `(-180, 180]`, pitch
+     * clamps to `-85..85`, the camera refits and already-rendered scenes redraw synchronously with updated outlines.
+     * No-op after disposal or for non-finite deltas.
+     */
+    rotateView(deltaYaw: number, deltaPitch: number): void;
+    /**
+     * Multiply the 3D orthographic zoom by a positive finite factor, clamped to `0.25..4`, refitting the camera and
+     * redrawing already-rendered scenes synchronously with updated outlines. No-op after disposal or for non-positive
+     * / non-finite factors.
+     */
+    zoomView(factor: number): void;
     /**
      * Start the single `requestAnimationFrame` loop. No-op when already running or disposed. Resets the scene time
      * origin and frame delta timer so `frame.time` restarts from zero.
@@ -261,8 +297,8 @@ export declare class Scene {
      * update hook (isolating per-layer errors through `onError`), renders visible layers strictly in ascending
      * effective `orderId` order (ties by registration sequence; no type/role or `z` sorting), renders layers with
      * active blur/hue/brightness/saturation effects into lazy per-layer targets and composites them in the main
-     * scene, and updates smoothed {@link frameStats}. When debug 3D is active, visible layers and their composites
-     * receive sorted visible-index depth offsets and the tilted camera refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
+     * scene, and updates smoothed {@link frameStats}. When 3D is enabled, visible layers and their composites receive
+     * sorted visible-index depth offsets and the tilted/zoomed camera refits to the stack. `drawMs` is measured with an internal wall clock around the frame work and is independent
      * of the caller-supplied `now`, which only drives scene `time`/`dt` and the analyzer pull. When called
      * externally, rendering errors propagate unless routed through the internal animation loop's catch-all.
      */

@@ -8,6 +8,7 @@ import type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCo
 import type { Transform } from '../core/transform.js';
 import type { Analyzer, PlaybackClock } from '../core/analyzer.js';
 import type { Scene } from '../render/scene.js';
+import type { LayerPointerEvent, View3DOptions } from '../render/view3d.js';
 import type { MaybeGetter } from './getter.js';
 export type { MaybeGetter };
 /**
@@ -84,13 +85,13 @@ export type LayerProps = {
     effects?: EffectInput;
     /**
      * Optional per-layer outline overlay rendered by the scene wrapper's non-interactive SVG (`pointer-events: none`,
-     * `aria-hidden="true"`) from the engine's resolved layer box and rotation, above the canvas and below the debug
-     * panel. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object
-     * overrides `color` (`ColorInput` resolved through core colors; gradients sample their midpoint), `thickness`
-     * (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border, `corners` four L brackets).
-     * Works identically for every layer type, follows transforms/reactions/size, and ignores hidden layers. On
-     * updates `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with
-     * omitted fields using defaults (`{}` resets to defaults).
+     * `aria-hidden="true"`) from the engine's projected layer box corners, above the canvas and below the debug
+     * panel, in both flat and 3D views. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px,
+     * `#f4f6ff`); an object overrides `color` (`ColorInput` resolved through core colors; gradients sample their
+     * midpoint), `thickness` (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border,
+     * `corners` four L brackets). Works identically for every layer type, follows transforms/reactions/size and
+     * 3D projection, and ignores hidden layers. On updates `undefined` leaves the current outline unchanged,
+     * `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets to defaults).
      */
     outline?: OutlineInput;
     /**
@@ -185,13 +186,13 @@ export type WrapperLayerProps = {
     effects?: EffectInput;
     /**
      * Optional per-layer outline overlay rendered by the scene wrapper's non-interactive SVG (`pointer-events: none`,
-     * `aria-hidden="true"`) from the engine's resolved layer box and rotation, above the canvas and below the debug
-     * panel. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object
-     * overrides `color` (`ColorInput` resolved through core colors; gradients sample their midpoint), `thickness`
-     * (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border, `corners` four L brackets).
-     * Works identically for every layer type, follows transforms/reactions/size, and ignores hidden layers. On
-     * updates `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with
-     * omitted fields using defaults (`{}` resets to defaults).
+     * `aria-hidden="true"`) from the engine's projected layer box corners, above the canvas and below the debug
+     * panel, in both flat and 3D views. `false`/omitted draws no outline; `true` uses defaults (`solid`, `2` CSS px,
+     * `#f4f6ff`); an object overrides `color` (`ColorInput` resolved through core colors; gradients sample their
+     * midpoint), `thickness` (clamped `1..16` CSS px) and `style` (`solid` border, `dotted` dashed border,
+     * `corners` four L brackets). Works identically for every layer type, follows transforms/reactions/size and
+     * 3D projection, and ignores hidden layers. On updates `undefined` leaves the current outline unchanged,
+     * `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets to defaults).
      */
     outline?: OutlineInput;
     /**
@@ -261,27 +262,56 @@ export type SceneProps = {
     onready?: (scene: Scene) => void;
     /**
      * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and does no polling, `true`
-     * equals default options (`corner: 'topRight'`, expanded, all rows), and `DebugOptions` overrides initial corner
-     * (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, per-row boolean `rows`
-     * (`fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`,
-     * `resolution`, `dpr`, `frames`; `false` hides a row, omitted keys use defaults) and reactive `style`/`class`
-     * passthroughs for consumer CSS/custom properties (`--kymo-debug-offset-x`/`--kymo-debug-offset-y`, lengths
-     * defaulting to `0px`, applied inward per corner; `--kymo-debug-inset`, default `8px`; `--kymo-debug-bg`,
-     * default `rgba(8, 10, 20, 0.32)`; `--kymo-debug-backdrop-filter`, default `blur(12px) saturate(140%)`). The
-     * titlebar `.kymo-debug-toggle` button wraps the `Debug` title + caret and toggles collapse by click/keyboard;
-     * corner buttons render only expanded (selected corner survives collapse/expand), and collapsed is a compact
+     * equals default options (`corner: 'topRight'`, expanded, all rows, `layers3D: true`), and `DebugOptions`
+     * overrides initial corner (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`,
+     * `layers3D` (whether the expanded header renders the `.kymo-debug-layers` 3D toggle button; default `true`,
+     * non-boolean resolves to `true`, explicit `false` hides it), per-row boolean `rows` (`fps`, `frameMs`,
+     * `renderer`, `layerCount`, `drawCalls`, `triangles`, `textures`, `geometries`, `resolution`, `dpr`, `frames`;
+     * `false` hides a row, omitted keys use defaults) and reactive `style`/`class` passthroughs for consumer
+     * CSS/custom properties (`--kymo-debug-offset-x`/`--kymo-debug-offset-y`, lengths defaulting to `0px`, applied
+     * inward per corner; `--kymo-debug-inset`, default `8px`; `--kymo-debug-bg`, default
+     * `rgba(8, 10, 20, 0.32)`; `--kymo-debug-backdrop-filter`, default `blur(12px) saturate(140%)`). The titlebar
+     * `.kymo-debug-toggle` button wraps the `Debug` title + caret and toggles collapse by click/keyboard; corner
+     * buttons render only expanded (selected corner survives collapse/expand), and collapsed is a compact
      * transparent ghost strip (no border/shadow/backdrop-filter). The panel polls the render `Scene.getStats()`
      * snapshot at ~4 Hz (fps/frame time are the engine's draw-time-smoothed stats, not rAF-measured) and cleans up
-     * its timer on destroy. Expanded header controls also include `.kymo-debug-layers` (`aria-label`/`title`
-     * `3D layers view`, `aria-pressed`), persisted under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) via
-     * defensive `readDebugLayers3D`/`writeDebugLayers3D` (in-memory fallback; first open off). Effective 3D rendering
-     * (`Scene.setDebug3D`/`debug3D`) requires the panel mounted, expanded, `debug` enabled and the stored preference
-     * on; it hides the SVG outline overlay while active, and collapsing/debug-off/unmount restores flat rendering
-     * without clearing the stored preference. Runtime corner/collapse clicks live in panel state and survive corner
-     * switching (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling remounts it from
-     * current props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay reactive while mounted.
+     * its timer on destroy. When `layers3D` is true (and `debug` is set), the expanded `.kymo-debug-layers` button
+     * (`aria-label`/`title` `3D layers view`, `aria-pressed`) toggles the scene's 3D view and persists `'true'`/
+     * `'false'` under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) via defensive
+     * `readDebugLayers3D`/`writeDebugLayers3D` (in-memory fallback; first open off). In that mode effective 3D is
+     * button-on and panel-open (`button && mounted && expanded`), seeded from an explicit `view3d` enabled value
+     * otherwise storage; collapsing, `debug={false}` or unmounting turns 3D off without clearing the preference,
+     * and expanding/re-enabling restores it. When `layers3D` is false (or `debug` is off), the button is absent and
+     * `view3d`'s `enabled` state drives 3D manually independent of the panel. The SVG outline overlay stays visible
+     * and projected in 3D. Runtime corner/collapse clicks live in panel state and survive corner switching
+     * (offsets are preserved); toggling `debug` false unmounts the panel, and re-enabling remounts it from current
+     * props; `corner`/`collapsed` are initial values, while `rows`/`style`/`class` stay reactive while mounted.
      */
     debug?: boolean | DebugOptions;
+    /**
+     * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables 3D;
+     * `View3DOptions` overrides `enabled` default `false`, `angle` yaw `-20` (camera left) / pitch `28`, `zoom`
+     * clamped `0.25..4` default `1`, `rotate`/`zoomControl` default `true`, `rotateButton` `'primary'` default).
+     * In debug-button mode A (`debug` set with `layers3D: true`) an explicit boolean `enabled` seeds/updates the
+     * button state while the debug button and menu-open govern runtime 3D; otherwise (`debug` absent/false or
+     * `layers3D: false`) this prop's `enabled` state directly drives 3D independent of the panel using no stored
+     * preference. Reactive prop changes update config; runtime orbit/zoom is preserved unless the prop's angle or
+     * zoom values change.
+     */
+    view3d?: boolean | View3DOptions;
+    /**
+     * Called for engine layer `pointerdown` events in both flat and 3D modes, including background misses
+     * (`layer: null`, `hits: []`). Receives scene CSS coordinates and the full topmost-first hit stack.
+     */
+    onlayerpointerdown?: (event: LayerPointerEvent) => void;
+    /** Called for engine layer `pointermove` events in both flat and 3D modes, including misses. */
+    onlayerpointermove?: (event: LayerPointerEvent) => void;
+    /** Called for engine layer `pointerup` events (`pointercancel` maps to `pointerup`). */
+    onlayerpointerup?: (event: LayerPointerEvent) => void;
+    /** Called when the topmost hovered layer changes to a layer; payload reflects current pointer state. */
+    onlayerpointerenter?: (event: LayerPointerEvent) => void;
+    /** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
+    onlayerpointerleave?: (event: LayerPointerEvent) => void;
     /**
      * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to empty.
      */
@@ -631,7 +661,8 @@ export type MediaAnalyzerBinding = {
 };
 export type { LayerConfig, OrderId };
 export type { DebugCorner, DebugOptions, DebugRowKey, DebugRows, NormalizedDebugOptions } from './debug.js';
-export type { OutlineInput, OutlineOptions, OutlineStyle, ResolvedOutline } from '../core/outline.js';
+export type { OutlineInput, OutlineOptions, OutlinePoint, OutlinePrimitive, OutlineStyle, ResolvedOutline, LayerOutlineGeometry } from '../core/outline.js';
+export type { LayerHit, LayerPoint, LayerPointerEvent, LayerPointerEventType, ResolvedView3D, View3DAngle, View3DOptions, View3DRotateButton } from '../render/view3d.js';
 export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from '../render/layers/spectrum.js';
 export type { RadialStyle, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from '../render/layers/radial.js';

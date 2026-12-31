@@ -9,7 +9,10 @@ import { createServer, type ViteDevServer } from 'vite';
 
 type SvelteServerModule = typeof import('svelte/server');
 type SsrFixture = {
-	default: Component<{ debug?: boolean | Record<string, unknown> }>;
+	default: Component<{
+		debug?: boolean | Record<string, unknown>;
+		view3d?: boolean | Record<string, unknown>;
+	}>;
 };
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -427,6 +430,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(enabledMarkup).toContain('kymo-debug-layers');
 		expect(enabledMarkup).toContain('aria-label="3D layers view"');
 		expect(enabledMarkup).toContain('aria-pressed="false"');
+		expect(enabledMarkup).toContain('data-debug-3d="false"');
 		expect(enabledMarkup).not.toContain('data-row="renderer"');
 		expect(enabledMarkup).toContain('—');
 		expect(enabledMarkup).toContain('--kymo-debug-offset-y: 12px');
@@ -442,6 +446,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 		const disabledMarkup = disabled.body.replace(/<!--[\s\S]*?-->/g, '');
 		expect(disabledMarkup).not.toContain('kymo-debug-panel');
 		expect(disabledMarkup).not.toContain('Debug');
+		expect(disabledMarkup).toContain('data-debug-3d="false"');
 
 		const collapsed = await svelteServer.render(fixture.default, {
 			props: { debug: { collapsed: true } }
@@ -452,8 +457,44 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(collapsedMarkup).toContain('kymo-debug-toggle');
 		expect(collapsedMarkup).toContain('kymo-debug-title');
 		expect(collapsedMarkup).toContain('Debug');
+		expect(collapsedMarkup).toContain('data-debug-3d="false"');
 		expect(collapsedMarkup).not.toContain('kymo-debug-corners');
 		expect(collapsedMarkup).not.toContain('kymo-debug-layers');
 		expect(collapsedMarkup).not.toContain('kymo-debug-body');
+
+		// DebugOptions.layers3D false hides the 3D toggle button while keeping the panel.
+		const noButton = await svelteServer.render(fixture.default, {
+			props: { debug: { layers3D: false } }
+		});
+		const noButtonMarkup = noButton.body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(noButtonMarkup).toContain('kymo-debug-panel');
+		expect(noButtonMarkup).not.toContain('kymo-debug-layers');
+		expect(noButtonMarkup).not.toContain('3D layers view');
+		expect(noButtonMarkup).toContain('data-debug-3d="false"');
+
+		// Manual mode: view3d enabled drives 3D without a debug panel or stored preference.
+		const manual = await svelteServer.render(fixture.default, {
+			props: { debug: false, view3d: { enabled: true } }
+		});
+		const manualMarkup = manual.body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(manualMarkup).not.toContain('kymo-debug-panel');
+		expect(manualMarkup).toContain('data-debug-3d="true"');
+
+		// Manual mode with debug layers3D false: panel stays, 3D follows view3d enabled regardless of panel state.
+		const manualPanel = await svelteServer.render(fixture.default, {
+			props: { debug: { layers3D: false }, view3d: { enabled: true } }
+		});
+		const manualPanelMarkup = manualPanel.body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(manualPanelMarkup).toContain('kymo-debug-panel');
+		expect(manualPanelMarkup).not.toContain('kymo-debug-layers');
+		expect(manualPanelMarkup).toContain('data-debug-3d="true"');
+
+		// Default debug panel without explicit view3d is flat on first render.
+		const defaultView = await svelteServer.render(fixture.default, {
+			props: { debug: true }
+		});
+		const defaultMarkup = defaultView.body.replace(/<!--[\s\S]*?-->/g, '');
+		expect(defaultMarkup).toContain('data-debug-3d="false"');
+		expect(defaultMarkup).toContain('aria-pressed="false"');
 	});
 });

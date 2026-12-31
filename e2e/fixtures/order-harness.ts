@@ -129,11 +129,14 @@ const harness = {
 		}
 		return pixels;
 	},
-	setDebug3D(enabled: boolean): void {
-		scene.setDebug3D(enabled);
+	setView3D(input: boolean): void {
+		scene.setView3D(input);
 	},
-	debug3D(): boolean {
-		return scene.debug3D;
+	view3DEnabled(): boolean {
+		return scene.view3D.enabled;
+	},
+	view3D(): Record<string, unknown> {
+		return { ...scene.view3D, angle: { ...scene.view3D.angle } };
 	},
 	dispose(): void {
 		scene.dispose();

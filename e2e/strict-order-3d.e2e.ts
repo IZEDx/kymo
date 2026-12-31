@@ -17,8 +17,9 @@ type OrderHarness = {
 	pixel(x: number, y: number): Rgba;
 	pixels(points: Array<[number, number]>): Rgba[];
 	snapshot(): Rgba[];
-	setDebug3D(enabled: boolean): void;
-	debug3D(): boolean;
+	setView3D(input: boolean): void;
+	view3DEnabled(): boolean;
+	view3D(): Record<string, unknown>;
 };
 
 type QddPreset = {
@@ -550,7 +551,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
 				.__kymoOrderHarness;
 			if (!harness) throw new Error('Order harness is not ready.');
-			harness.setDebug3D(true);
+			harness.setView3D(true);
 		});
 		const threeDShapeTop = await page.evaluate(() => {
 			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
@@ -568,7 +569,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
 				.__kymoOrderHarness;
 			if (!harness) throw new Error('Order harness is not ready.');
-			harness.setDebug3D(false);
+			harness.setView3D(false);
 		});
 		const restored = await page.evaluate(() => {
 			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
@@ -622,7 +623,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
 				.__kymoOrderHarness;
 			if (!harness) throw new Error('Order harness is not ready.');
-			harness.setDebug3D(true);
+			harness.setView3D(true);
 		});
 		const blueFront = await center();
 		expect(blueFront[2]).toBeGreaterThan(180);
@@ -682,14 +683,14 @@ test.describe('Strict render order and debug 3D layers', () => {
 				const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
 					.__kymoOrderHarness;
 				if (!harness) throw new Error('Order harness is not ready.');
-				harness.setDebug3D(value);
+				harness.setView3D(value);
 			}, enabled);
 		const debug3D = () =>
 			page.evaluate(() => {
 				const harness = (globalThis as { __kymoOrderHarness?: OrderHarness })
 					.__kymoOrderHarness;
 				if (!harness) throw new Error('Order harness is not ready.');
-				return harness.debug3D();
+				return harness.view3DEnabled();
 			});
 		const flat = await snapshot();
 		expect(await debug3D()).toBe(false);
@@ -710,7 +711,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		expect(restored).toEqual(flat);
 	});
 
-	test('debug panel layers button persists, hides outlines, restores on collapse/debug toggle/reload', async ({
+	test('debug panel layers button persists, keeps outlines in 3D, restores on collapse/debug toggle/reload', async ({
 		page
 	}) => {
 		const errors: string[] = [];
@@ -739,11 +740,12 @@ test.describe('Strict render order and debug 3D layers', () => {
 		const sceneRoot = page.locator('.kymo-scene');
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'false');
 
-		// Toggle 3D on: pressed state, storage, outline hidden, canvas visibly separated.
+		// Toggle 3D on: pressed state, storage, outlines still visible/projected, canvas visibly separated.
 		await layersButton.click();
 		await expect(layersButton).toHaveAttribute('aria-pressed', 'true');
 		expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe('true');
-		await expect(overlay).toHaveCount(0);
+		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-layer-id="outline-solid"]')).toHaveCount(1);
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'true');
 
 		// Collapse: button hidden, flat rendering restored, stored preference kept.
@@ -759,7 +761,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		await expect(panel).toHaveAttribute('data-collapsed', 'false');
 		await expect(layersButton).toBeVisible();
 		await expect(layersButton).toHaveAttribute('aria-pressed', 'true');
-		await expect(overlay).toHaveCount(0);
+		await expect(overlay).toBeVisible();
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'true');
 
 		// Debug off unmounts the panel and disables 3D while keeping storage; re-enabling restores it.
@@ -775,7 +777,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			'aria-pressed',
 			'true'
 		);
-		await expect(overlay).toHaveCount(0);
+		await expect(overlay).toBeVisible();
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'true');
 
 		// Toggling off persists and restores flat pixels.
@@ -807,7 +809,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			'aria-pressed',
 			'true'
 		);
-		await expect(page.locator('svg.kymo-outline-overlay')).toHaveCount(0);
+		await expect(page.locator('svg.kymo-outline-overlay')).toBeVisible();
 		await expect(page.locator('.kymo-scene')).toHaveAttribute('data-debug-3d', 'true');
 
 		// Demo order button reorders keyed shape components and stays error-free.
@@ -835,7 +837,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 					Boolean(
 						(
 							globalThis as {
-								__kymoDebugHarness?: { scene?: { debug3D?: boolean } };
+								__kymoDebugHarness?: { scene?: { view3D?: { enabled?: boolean } } };
 							}
 						).__kymoDebugHarness?.scene
 					),
@@ -854,7 +856,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 					globalThis as {
 						__kymoDebugHarness?: {
 							scene: {
-								debug3D: boolean;
+								view3D: { enabled: boolean };
 								stop(): void;
 								frame(now?: number): void;
 							};
@@ -870,12 +872,12 @@ test.describe('Strict render order and debug 3D layers', () => {
 				if (!gl) throw new Error('Missing WebGL context.');
 				const pixels = new Uint8Array(canvas.width * canvas.height * 4);
 				gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-				return { debug3D: harness.scene.debug3D, pixels: Array.from(pixels) };
+				return { enabled: harness.scene.view3D.enabled, pixels: Array.from(pixels) };
 			});
 			return result;
 		};
 		const flat = await snapshot();
-		expect(flat.debug3D).toBe(false);
+		expect(flat.enabled).toBe(false);
 		await expect(page.locator('svg.kymo-outline-overlay')).toBeVisible();
 
 		await panel.getByText('Debug', { exact: true }).click();
@@ -883,8 +885,8 @@ test.describe('Strict render order and debug 3D layers', () => {
 		const layersButton = panel.getByRole('button', { name: '3D layers view' });
 		await expect(layersButton).toHaveAttribute('aria-pressed', 'true');
 		const threeD = await snapshot();
-		expect(threeD.debug3D).toBe(true);
-		await expect(page.locator('svg.kymo-outline-overlay')).toHaveCount(0);
+		expect(threeD.enabled).toBe(true);
+		await expect(page.locator('svg.kymo-outline-overlay')).toBeVisible();
 		let changed = 0;
 		for (let i = 0; i < flat.pixels.length; i += 4) {
 			if (
@@ -900,7 +902,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 		await panel.getByText('Debug', { exact: true }).click();
 		await expect(panel).toHaveAttribute('data-collapsed', 'true');
 		const collapsed = await snapshot();
-		expect(collapsed.debug3D).toBe(false);
+		expect(collapsed.enabled).toBe(false);
 		expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe('true');
 		await expect(page.locator('svg.kymo-outline-overlay')).toBeVisible();
 		expect(collapsed.pixels).toEqual(flat.pixels);

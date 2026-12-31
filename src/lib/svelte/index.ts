@@ -34,4 +34,23 @@ export {
 	readDebugLayers3D,
 	writeDebugLayers3D
 } from './debug.js';
+export {
+	VIEW3D_DEFAULT_ENABLED,
+	VIEW3D_DEFAULT_PITCH,
+	VIEW3D_DEFAULT_ROTATE_BUTTON,
+	VIEW3D_DEFAULT_YAW,
+	VIEW3D_DEFAULT_ZOOM,
+	VIEW3D_PITCH_MAX,
+	VIEW3D_PITCH_MIN,
+	VIEW3D_ROTATE_BUTTONS,
+	VIEW3D_ZOOM_MAX,
+	VIEW3D_ZOOM_MIN,
+	clampView3DPitch,
+	clampView3DZoom,
+	normalizeView3DOptions,
+	normalizeView3DYaw,
+	rotateButtonToDomButton,
+	view3DCameraDirection,
+	view3DRotateButtonToDomButton
+} from '../render/view3d.js';
 export type * from './types.js';

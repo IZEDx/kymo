@@ -1,16 +1,25 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import type { Analyzer } from '../core/analyzer.js';
 	import { createDefaultRegistry } from '../render/registry.js';
 	import { Scene as KymoScene } from '../render/scene.js';
+	import { normalizeView3DOptions, type View3DOptions } from '../render/view3d.js';
+	import type { LayerPointerEvent } from '../render/view3d.js';
 	import { setKymoSceneContext, type KymoSceneContextValue } from './context.js';
 	import type { PreAnalysis } from '../analysis/index.js';
 	import type { LayerRegistry } from '../core/layer.js';
 	import { buildOutlinePrimitives, type OutlinePrimitive } from '../core/outline.js';
 	import type { Snippet } from 'svelte';
 	import DebugPanel from './DebugPanel.svelte';
-	import { normalizeDebugOptions, type DebugOptions } from './debug.js';
+	import {
+		normalizeDebugOptions,
+		readDebugLayers3D,
+		writeDebugLayers3D,
+		type DebugOptions
+	} from './debug.js';
 	import { LayerOrderRegistry, provideLayerOrderRegistry } from './layer-order.svelte.js';
+
+	type View3DProp = boolean | View3DOptions;
 
 	let {
 		analyzer,
@@ -18,6 +27,12 @@
 		preAnalysis = undefined,
 		onready,
 		debug = undefined,
+		view3d = undefined,
+		onlayerpointerdown = undefined,
+		onlayerpointermove = undefined,
+		onlayerpointerup = undefined,
+		onlayerpointerenter = undefined,
+		onlayerpointerleave = undefined,
 		class: className = '',
 		style = '',
 		children
@@ -50,10 +65,11 @@
 		/**
 		 * Floating debug panel overlaid on the canvas: `false`/omitted renders no panel and starts no timer, `true`
 		 * shows default options (`corner: 'topRight'`, expanded, all metric rows), and `DebugOptions` overrides
-		 * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, a per-row boolean
-		 * `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/`geometries`/
-		 * `resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class` passthroughs for
-		 * custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`,
+		 * `corner` (`'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'`), initial `collapsed`, `layers3D`
+		 * (whether the expanded header renders the `.kymo-debug-layers` 3D toggle button; default `true`), a
+		 * per-row boolean `rows` map (`fps`/`frameMs`/`renderer`/`layerCount`/`drawCalls`/`triangles`/`textures`/
+		 * `geometries`/`resolution`/`dpr`/`frames`, explicit `false` hides a row) and reactive `style`/`class`
+		 * passthroughs for custom CSS/custom properties such as `--kymo-debug-offset-x`/`--kymo-debug-offset-y`,
 		 * `--kymo-debug-bg` (default `rgba(8, 10, 20, 0.32)`) or `--kymo-debug-backdrop-filter` (default
 		 * `blur(12px) saturate(140%)`). The header's `.kymo-debug-toggle` button wraps the `Debug` title and caret
 		 * and toggles collapse (click/keyboard; `aria-expanded`); corner buttons render only expanded and the
@@ -61,13 +77,37 @@
 		 * border, shadow or backdrop-filter. The panel polls the render `Scene.getStats()` snapshot at ~4 Hz;
 		 * `corner`/`collapsed` seed initial panel state and runtime corner/collapse clicks stay local (surviving
 		 * reactive `rows`/`style`/`class` updates while mounted, with offsets preserved across corner switches).
-		 * Expanded controls also hold `.kymo-debug-layers` (`aria-label`/`title` `3D layers view`, `aria-pressed`),
-		 * persisted under `DEBUG_LAYERS_3D_STORAGE_KEY` (`'kymo.debug.layers3d'`) with defensive in-memory fallback.
-		 * Effective 3D (panel mounted && expanded && stored on) calls `Scene.setDebug3D(active)` and hides the SVG
-		 * outline overlay; collapse/debug-off/unmount restores flat rendering without clearing the preference.
-		 * Toggling `debug` false unmounts the panel; re-enabling remounts it from current props.
+		 * When `layers3D` is true (mode A), the expanded `.kymo-debug-layers` button (`aria-label`/`title`
+		 * `3D layers view`, `aria-pressed`) toggles 3D and persists under `DEBUG_LAYERS_3D_STORAGE_KEY`
+		 * (`'kymo.debug.layers3d'`); effective 3D is button-on and panel-open (collapsing, `debug={false}` or
+		 * unmounting disables 3D without clearing the preference; expanding/re-enabling restores it); the
+		 * `view3d` prop seeds the button state only when it explicitly provides `enabled`. When `layers3D` is
+		 * false or `debug` is disabled (mode B), the button is hidden and `view3d`'s own `enabled` state drives 3D
+		 * under manual control independent of the panel. Toggling `debug` false unmounts the panel; re-enabling
+		 * remounts it from current props.
 		 */
 		debug?: boolean | DebugOptions;
+		/**
+		 * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables the
+		 * angled 3D view; `View3DOptions` overrides `angle { yaw?, pitch? }` default yaw `-20` (camera left) /
+		 * pitch `28`, `zoom` `0.25..4` default `1`, `rotate` and `zoomControl` default `true`, and `rotateButton`
+		 * `'primary' | 'middle' | 'secondary'` default `'primary'`). In debug-button mode A (default with
+		 * `debug`) an explicit boolean `enabled` seeds the button state and the button/menu-open govern runtime
+		 * 3D; otherwise (`debug` absent or `debug.layers3D === false`) this prop's `enabled` drives 3D directly.
+		 * Reactive changes apply config while preserving runtime orbit/zoom unless the prop's angle/zoom values
+		 * change. Outlines stay visible and are projected through the 3D camera.
+		 */
+		view3d?: View3DProp;
+		/** Called for engine layer `pointerdown` events (flat or 3D, including misses with `layer: null`, `hits: []`). */
+		onlayerpointerdown?: (event: LayerPointerEvent) => void;
+		/** Called for engine layer `pointermove` events (including misses). */
+		onlayerpointermove?: (event: LayerPointerEvent) => void;
+		/** Called for engine layer `pointerup` events (`pointercancel` is emitted as `pointerup`). */
+		onlayerpointerup?: (event: LayerPointerEvent) => void;
+		/** Called when the topmost hovered layer changes to a layer (payload reflects current pointer state). */
+		onlayerpointerenter?: (event: LayerPointerEvent) => void;
+		/** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
+		onlayerpointerleave?: (event: LayerPointerEvent) => void;
 		/**
 		 * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
 		 * empty.
@@ -87,20 +127,69 @@
 		children?: Snippet;
 	} = $props();
 
+	const defaultRegistry = createDefaultRegistry();
+	const activeRegistry = $derived(registry ?? defaultRegistry);
+	const normalizedDebug = $derived(normalizeDebugOptions(debug));
+	const propView3D = $derived(normalizeView3DOptions(view3d ?? null));
+	const debugButtonMode = $derived(normalizedDebug !== null && normalizedDebug.layers3D);
+
+	function explicitView3DEnabled(input: View3DProp | undefined): boolean | undefined {
+		if (input === true) return true;
+		if (input === false) return false;
+		if (input && typeof input === 'object' && typeof input.enabled === 'boolean') {
+			return input.enabled;
+		}
+		return undefined;
+	}
+
+	let lastExplicitView3DEnabled: boolean | undefined = untrack(() =>
+		explicitView3DEnabled(view3d)
+	);
+	let button3DOn = $state(
+		untrack(() => {
+			const explicit = explicitView3DEnabled(view3d);
+			return explicit !== undefined ? explicit : readDebugLayers3D();
+		})
+	);
+	let panelOpen = $state(untrack(() => (normalizedDebug ? !normalizedDebug.collapsed : false)));
+	const effectiveView3DEnabled = $derived(
+		debugButtonMode ? button3DOn && panelOpen : propView3D.enabled
+	);
+
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let sceneRoot = $state<HTMLDivElement | null>(null);
 	let scene = $state<KymoScene | null>(null);
 	let outlinePrimitives = $state<OutlinePrimitive[]>([]);
-	let debug3DActive = $state(false);
 	const layerOrder = new LayerOrderRegistry();
 	provideLayerOrderRegistry(layerOrder);
 
-	function handleDebug3DChange(active: boolean): void {
-		debug3DActive = active;
+	function snapshotView3DConfig(cfg: ReturnType<typeof normalizeView3DOptions>): {
+		yaw: number;
+		pitch: number;
+		zoom: number;
+		rotate: boolean;
+		zoomControl: boolean;
+		rotateButton: ReturnType<typeof normalizeView3DOptions>['rotateButton'];
+	} {
+		return {
+			yaw: cfg.angle.yaw,
+			pitch: cfg.angle.pitch,
+			zoom: cfg.zoom,
+			rotate: cfg.rotate,
+			zoomControl: cfg.zoomControl,
+			rotateButton: cfg.rotateButton
+		};
 	}
-	const defaultRegistry = createDefaultRegistry();
-	const activeRegistry = $derived(registry ?? defaultRegistry);
-	const normalizedDebug = $derived(normalizeDebugOptions(debug));
+	let appliedView3DProp = untrack(() => snapshotView3DConfig(propView3D));
+
+	function handleLayers3DToggle(): void {
+		button3DOn = !button3DOn;
+		writeDebugLayers3D(button3DOn);
+	}
+
+	function handlePanelOpenChange(open: boolean): void {
+		panelOpen = open;
+	}
 
 	const context: KymoSceneContextValue = {
 		get scene() {
@@ -120,10 +209,23 @@
 			scene = null;
 			return;
 		}
+		const initialView3D = untrack<View3DOptions>(() => {
+			const cfg = propView3D;
+			appliedView3DProp = snapshotView3DConfig(cfg);
+			return {
+				enabled: effectiveView3DEnabled,
+				angle: { yaw: cfg.angle.yaw, pitch: cfg.angle.pitch },
+				zoom: cfg.zoom,
+				rotate: cfg.rotate,
+				zoomControl: cfg.zoomControl,
+				rotateButton: cfg.rotateButton
+			};
+		});
 		const instance = new KymoScene({
 			canvas: element,
 			analyzer: currentAnalyzer,
-			registry: currentRegistry
+			registry: currentRegistry,
+			view3D: initialView3D
 		});
 		scene = instance;
 		onready?.(instance);
@@ -131,6 +233,93 @@
 			if (scene === instance) scene = null;
 			instance.dispose();
 		};
+	});
+
+	// Apply reactive view3d prop config changes (angle/zoom only when their prop values changed so runtime orbit and
+	// zoom survive unrelated prop updates; enabled is driven separately by effectiveView3DEnabled).
+	$effect(() => {
+		const current = scene;
+		const cfg = propView3D;
+		if (!current) return;
+		const previous = appliedView3DProp;
+		const nextSnapshot = snapshotView3DConfig(cfg);
+		const changed =
+			nextSnapshot.yaw !== previous.yaw ||
+			nextSnapshot.pitch !== previous.pitch ||
+			nextSnapshot.zoom !== previous.zoom ||
+			nextSnapshot.rotate !== previous.rotate ||
+			nextSnapshot.zoomControl !== previous.zoomControl ||
+			nextSnapshot.rotateButton !== previous.rotateButton;
+		if (!changed) return;
+		const live = current.view3D;
+		const next: View3DOptions = {
+			enabled: live.enabled,
+			angle: {
+				yaw: nextSnapshot.yaw !== previous.yaw ? nextSnapshot.yaw : live.angle.yaw,
+				pitch: nextSnapshot.pitch !== previous.pitch ? nextSnapshot.pitch : live.angle.pitch
+			},
+			zoom: nextSnapshot.zoom !== previous.zoom ? nextSnapshot.zoom : live.zoom,
+			rotate: nextSnapshot.rotate,
+			zoomControl: nextSnapshot.zoomControl,
+			rotateButton: nextSnapshot.rotateButton
+		};
+		appliedView3DProp = nextSnapshot;
+		current.setView3D(next);
+	});
+
+	// Apply the effective 3D enabled state (debug-button mode ties 3D to button && panel open; manual mode follows
+	// the view3d prop enabled state).
+	$effect(() => {
+		const current = scene;
+		const enabled = effectiveView3DEnabled;
+		if (!current) return;
+		const live = current.view3D;
+		if (live.enabled === enabled) return;
+		current.setView3D({
+			enabled,
+			angle: { yaw: live.angle.yaw, pitch: live.angle.pitch },
+			zoom: live.zoom,
+			rotate: live.rotate,
+			zoomControl: live.zoomControl,
+			rotateButton: live.rotateButton
+		});
+	});
+
+	// In debug-button mode an explicit view3d enabled prop seeds/updates the button state; otherwise storage seeds it.
+	$effect(() => {
+		const explicit = explicitView3DEnabled(view3d);
+		if (explicit === lastExplicitView3DEnabled) return;
+		lastExplicitView3DEnabled = explicit;
+		button3DOn = explicit !== undefined ? explicit : readDebugLayers3D();
+	});
+
+	$effect(() => {
+		if (!normalizedDebug) panelOpen = false;
+	});
+
+	$effect(() => {
+		const current = scene;
+		if (!current) return;
+		const unsubscribe = current.subscribeLayerPointer((event) => {
+			switch (event.type) {
+				case 'pointerdown':
+					onlayerpointerdown?.(event);
+					break;
+				case 'pointermove':
+					onlayerpointermove?.(event);
+					break;
+				case 'pointerup':
+					onlayerpointerup?.(event);
+					break;
+				case 'pointerenter':
+					onlayerpointerenter?.(event);
+					break;
+				case 'pointerleave':
+					onlayerpointerleave?.(event);
+					break;
+			}
+		});
+		return unsubscribe;
 	});
 
 	$effect(() => {
@@ -166,19 +355,18 @@
 
 <div
 	class="kymo-scene {className}"
-	data-debug-3d={debug3DActive ? 'true' : 'false'}
+	data-debug-3d={effectiveView3DEnabled ? 'true' : 'false'}
 	{style}
 	bind:this={sceneRoot}
 >
 	<canvas bind:this={canvas} class="kymo-canvas" aria-label="Kymo visualizer"></canvas>
-	{#if !debug3DActive && outlinePrimitives.length > 0}
+	{#if outlinePrimitives.length > 0}
 		<svg class="kymo-outline-overlay" aria-hidden="true" focusable="false">
 			{#each outlinePrimitives as primitive (primitive.layerId)}
 				<path
 					data-layer-id={primitive.layerId}
 					data-outline-style={primitive.style}
 					d={primitive.d}
-					transform={primitive.transform}
 					fill="none"
 					stroke={primitive.color}
 					stroke-width={primitive.thickness}
@@ -191,7 +379,13 @@
 	{/if}
 	{@render children?.()}
 	{#if normalizedDebug}
-		<DebugPanel {scene} options={normalizedDebug} ondebug3dchange={handleDebug3DChange} />
+		<DebugPanel
+			{scene}
+			options={normalizedDebug}
+			layers3D={button3DOn}
+			onlayers3dtoggle={handleLayers3DToggle}
+			onopenchange={handlePanelOpenChange}
+		/>
 	{/if}
 </div>
 
