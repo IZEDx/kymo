@@ -27,9 +27,10 @@ and 3D visualizers. See
 - [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
   `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
   GitHub Pages deployment from the orphan `gh-pages` branch.
-- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) is
-  active and not yet implemented. A finished specification is promoted and deleted; there is no archive or completed
-  folder and no status list to maintain.
+- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
+  [layer manipulation and positioning](docs/specs/layer-manipulation-and-positioning.md) are active and not yet
+  implemented. A finished specification is promoted and deleted; there is no archive or completed folder and no
+  status list to maintain.
 - [README.md](README.md) is the human command reference and package overview.
 
 ## Current work
@@ -59,8 +60,10 @@ drag orbit + wheel zoom, `rotate`/`zoomControl`/`rotateButton` config) with outl
 props) in flat and 3D, and the debug panel's persisted 3D layers toggle (`.kymo-debug-layers`, `kymo.debug.layers3d`,
 `DebugOptions.layers3D`), tests and benchmarks. All completed specifications, including the type-surface compatibility decisions, the multi-signal
 reaction and `energy` refactor and layer ordering, have been promoted into the architecture, decisions, conventions
-and guides and deleted. The active specification is
-[rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
+and guides and deleted. The active specifications are
+[rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
+[layer manipulation and positioning](docs/specs/layer-manipulation-and-positioning.md), neither of which is
+implemented yet. The demo is also built as
 a static GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
