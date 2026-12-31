@@ -271,7 +271,7 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   solid region distinct from translucent `ghost`. Spectrum/radial/oscilloscope `smooth` and radial `arrangement` are
   removed from types/defaults/controls (legacy `style: 'smooth'` validates to `fill` for spectrum/radial and `line`
   for oscilloscope; radial `arrangement` is dropped). Radial `bars` uses `thickness` as gapped constant-width strokes
-  capped at the 18% angular slot gap and ignores `restingRing`; spectrum/radial `bars` ignore `thickness`. Demo routes
+  capped at the 18% angular slot gap and ignores `restingRing`; spectrum `bars` ignore `thickness`. Demo routes
   `/radial/` and `/oscilloscope/` complement `/spectrum/` for mode/thickness controls.
 - Per-layer effects are `blur` (`0..100` CSS px, default `0`), `hue` (degrees, default `0`), `brightness` (`-1..1`,
   default `0`, additive RGB after saturation) and `saturation` (`0..2`, default `1`, Rec.709 luma mix; `0` grayscale,
