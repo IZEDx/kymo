@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { resolveLayerPaint, resolveLayerParams } from '../core/layer.js';
 import { resolveTransform } from '../core/transform.js';
 import { radialDefinition } from './layers/radial.js';
-import { RADIAL_BAR_GAP, RADIAL_SEAM_WIDTH, RADIAL_T_INSET, radialBandCoordinate, radialBarMask, radialBarSample, radialBlend, radialHalfCoordinate, radialSeamWeight, radialSideMix } from './layers/radial-helpers.js';
+import { RADIAL_BAR_GAP, RADIAL_SEAM_WIDTH, RADIAL_T_INSET, radialBandCoordinate, radialBarAngleOffset, radialBarDistance, radialBarHalfWidth, radialBarMask, radialBarSample, radialBarSlotHalfAngle, radialBlend, radialHalfCoordinate, radialSeamWeight, radialSideMix } from './layers/radial-helpers.js';
 const HALF_PI = Math.PI / 2;
 function seamValue(angle, rightHalf, left, right, mirror = false) {
     const u = radialHalfCoordinate(angle, rightHalf);
@@ -248,7 +248,6 @@ describe('radial layer seam integration', () => {
             }),
             paint: resolveLayerPaint(radialDefinition.paint, {
                 style: options.style ?? 'line',
-                arrangement: options.arrangement ?? 'curve',
                 thickness: 5,
                 left: options.left ?? '#00ff00',
                 right: options.right ?? '#ff0000'
@@ -300,6 +299,8 @@ describe('radial layer seam integration', () => {
             expect(shader).toContain('mix(v.g, v.b, sideMix)');
             expect(shader).toContain('mix(leftColor, rightColor, sideMix)');
             expect(shader).toContain('mix(bandSample.g, bandSample.b, sideMix)');
+            expect(shader).toContain('monotoneCubic');
+            expect(shader).not.toContain('uArrangement');
             expect(shader).toContain(`RADIAL_T_INSET = ${RADIAL_T_INSET.toFixed(4)}`);
             expect(shader).toContain(`RADIAL_SEAM_WIDTH = ${RADIAL_SEAM_WIDTH.toFixed(4)}`);
             expect(shader).toContain(`RADIAL_BAR_GAP = ${RADIAL_BAR_GAP.toFixed(4)}`);
@@ -317,5 +318,39 @@ describe('radial layer seam integration', () => {
         finally {
             instance.dispose();
         }
+    });
+});
+describe('radial bar thickness and gap geometry', () => {
+    test('angular offset and slot half angle match the band sweep', () => {
+        expect(radialBarAngleOffset(0.5, 8)).toBe(0);
+        expect(radialBarAngleOffset(0, 8)).toBeCloseTo((0.5 / (8 * (1 - RADIAL_T_INSET))) * Math.PI, 12);
+        expect(radialBarSlotHalfAngle(8)).toBeCloseTo(((0.5 * (1 - RADIAL_BAR_GAP)) / (8 * (1 - RADIAL_T_INSET))) * Math.PI, 12);
+        // The gap-ready slot half angle is strictly smaller than the bare band half angle.
+        expect(radialBarSlotHalfAngle(8)).toBeLessThan(radialBarAngleOffset(0, 8));
+        expect(radialBarAngleOffset(Number.NaN, 8)).toBeCloseTo(radialBarAngleOffset(0, 8), 12);
+    });
+    test('bar half width follows thickness and caps at the 18% slot gap', () => {
+        const r = 0.32;
+        const minDim = 320;
+        const thin = radialBarHalfWidth(r, 4, minDim, 8);
+        const thick = radialBarHalfWidth(r, 12, minDim, 8);
+        const huge = radialBarHalfWidth(r, 64, minDim, 8);
+        expect(thin).toBeCloseTo(2 / minDim, 12);
+        expect(thick).toBeCloseTo(6 / minDim, 12);
+        expect(thick).toBeGreaterThan(thin);
+        const cap = r * Math.sin(radialBarSlotHalfAngle(8));
+        expect(huge).toBeCloseTo(cap, 12);
+        expect(huge).toBeLessThanOrEqual(cap);
+        // At a gap position the perpendicular distance exceeds the capped half width, so a gap remains.
+        expect(radialBarDistance(r, 0, 8)).toBeGreaterThan(huge);
+        // Minimum half width stays at 0.75px for tiny thicknesses.
+        expect(radialBarHalfWidth(r, 0.5, minDim, 8)).toBeCloseTo(0.75 / minDim, 12);
+    });
+    test('bar geometry handles degenerate inputs finitely', () => {
+        expect(Number.isFinite(radialBarAngleOffset(Number.NaN, 0))).toBe(true);
+        expect(Number.isFinite(radialBarSlotHalfAngle(-3, Number.NaN))).toBe(true);
+        expect(Number.isFinite(radialBarDistance(Number.NaN, 0.5, 8))).toBe(true);
+        expect(Number.isFinite(radialBarHalfWidth(Number.NaN, 4, 320, 8))).toBe(true);
+        expect(radialBarHalfWidth(0.32, 4, Number.NaN, 8)).toBeGreaterThan(0);
     });
 });

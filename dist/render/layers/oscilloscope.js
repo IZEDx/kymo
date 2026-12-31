@@ -3,10 +3,12 @@ import { defineLayer } from '../../core/layer.js';
 import { triggerWindow } from '../../core/trigger.js';
 import { DATA_GLSL, RAMP_GLSL, createFrameUniforms, createRampTexture, createShaderMaterial, createWaveTexture, updateFrameUniforms } from '../gfx.js';
 import { quadMesh } from './helpers.js';
+import { CURVE_GLSL } from './curve-smoothing.js';
 import { asRecord, booleanFrom, colorInputField, enumFrom, numberIn, paletteFrom } from './schema.js';
 const FRAGMENT = /* glsl */ `
 	${RAMP_GLSL}
 	${DATA_GLSL}
+	${CURVE_GLSL}
 	uniform sampler2D uColor;
 	uniform sampler2D uZero;
 	uniform sampler2D uWave;
@@ -25,26 +27,41 @@ const FRAGMENT = /* glsl */ `
 		return smoothstep(lo - aa, lo + aa, y) * (1.0 - smoothstep(hi - aa, hi + aa, y));
 	}
 
+	float waveCurve(float x) {
+		float last = max(uWaveWidth - 1.0, 0.0);
+		float pos = clamp(x, 0.0, 1.0) * last;
+		float i0 = floor(pos);
+		float s = pos - i0;
+		float i1 = min(i0 + 1.0, last);
+		float yPrev = wavePoint(uWave, uWaveWidth, max(i0 - 1.0, 0.0)).r;
+		float y0 = wavePoint(uWave, uWaveWidth, i0).r;
+		float y1 = wavePoint(uWave, uWaveWidth, i1).r;
+		float yNext = wavePoint(uWave, uWaveWidth, min(i1 + 1.0, last)).r;
+		return monotoneCubic(yPrev, y0, y1, yNext, s);
+	}
+
 	void main() {
 		int style = int(uStyle + 0.5);
 		float px = 0.5 / max(uSize.x, 1.0);
-		float sampleValue = waveAt(uWave, uWaveWidth, vUv.x).r;
+		float sampleValue = waveCurve(vUv.x);
 		float y = 0.5 + clamp(sampleValue * uGain, -1.5, 1.5) * 0.45;
-		float yA = 0.5 + clamp(waveAt(uWave, uWaveWidth, clamp(vUv.x - px, 0.0, 1.0)).r * uGain, -1.5, 1.5) * 0.45;
-		float yB = 0.5 + clamp(waveAt(uWave, uWaveWidth, clamp(vUv.x + px, 0.0, 1.0)).r * uGain, -1.5, 1.5) * 0.45;
+		float yA = 0.5 + clamp(waveCurve(clamp(vUv.x - px, 0.0, 1.0)) * uGain, -1.5, 1.5) * 0.45;
+		float yB = 0.5 + clamp(waveCurve(clamp(vUv.x + px, 0.0, 1.0)) * uGain, -1.5, 1.5) * 0.45;
 		float halfWidth = max(uThickness * 0.5, 0.75) / max(uSize.y, 1.0);
 		float aa = 0.75 / max(uSize.y, 1.0);
 		float lineMask = segmentCoverage(yA, yB, vUv.y, halfWidth, aa);
 		float zeroHalf = 0.75 / max(uSize.y, 1.0);
 		float zeroMask = 1.0 - smoothstep(zeroHalf, zeroHalf * 2.0, abs(vUv.y - 0.5));
-		float fillMask = step(min(0.5, y), vUv.y) * step(vUv.y, max(0.5, y));
+		float fillLow = min(0.5, y);
+		float fillHigh = max(0.5, y);
+		float fillMask = smoothstep(fillLow - aa, fillLow + aa, vUv.y)
+			* (1.0 - smoothstep(fillHigh - aa, fillHigh + aa, vUv.y));
 		vec4 trace = rampAt(uColor, vUv.y);
 		vec4 zero = rampAt(uZero, 0.0);
 		float alpha;
-		// smooth (1) is an alias of line (2): both fall through to the line-only branch.
-		if (style == 3) alpha = lineMask * 0.95 + fillMask * 0.25;
-		else if (style == 0) alpha = lineMask + fillMask * 0.18;
-		else alpha = lineMask;
+		if (style == 2) alpha = lineMask * 0.95 + fillMask * 0.25;
+		else if (style == 1) alpha = lineMask;
+		else alpha = max(fillMask, lineMask);
 		float traceAlpha = clamp(alpha, 0.0, 1.0) * trace.a;
 		float zeroAlpha = uShowZero > 0.5 ? zeroMask * zero.a * 0.5 : 0.0;
 		vec3 col = mix(trace.rgb, zero.rgb, clamp(zeroAlpha / max(traceAlpha + zeroAlpha, 0.001), 0.0, 1.0));
@@ -54,9 +71,9 @@ const FRAGMENT = /* glsl */ `
 	}
 `;
 const WAVE_CHANNELS = ['mix', 'left', 'right', 'mid', 'side'];
-const STYLES = ['fill', 'smooth', 'line', 'ghost'];
+const STYLES = ['fill', 'line', 'ghost'];
 const TRIGGER_DIRECTIONS = ['rising', 'falling', 'off'];
-const STYLE_INDEX = { fill: 0, smooth: 1, line: 2, ghost: 3 };
+const STYLE_INDEX = { fill: 0, line: 1, ghost: 2 };
 const DEFAULT_ZERO = color('#ffffff', { opacity: 0.3 });
 const TRIGGER_SEARCH_SECONDS = 0.5;
 const DEFAULT_PAINT = {
@@ -93,7 +110,7 @@ function validatePaint(input) {
     const palette = paletteFrom(raw);
     const rawZero = asRecord(raw.zeroLine);
     return {
-        style: enumFrom(raw.style, STYLES, DEFAULT_PAINT.style),
+        style: enumFrom(raw.style === 'smooth' ? 'line' : raw.style, STYLES, DEFAULT_PAINT.style),
         thickness: numberIn(raw.thickness, DEFAULT_PAINT.thickness, 0.5, 64),
         color: colorInputField(raw.color, palette, ['foreground'], DEFAULT_PAINT.color),
         zeroLine: {

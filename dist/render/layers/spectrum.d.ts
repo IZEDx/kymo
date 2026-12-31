@@ -2,12 +2,14 @@ import { type ColorInput, type Palette, type ResolvedColor } from '../../core/pa
 import { type SpectralView } from '../../core/bands.js';
 import { type GridLabelSide } from '../grid.js';
 /**
- * Rendering style for the spectrum shape. `fill` draws a solid fill below the curve plus a thin edge line; `smooth`
- * draws a stronger 90% fill merged with the edge line; `line` draws the stroke only; `ghost` draws a faint 35% fill
- * with a 90% edge line; `bars` draws one vertical bar per analyzer band with a fixed 18% horizontal gap and ignores
- * `thickness`. Non-bar styles use `thickness` for the curve stroke and map the foreground gradient by plot height.
+ * Rendering style for the spectrum shape. `fill` draws a solid, full-opacity fill below the curve plus a full-opacity
+ * edge line; `line` draws the smooth stroke only; `ghost` draws a faint 35% fill with a 90% edge line; `bars` draws
+ * one vertical bar per analyzer band with a fixed 18% horizontal gap and ignores `thickness`. The curve-based styles
+ * (`fill`, `line`, `ghost`) trace a monotone cubic (Fritsch-Carlson) smooth curve through the band values, preserving
+ * knots, peaks and valleys without overshooting between samples; non-bar styles use `thickness` for the curve stroke
+ * and map the foreground gradient by plot height. Legacy `'smooth'` paint values validate as `'fill'`.
  */
-export type SpectrumStyle = 'fill' | 'smooth' | 'line' | 'ghost' | 'bars';
+export type SpectrumStyle = 'fill' | 'line' | 'ghost' | 'bars';
 /**
  * Input paint for the `spectrum` layer. Color-valued fields accept `ColorInput` and are resolved to ramps; an
  * optional `palette` supplies fallbacks (`foreground`, `peaks.color` ← `accent`/`foreground`, `grid.color` ←
@@ -146,8 +148,9 @@ export type SpectrumParams = {
 export type SpectrumView = SpectralView;
 /**
  * Built-in `spectrum` layer definition (cost `'low'`, anchors `fill`/`bottom`/`center`). Requests characteristic
- * spectral bands through `data: spectralViewData`, draws band levels across the layer box in five styles, optionally
- * overlays peaks, and lays out/caches an inset log-frequency and dB scale grid in a high-DPI canvas. Owns
- * `SpectrumParams`, `SpectrumPaint` and `SpectrumView`.
+ * spectral bands through `data: spectralViewData`, draws band levels across the layer box in four styles (`fill`,
+ * `line`, `ghost` on a monotone cubic smooth curve plus `bars`), optionally overlays peaks, and lays out/caches an
+ * inset log-frequency and dB scale grid in a high-DPI canvas. Owns `SpectrumParams`, `SpectrumPaint` and
+ * `SpectrumView`.
  */
 export declare const spectrumDefinition: import("../../index.js").LayerDefinition<SpectrumParams, SpectrumPaint, SpectralView, ResolvedSpectrumPaint>;

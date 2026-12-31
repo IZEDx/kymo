@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { createServer, type ViteDevServer } from 'vite';
 
 type ProbeOptions = {
-	style: 'fill' | 'smooth' | 'line' | 'ghost' | 'bars';
-	arrangement: 'curve' | 'gapped';
+	style: 'fill' | 'line' | 'ghost' | 'bars';
 	mirror?: boolean;
+	thickness?: number;
 };
 
 type Rgb = [number, number, number];
@@ -84,8 +84,8 @@ test.describe('Radial spectrum seam', () => {
 		});
 		await waitForHarness(page);
 
-		for (const style of ['fill', 'smooth', 'line', 'ghost'] as const) {
-			const result = await probe(page, { style, arrangement: 'curve', mirror: true });
+		for (const style of ['fill', 'line', 'ghost'] as const) {
+			const result = await probe(page, { style, mirror: true });
 			expect(result.topGap).not.toBeNull();
 			expect(result.bottomGap).not.toBeNull();
 			expect(result.topGap ?? Infinity).toBeLessThanOrEqual(4);
@@ -103,7 +103,7 @@ test.describe('Radial spectrum seam', () => {
 		expect(errors).toEqual([]);
 	});
 
-	test('bars and gapped arrangement blend seam heights without flattening channels', async ({
+	test('bars blend seam heights with gapped spacing without flattening channels', async ({
 		page
 	}) => {
 		const errors: string[] = [];
@@ -118,8 +118,8 @@ test.describe('Radial spectrum seam', () => {
 		await waitForHarness(page);
 
 		for (const options of [
-			{ style: 'bars', arrangement: 'curve', mirror: true },
-			{ style: 'fill', arrangement: 'gapped', mirror: true }
+			{ style: 'bars', mirror: true, thickness: 6 },
+			{ style: 'bars', mirror: true, thickness: 18 }
 		] as const) {
 			const result = await probe(page, options);
 			expect(result.bottomGap).not.toBeNull();

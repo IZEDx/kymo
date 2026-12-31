@@ -2,11 +2,13 @@ import { type ColorInput, type Palette, type ResolvedColor } from '../../core/pa
 import { type TriggerMode } from '../../core/trigger.js';
 import type { WaveformChannel } from '../../core/waveform.js';
 /**
- * Rendering style for the oscilloscope trace: `fill` draws the trace line plus an 18% alpha fill between the zero
- * line and the curve; `ghost` draws a 95% line with a fainter 25% fill; `line` and `smooth` are aliases that both
- * render only the anti-aliased trace line with no fill (the distinct `smooth` value is kept for compatibility).
+ * Rendering style for the oscilloscope trace. All three styles trace a monotone cubic (Fritsch-Carlson) smooth
+ * curve through the resampled waveform, preserving sample knots, peaks and valleys without overshoot: `fill` draws a
+ * genuine solid fill between the zero line and the curve plus the trace line; `ghost` draws a 95% line with a faint
+ * 25% fill; `line` renders only the anti-aliased trace line with no fill. Legacy `'smooth'` paint values validate as
+ * `'line'`.
  */
-export type OscilloscopeStyle = 'fill' | 'smooth' | 'line' | 'ghost';
+export type OscilloscopeStyle = 'fill' | 'line' | 'ghost';
 /**
  * Trigger slope mode for the oscilloscope: `'rising'` locks to upward crossings, `'falling'` to downward crossings,
  * and `'off'` bypasses trigger search and uses the free-running resampled snapshot.

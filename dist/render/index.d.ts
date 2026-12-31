@@ -4,7 +4,7 @@ export * from './registry.js';
 export * from './ticks.js';
 export * from './gfx.js';
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from './layers/spectrum.js';
-export type { RadialStyle, RadialArrangement, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from './layers/radial.js';
+export type { RadialStyle, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from './layers/radial.js';
 export type { OscilloscopeStyle, OscilloscopePaint, ResolvedOscilloscopePaint, OscilloscopeParams, OscilloscopeTriggerDirection, OscilloscopeTriggerParams, OscilloscopeView } from './layers/oscilloscope.js';
 export type { LookaheadPeakChoice, LookaheadStyle, LookaheadPaint, ResolvedLookaheadPaint, LookaheadParams, LookaheadView } from './layers/lookahead-waveform.js';
 export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePaint, PsyscopeParams, PsyscopeView } from './layers/psyscope.js';

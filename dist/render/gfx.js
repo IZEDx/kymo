@@ -36,6 +36,13 @@ export const DATA_GLSL = /* glsl */ `
 		return mix(texture2D(tex, uv0), texture2D(tex, uv1), f);
 	}
 
+	// Exact texel lookup for one band/point index (clamped to the texture range).
+	vec4 viewPoint(sampler2D tex, float width, float index, float row) {
+		float w = max(width, 1.0);
+		float i = clamp(index, 0.0, w - 1.0);
+		return texture2D(tex, vec2((i + 0.5) / w, (row + 0.5) / 2.0));
+	}
+
 	// Manual linear sampling of a 1D waveform texture: width = point count, height = 1.
 	vec4 waveAt(sampler2D tex, float width, float x) {
 		float pos = clamp(x, 0.0, 1.0) * max(width - 1.0, 0.0);
@@ -45,6 +52,13 @@ export const DATA_GLSL = /* glsl */ `
 		vec2 uv0 = vec2((i0 + 0.5) / max(width, 1.0), 0.5);
 		vec2 uv1 = vec2((i1 + 0.5) / max(width, 1.0), 0.5);
 		return mix(texture2D(tex, uv0), texture2D(tex, uv1), f);
+	}
+
+	// Exact texel lookup for one waveform point index (clamped to the texture range).
+	vec4 wavePoint(sampler2D tex, float width, float index) {
+		float w = max(width, 1.0);
+		float i = clamp(index, 0.0, w - 1.0);
+		return texture2D(tex, vec2((i + 0.5) / w, 0.5));
 	}
 `;
 /**

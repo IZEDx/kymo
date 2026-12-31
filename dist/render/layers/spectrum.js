@@ -6,10 +6,12 @@ import { DATA_GLSL, RAMP_GLSL, createFrameUniforms, createRampTexture, createSha
 import { frequencyTicks, levelTicks } from '../ticks.js';
 import { GRID_FONT_FAMILY, clampLabelCenter, computeGridLayout, gridFontSize, monospaceTextWidth, visibleFrequencyLabels, visibleLevelLabels } from '../grid.js';
 import { canvasKey, createGridCanvas, quadMesh } from './helpers.js';
+import { CURVE_GLSL } from './curve-smoothing.js';
 import { asRecord, booleanFrom, colorInputField, enumFrom, numberIn, paletteFrom } from './schema.js';
 const FRAGMENT = /* glsl */ `
 	${RAMP_GLSL}
 	${DATA_GLSL}
+	${CURVE_GLSL}
 	uniform sampler2D uForeground;
 	uniform sampler2D uPeak;
 	uniform sampler2D uData;
@@ -26,14 +28,27 @@ const FRAGMENT = /* glsl */ `
 		return rampAt(uForeground, t);
 	}
 
+	float spectrumCurve(float x) {
+		float last = max(uDataWidth - 1.0, 0.0);
+		float pos = clamp(x, 0.0, 1.0) * last;
+		float i0 = floor(pos);
+		float s = pos - i0;
+		float i1 = min(i0 + 1.0, last);
+		float yPrev = viewPoint(uData, uDataWidth, max(i0 - 1.0, 0.0), 0.0).r;
+		float y0 = viewPoint(uData, uDataWidth, i0, 0.0).r;
+		float y1 = viewPoint(uData, uDataWidth, i1, 0.0).r;
+		float yNext = viewPoint(uData, uDataWidth, min(i1 + 1.0, last), 0.0).r;
+		return monotoneCubic(yPrev, y0, y1, yNext, s);
+	}
+
 	void main() {
 		int style = int(uStyle + 0.5);
-		float level = clamp(viewAt(uData, uDataWidth, vUv.x, 0.0).r * uGain, 0.0, 1.0);
+		float level = clamp(spectrumCurve(vUv.x) * uGain, 0.0, 1.0);
 		vec4 base = styleColor(vUv.y);
 		vec3 col = base.rgb;
 		float alpha = 0.0;
 
-		if (style == 4) {
+		if (style == 3) {
 			float bars = max(1.0, floor(uDataWidth));
 			float bx = vUv.x * bars;
 			float idx = floor(bx);
@@ -48,10 +63,9 @@ const FRAGMENT = /* glsl */ `
 			float fillMask = 1.0 - smoothstep(level - aa, level + aa, vUv.y);
 			float lineHalf = max(uThickness * 0.5, 0.7) / max(uSize.y, 1.0);
 			float lineMask = 1.0 - smoothstep(lineHalf - aa, lineHalf + aa, abs(vUv.y - level));
-			if (style == 2) alpha = lineMask;
-			else if (style == 3) alpha = fillMask * 0.35 + lineMask * 0.9;
-			else if (style == 1) alpha = max(fillMask * 0.9, lineMask);
-			else alpha = max(fillMask, lineMask * 0.45);
+			if (style == 1) alpha = lineMask;
+			else if (style == 2) alpha = fillMask * 0.35 + lineMask * 0.9;
+			else alpha = max(fillMask, lineMask);
 			alpha *= step(0.002, level + lineMask * 0.02) * base.a;
 		}
 
@@ -70,13 +84,12 @@ const FRAGMENT = /* glsl */ `
 		gl_FragColor = vec4(col, a);
 	}
 `;
-const STYLES = ['fill', 'smooth', 'line', 'ghost', 'bars'];
+const STYLES = ['fill', 'line', 'ghost', 'bars'];
 const STYLE_INDEX = {
     fill: 0,
-    smooth: 1,
-    line: 2,
-    ghost: 3,
-    bars: 4
+    line: 1,
+    ghost: 2,
+    bars: 3
 };
 const DB_LABEL_SIDES = ['both', 'left', 'right', 'none'];
 const DEFAULT_GRID_COLOR = color('#c9d6f2', { opacity: 0.42 });
@@ -105,7 +118,7 @@ function validatePaint(input) {
     const rawPeaks = asRecord(raw.peaks);
     const rawGrid = asRecord(raw.grid);
     return {
-        style: enumFrom(raw.style, STYLES, DEFAULT_PAINT.style),
+        style: enumFrom(raw.style === 'smooth' ? 'fill' : raw.style, STYLES, DEFAULT_PAINT.style),
         thickness: numberIn(raw.thickness, DEFAULT_PAINT.thickness, 0.5, 64),
         foreground: colorInputField(raw.foreground, palette, ['foreground'], DEFAULT_PAINT.foreground),
         peaks: {
@@ -151,9 +164,10 @@ function resolvePaint(paint) {
 }
 /**
  * Built-in `spectrum` layer definition (cost `'low'`, anchors `fill`/`bottom`/`center`). Requests characteristic
- * spectral bands through `data: spectralViewData`, draws band levels across the layer box in five styles, optionally
- * overlays peaks, and lays out/caches an inset log-frequency and dB scale grid in a high-DPI canvas. Owns
- * `SpectrumParams`, `SpectrumPaint` and `SpectrumView`.
+ * spectral bands through `data: spectralViewData`, draws band levels across the layer box in four styles (`fill`,
+ * `line`, `ghost` on a monotone cubic smooth curve plus `bars`), optionally overlays peaks, and lays out/caches an
+ * inset log-frequency and dB scale grid in a high-DPI canvas. Owns `SpectrumParams`, `SpectrumPaint` and
+ * `SpectrumView`.
  */
 export const spectrumDefinition = defineLayer({
     type: 'spectrum',

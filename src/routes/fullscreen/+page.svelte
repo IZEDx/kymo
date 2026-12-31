@@ -212,7 +212,6 @@
 						show: false
 					},
 					style: 'fill',
-					arrangement: 'curve',
 					palette: RainbowPalette,
 					thickness: 4
 				}}

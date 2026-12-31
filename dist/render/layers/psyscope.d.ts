@@ -3,10 +3,10 @@ import { type ColorInput, type Palette, type ResolvedColor } from '../../core/pa
 /** Stereo source channel rendered by the `psyscope` layer: left-only, right-only or mono mix. */
 export type PsyscopeChannel = 'left' | 'right' | 'mix';
 /**
- * Rendering style for psyscope traces: `fill` and `smooth` are aliases that both draw the anti-aliased trace line plus
- * a 20% alpha fill between the centre and the trace (the distinct `smooth` value is kept for compatibility); `line`
- * draws only the line; `ghost` draws the line plus a 22% fill. With multiple channels enabled, overlapping trace
- * contributions are alpha-weighted per pixel.
+ * Rendering style for psyscope traces: `fill` and `smooth` are aliases that both draw a genuine solid fill between
+ * the centre line and the anti-aliased trace plus the line (`smooth` remains a compatibility alias for `fill`);
+ * `line` draws only the line; `ghost` draws the line plus a 22% fill. With multiple channels enabled, overlapping
+ * trace contributions are alpha-weighted per pixel.
  */
 export type PsyscopeStyle = 'fill' | 'smooth' | 'line' | 'ghost';
 /**

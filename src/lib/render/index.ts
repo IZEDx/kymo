@@ -13,7 +13,6 @@ export type {
 } from './layers/spectrum.js';
 export type {
 	RadialStyle,
-	RadialArrangement,
 	RadialPaint,
 	ResolvedRadialPaint,
 	RadialParams,

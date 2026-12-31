@@ -249,7 +249,7 @@ describe('oscilloscope layer trigger rendering', () => {
 				expect(waveUniform(instance, 'uWaveWidth')).toBe(points);
 				expect(waveUniform(instance, 'uGain')).toBe(1.5);
 				expect(waveUniform(instance, 'uThickness')).toBe(3);
-				expect(waveUniform(instance, 'uStyle')).toBe(2);
+				expect(waveUniform(instance, 'uStyle')).toBe(1);
 				expect(waveUniform(instance, 'uShowZero')).toBe(0);
 				expect(frameIndex).toBeGreaterThanOrEqual(0);
 			}
@@ -303,14 +303,14 @@ describe('oscilloscope layer trigger rendering', () => {
 		}
 	});
 
-	test('maps every declared style value to its uniform index, including aliases', () => {
+	test('maps every declared style value to its uniform index with legacy smooth fallback', () => {
 		const instance = createScope();
 		try {
 			const styles = [
 				['fill', 0],
-				['smooth', 1],
-				['line', 2],
-				['ghost', 3]
+				['line', 1],
+				['ghost', 2],
+				['smooth', 1]
 			] as const;
 			for (const [style, index] of styles) {
 				instance.update(

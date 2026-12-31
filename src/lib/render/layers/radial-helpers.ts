@@ -119,3 +119,76 @@ export function radialBarMask(local: number, gap: number = RADIAL_BAR_GAP): numb
 	const safeGap = Number.isFinite(gap) ? Math.min(1, Math.max(0, gap)) : RADIAL_BAR_GAP;
 	return Math.abs(clampedLocal - 0.5) <= 0.5 - safeGap * 0.5 ? 1 : 0;
 }
+
+/**
+ * Angular offset in radians of a fractional band position `local` (`0..1`, `0.5` = band centre) from the bar's
+ * radial centreline in the layer's half-circle sweep; mirrors the shader's band-span math (`PI / (bands * (1 - inset))`
+ * per band). Non-finite inputs fall back deterministically.
+ */
+export function radialBarAngleOffset(
+	local: number,
+	bandCount: number,
+	bandInset: number = RADIAL_T_INSET
+): number {
+	const bands = Number.isFinite(bandCount) ? Math.max(1, Math.floor(bandCount)) : 1;
+	const inset = Number.isFinite(bandInset)
+		? Math.min(0.999, Math.max(0, bandInset))
+		: RADIAL_T_INSET;
+	const clamped = Number.isFinite(local) ? Math.min(1, Math.max(0, local)) : 0;
+	return (Math.abs(clamped - 0.5) / (bands * (1 - inset))) * PI;
+}
+
+/**
+ * Maximum allowed angular half-width in radians for a radial bar inside its band slot after reserving `gap` (default
+ * `RADIAL_BAR_GAP = 0.18`) as an angular gap between adjacent bars.
+ */
+export function radialBarSlotHalfAngle(
+	bandCount: number,
+	gap: number = RADIAL_BAR_GAP,
+	bandInset: number = RADIAL_T_INSET
+): number {
+	const bands = Number.isFinite(bandCount) ? Math.max(1, Math.floor(bandCount)) : 1;
+	const inset = Number.isFinite(bandInset)
+		? Math.min(0.999, Math.max(0, bandInset))
+		: RADIAL_T_INSET;
+	const safeGap = Number.isFinite(gap) ? Math.min(1, Math.max(0, gap)) : RADIAL_BAR_GAP;
+	return ((0.5 * (1 - safeGap)) / (bands * (1 - inset))) * PI;
+}
+
+/**
+ * Perpendicular distance from a radial bar's centreline at normalized radius `r` (`0..0.5`) for band-local position
+ * `local` (see {@link radialBarAngleOffset}); matches the shader's `r * sin(delta)` bar width mask.
+ */
+export function radialBarDistance(
+	r: number,
+	local: number,
+	bandCount: number,
+	bandInset: number = RADIAL_T_INSET
+): number {
+	const radius = Number.isFinite(r) ? Math.max(0, r) : 0;
+	const delta = radialBarAngleOffset(local, bandCount, bandInset);
+	return radius * Math.sin(Math.min(delta, HALF_PI));
+}
+
+/**
+ * Effective normalized half-width of a radial bar: the requested stroke half-width
+ * (`max(thicknessPx * 0.5, 0.75) / minDim`) capped at the band slot's gap-ready perpendicular half-width
+ * (`r * sin(slotHalfAngle)`). Increasing `thicknessPx` widens bars until the 18% angular slot gap is reached; it
+ * never closes the gap or overlaps adjacent bands.
+ */
+export function radialBarHalfWidth(
+	r: number,
+	thicknessPx: number,
+	minDim: number,
+	bandCount: number,
+	gap: number = RADIAL_BAR_GAP,
+	bandInset: number = RADIAL_T_INSET
+): number {
+	const radius = Number.isFinite(r) ? Math.max(0, r) : 0;
+	const thickness = Number.isFinite(thicknessPx) ? Math.max(0, thicknessPx) : 0;
+	const dim = Number.isFinite(minDim) ? Math.max(1, minDim) : 1;
+	const strokeHalf = Math.max(thickness * 0.5, 0.75) / dim;
+	const slotHalf = radialBarSlotHalfAngle(bandCount, gap, bandInset);
+	const maxHalf = radius * Math.sin(Math.min(slotHalf, HALF_PI));
+	return Math.min(strokeHalf, maxHalf);
+}

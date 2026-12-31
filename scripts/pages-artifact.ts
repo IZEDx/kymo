@@ -8,6 +8,13 @@ export const PAGES_BASE = '/kymo';
 export const DEMO_ROUTES = [
 	{ path: '/', file: 'index.html', heading: 'Kymo', canvas: false },
 	{ path: '/spectrum', file: 'spectrum/index.html', canvas: true },
+	{ path: '/radial', file: 'radial/index.html', heading: 'Radial spectrum', canvas: true },
+	{
+		path: '/oscilloscope',
+		file: 'oscilloscope/index.html',
+		heading: 'Oscilloscope',
+		canvas: true
+	},
 	{ path: '/fullscreen', file: 'fullscreen/index.html', canvas: true },
 	{ path: '/text', file: 'text/index.html', heading: 'Text layer', canvas: true },
 	{

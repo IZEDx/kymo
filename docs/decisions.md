@@ -512,26 +512,33 @@ blend modes by removing `overlay` from the public union; unknown runtime values 
 runtime. Implementing overlay blending needs its own shader/visual decision and tests; keeping a reserved literal was
 rejected.
 
-## Built-in layer style aliases and documented limits
+## Visualizer curve smoothing, fill and retired style options
 
-- **Date:** 2026-12-22
+- **Date:** 2026-12-22 (updated 2026-12-31)
 - **Status:** accepted
 
-**Context.** Several built-in layers accept compatibility style values or enforce visual limits that were only in
-JSDoc: oscilloscope `smooth`/`line`, psyscope `fill`/`smooth`, lookahead `auto` and effective playhead clamp, radial
-`restingRing` in bars/gapped, and oscilloscope nested `trigger` metadata.
+**Context.** Spectrum, radial-spectrum and oscilloscope curves only linearly interpolated samples, `fill` rendered
+nearly indistinguishable from `ghost` in oscilloscope/psyscope, and `smooth`/radial `arrangement` duplicated or
+misrepresented other modes; aliases and limits still need documented compatibility.
 
-**Decision.** Keep and document the existing compatibility surfaces: oscilloscope `smooth` is an alias for `line`,
-psyscope `smooth` is an alias for `fill`, lookahead `auto` aliases `high` (highest tier) with `playheadFraction`
-validated `0..1` but rendered clamped to `0..0.95`, and radial `restingRing` (plus `thickness`) is drawn only in
-curve modes and ignored by bars/gapped. Keep `LayerParamMeta` flat: oscilloscope exposes `gain` and `windowSeconds`
-metadata while nested `trigger` fields stay schema-owned and excluded until nested metadata is designed.
+**Decision.** Smoothed curve styles (`fill`, `line`, `ghost`) in spectrum, radial-spectrum and oscilloscope use shared
+monotone cubic Hermite smoothing (`src/lib/render/layers/curve-smoothing.ts`, `CURVE_GLSL`) with harmonic-mean
+tangents (zero at sign changes/flats) and Fritsch-Carlson limiting: knots/extrema stay exact, each interval stays
+within its endpoint range and cannot overshoot. `fill` always renders a genuine solid region (below the curve, from
+the base radius, or between zero and the trace) distinct from translucent `ghost`; psyscope `fill`/`smooth` are solid
+aliases and lookahead `auto`, radial `restingRing` (curve modes only), and flat oscilloscope metadata remain as
+documented. Remove spectrum/radial/oscilloscope `smooth` and radial `arrangement` from public types, defaults and
+controls; legacy `style: 'smooth'` validates to `fill` (spectrum/radial) or `line` (oscilloscope) and radial
+`arrangement` is dropped. Radial `bars` draws gapped constant-width strokes using `thickness`, capped to keep the 18%
+angular slot gap and ignoring `restingRing`.
 
-**Why.** These values may appear in serialized configs and visual behavior; documenting them is non-breaking and
-defers visual differentiation decisions.
+**Why.** Monotone cubic keeps peaks/valleys truthful without overshoot while removing visible polyline corners;
+genuine fill gives clear mode separation; retiring duplicate options simplifies the API while tolerant validation keeps
+persisted configs loading; radial bars replace the redundant `gapped` arrangement.
 
-**Alternatives and consequences.** Differentiating shaders, adding an `auto` heuristic or rendering resting rings in
-bar modes needs product/visual decisions and browser coverage. Nested metadata would expand the public metadata type.
+**Alternatives and consequences.** Catmull-Rom/plain cubic can overshoot extrema; linear interpolation is not smooth;
+keeping aliases for the retired visualizer options would preserve confusing duplicate UI and types. Nested metadata
+would expand the public metadata type and stays deferred; `restingRing` remains curve-only.
 
 ## Video layer rename, failure handling and wrapper src precedence
 

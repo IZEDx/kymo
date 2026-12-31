@@ -93,25 +93,30 @@ describe('radial restingRing is curve-only', () => {
         };
         return frame;
     }
-    test('paint validation still keeps restingRing settings for bars/gapped modes', () => {
+    test('paint validation keeps restingRing settings and drops legacy arrangement/smooth', () => {
         const paint = resolveLayerPaint(radialDefinition.paint, {
             style: 'bars',
             arrangement: 'gapped',
             restingRing: { show: true }
         });
         expect(paint.style).toBe('bars');
-        expect(paint.arrangement).toBe('gapped');
+        expect('arrangement' in paint).toBe(false);
         expect(paint.restingRing.show).toBe(true);
         const hidden = resolveLayerPaint(radialDefinition.paint, {
             style: 'bars',
-            arrangement: 'curve',
             restingRing: { show: false }
         });
         expect(hidden.restingRing.show).toBe(false);
+        const legacy = resolveLayerPaint(radialDefinition.paint, {
+            style: 'smooth',
+            arrangement: 'gapped'
+        });
+        expect(legacy.style).toBe('fill');
+        expect('arrangement' in legacy).toBe(false);
     });
-    test('bar/gapped uniforms drive the shader branch that skips the resting ring', () => {
-        // The GLSL branch itself needs WebGL to execute; this pins the style/arrangement/show uniforms that make
-        // `bool bars = style == 4 || uArrangement > 0.5` take the bar branch where uShowRing is ignored.
+    test('bar uniforms drive the shader branch that skips the resting ring', () => {
+        // The GLSL branch itself needs WebGL to execute; this pins the style/show uniforms that make
+        // `bool bars = style == 3` take the bar branch where uShowRing is ignored.
         const instance = radialDefinition.create({
             canvas: null,
             renderer: null,
@@ -128,19 +133,18 @@ describe('radial restingRing is curve-only', () => {
             const uniforms = mesh.material.uniforms;
             instance.update(makeFrame({
                 style: 'bars',
-                arrangement: 'curve',
                 restingRing: { show: true }
             }));
-            expect(uniforms.uStyle.value).toBe(4);
-            expect(uniforms.uArrangement.value).toBe(0);
+            expect(uniforms.uStyle.value).toBe(3);
+            expect('uArrangement' in uniforms).toBe(false);
             expect(uniforms.uShowRing.value).toBe(1);
             instance.update(makeFrame({
-                style: 'fill',
+                style: 'smooth',
                 arrangement: 'gapped',
                 restingRing: { show: false }
             }));
             expect(uniforms.uStyle.value).toBe(0);
-            expect(uniforms.uArrangement.value).toBe(1);
+            expect('uArrangement' in uniforms).toBe(false);
             expect(uniforms.uShowRing.value).toBe(0);
         }
         finally {

@@ -705,7 +705,6 @@ export type {
 } from '../render/layers/spectrum.js';
 export type {
 	RadialStyle,
-	RadialArrangement,
 	RadialPaint,
 	ResolvedRadialPaint,
 	RadialParams,

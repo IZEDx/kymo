@@ -60,6 +60,8 @@
 	const links = [
 		{ href: '/', label: 'Overview' },
 		{ href: 'spectrum/', label: 'Spectrum' },
+		{ href: 'radial/', label: 'Radial' },
+		{ href: 'oscilloscope/', label: 'Oscilloscope' },
 		{ href: 'fullscreen/', label: 'Fullscreen' },
 		{ href: 'text/', label: 'Text' },
 		{ href: 'image/', label: 'Image' },

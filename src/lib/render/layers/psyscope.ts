@@ -73,8 +73,8 @@ const FRAGMENT = /* glsl */ `
 		float y = 0.5 + clamp(value * uGain, -1.4, 1.4) * 0.44;
 		float line = segmentCoverage(ya, yb, vUv.y, halfWidth, aa);
 		float fill = step(min(0.5, y), vUv.y) * step(vUv.y, max(0.5, y));
-		// Styles 0 (fill) and 1 (smooth) are aliases with identical line-plus-fill output.
-		if (style == 0 || style == 1) return clamp(max(line, fill * 0.2), 0.0, 1.0);
+		// Styles 0 (fill) and 1 (smooth) are aliases with a genuine solid fill under the trace.
+		if (style == 0 || style == 1) return clamp(max(line, fill), 0.0, 1.0);
 		if (style == 3) return clamp(line + fill * 0.22, 0.0, 1.0);
 		return clamp(line, 0.0, 1.0);
 	}
@@ -162,10 +162,10 @@ const FRAGMENT = /* glsl */ `
 export type PsyscopeChannel = 'left' | 'right' | 'mix';
 
 /**
- * Rendering style for psyscope traces: `fill` and `smooth` are aliases that both draw the anti-aliased trace line plus
- * a 20% alpha fill between the centre and the trace (the distinct `smooth` value is kept for compatibility); `line`
- * draws only the line; `ghost` draws the line plus a 22% fill. With multiple channels enabled, overlapping trace
- * contributions are alpha-weighted per pixel.
+ * Rendering style for psyscope traces: `fill` and `smooth` are aliases that both draw a genuine solid fill between
+ * the centre line and the anti-aliased trace plus the line (`smooth` remains a compatibility alias for `fill`);
+ * `line` draws only the line; `ghost` draws the line plus a 22% fill. With multiple channels enabled, overlapping
+ * trace contributions are alpha-weighted per pixel.
  */
 export type PsyscopeStyle = 'fill' | 'smooth' | 'line' | 'ghost';
 

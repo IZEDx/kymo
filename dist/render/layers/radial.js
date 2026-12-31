@@ -6,10 +6,12 @@ import { DATA_GLSL, RAMP_GLSL, createFrameUniforms, createRampTexture, createSha
 import { asRenderer, quadMesh } from './helpers.js';
 import { coverFitScale, radialBaseRadius } from './cover.js';
 import { RADIAL_BAR_GAP, RADIAL_SEAM_WIDTH, RADIAL_T_INSET } from './radial-helpers.js';
+import { CURVE_GLSL } from './curve-smoothing.js';
 import { asRecord, booleanFrom, colorInputField, enumFrom, numberIn, paletteFrom } from './schema.js';
 const FRAGMENT = /* glsl */ `
 	${RAMP_GLSL}
 	${DATA_GLSL}
+	${CURVE_GLSL}
 	uniform sampler2D uLeft;
 	uniform sampler2D uRight;
 	uniform sampler2D uResting;
@@ -20,7 +22,6 @@ const FRAGMENT = /* glsl */ `
 	uniform float uThickness;
 	uniform float uMirror;
 	uniform float uStyle;
-	uniform float uArrangement;
 	uniform float uShowRing;
 	uniform float uOpacity;
 	uniform vec2 uSize;
@@ -53,9 +54,22 @@ const FRAGMENT = /* glsl */ `
 		return 0.5 + (halfSide > 0.5 ? 0.5 : -0.5) * radialSeamWeight(u);
 	}
 
-	float channelValue(float t, float sideMix) {
-		vec4 v = viewAt(uData, uDataWidth, t, 0.0);
+	float radialChannelPoint(float index, float sideMix) {
+		vec4 v = viewPoint(uData, uDataWidth, index, 0.0);
 		return mix(v.g, v.b, sideMix);
+	}
+
+	float radialCurveLevel(float t, float sideMix) {
+		float last = max(uDataWidth - 1.0, 0.0);
+		float pos = clamp(t, 0.0, 1.0) * last;
+		float i0 = floor(pos);
+		float s = pos - i0;
+		float i1 = min(i0 + 1.0, last);
+		float yPrev = radialChannelPoint(max(i0 - 1.0, 0.0), sideMix);
+		float y0 = radialChannelPoint(i0, sideMix);
+		float y1 = radialChannelPoint(i1, sideMix);
+		float yNext = radialChannelPoint(min(i1 + 1.0, last), sideMix);
+		return monotoneCubic(yPrev, y0, y1, yNext, s);
 	}
 
 	void main() {
@@ -83,7 +97,7 @@ const FRAGMENT = /* glsl */ `
 		float alpha = 0.0;
 		float aa = max(1.5 / minDim, 0.002);
 		int style = int(uStyle + 0.5);
-		bool bars = style == 4 || uArrangement > 0.5;
+		bool bars = style == 3;
 
 		if (bars) {
 			float bands = max(1.0, floor(uDataWidth));
@@ -91,23 +105,29 @@ const FRAGMENT = /* glsl */ `
 			float rawIdx = floor(bx);
 			float local = bx - rawIdx;
 			float idx = min(rawIdx, bands - 1.0);
-			vec4 bandSample = viewAt(uData, uDataWidth, (idx + 0.5) / bands, 0.0);
+			vec4 bandSample = viewPoint(uData, uDataWidth, idx, 0.0);
 			float level = clamp(mix(bandSample.g, bandSample.b, sideMix) * gain, 0.0, 1.0);
 			float outer = base + level * maxReach;
-			float angularMask = step(abs(local - 0.5), 0.5 - RADIAL_BAR_GAP * 0.5);
+			float bandSpan = max(bands * (1.0 - RADIAL_T_INSET), 0.0001);
+			float delta = abs(local - 0.5) / bandSpan * RADIAL_PI;
+			float perp = r * sin(min(delta, RADIAL_HALF_PI));
+			float halfWidth = max(uThickness * 0.5, 0.75) / minDim;
+			float slotHalf = (0.5 * (1.0 - RADIAL_BAR_GAP) / bandSpan) * RADIAL_PI;
+			float maxHalf = r * sin(min(slotHalf, RADIAL_HALF_PI));
+			float barHalf = min(halfWidth, maxHalf);
+			float angularMask = 1.0 - smoothstep(barHalf - aa, barHalf + aa, perp);
 			float radialMask = smoothstep(base - aa, base + aa, r) * (1.0 - smoothstep(outer - aa, outer + aa, r));
 			alpha = angularMask * radialMask * step(0.001, level) * sideColor.a;
 		} else {
-			float level = clamp(channelValue(t, sideMix) * gain, 0.0, 1.0);
+			float level = clamp(radialCurveLevel(t, sideMix) * gain, 0.0, 1.0);
 			float curveR = base + level * maxReach;
 			float halfWidth = max(uThickness * 0.5, 0.75) / minDim;
 			float lineMask = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(r - curveR));
 			float fillMask = smoothstep(base - aa, base + aa, r) * (1.0 - smoothstep(curveR - aa, curveR + aa, r));
 			fillMask *= step(0.001, level);
-			if (style == 2) alpha = lineMask;
-			else if (style == 3) alpha = fillMask * 0.35 + lineMask * 0.9;
-			else if (style == 1) alpha = max(fillMask * 0.9, lineMask);
-			else alpha = max(fillMask, lineMask * 0.45);
+			if (style == 1) alpha = lineMask;
+			else if (style == 2) alpha = fillMask * 0.35 + lineMask * 0.9;
+			else alpha = max(fillMask, lineMask);
 			alpha *= sideColor.a;
 
 			// Faint resting ring so silence still reads as a circle.
@@ -148,19 +168,16 @@ const COVER_FRAGMENT = /* glsl */ `
 		gl_FragColor = vec4(cover.rgb, clamp(alpha, 0.0, 1.0));
 	}
 `;
-const STYLES = ['fill', 'smooth', 'line', 'ghost', 'bars'];
-const ARRANGEMENTS = ['curve', 'gapped'];
+const STYLES = ['fill', 'line', 'ghost', 'bars'];
 const STYLE_INDEX = {
     fill: 0,
-    smooth: 1,
-    line: 2,
-    ghost: 3,
-    bars: 4
+    line: 1,
+    ghost: 2,
+    bars: 3
 };
 const DEFAULT_RING = color('#7c8cf8', { opacity: 0.4 });
 const DEFAULT_PAINT = {
     style: 'fill',
-    arrangement: 'curve',
     thickness: 4,
     foreground: '#7c8cf8',
     restingRing: { show: true, color: DEFAULT_RING }
@@ -170,8 +187,7 @@ function validatePaint(input) {
     const palette = paletteFrom(raw);
     const rawRing = asRecord(raw.restingRing);
     const out = {
-        style: enumFrom(raw.style, STYLES, DEFAULT_PAINT.style),
-        arrangement: enumFrom(raw.arrangement, ARRANGEMENTS, DEFAULT_PAINT.arrangement),
+        style: enumFrom(raw.style === 'smooth' ? 'fill' : raw.style, STYLES, DEFAULT_PAINT.style),
         thickness: numberIn(raw.thickness, DEFAULT_PAINT.thickness, 0.5, 64),
         foreground: colorInputField(raw.foreground, palette, ['foreground'], DEFAULT_PAINT.foreground),
         restingRing: {
@@ -192,7 +208,6 @@ function validatePaint(input) {
 function resolvePaint(paint) {
     return {
         style: paint.style,
-        arrangement: paint.arrangement,
         thickness: paint.thickness,
         foreground: resolveColor(paint.foreground, DEFAULT_PAINT.foreground),
         left: paint.left !== undefined ? resolveColor(paint.left, DEFAULT_PAINT.foreground) : null,
@@ -206,9 +221,11 @@ function resolvePaint(paint) {
 /**
  * Built-in `radial-spectrum` layer definition (cost `'low'`, anchors `center`/`fill`). Requests spectral bands via
  * `data: spectralViewData`, draws left/right stereo channels on the two halves of a circle with an optional resting
- * ring (curve modes only; bars/gapped ignore it), blends the channels across a smooth angular band at the top/bottom
- * joins, and asynchronously loads an optional URL cover image clipped to the same base radius beneath the traces,
- * following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and `RadialView`.
+ * ring (curve modes only; bars ignore it), blends the channels across a smooth angular band at the top/bottom joins,
+ * smooths curve styles (`fill`/`line`/`ghost`) with a monotone cubic curve, draws `bars` as gapped constant-width
+ * radial strokes using `thickness`, and asynchronously loads an optional URL cover image clipped to the same base
+ * radius beneath the traces, following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and
+ * `RadialView`.
  */
 export const radialDefinition = defineLayer({
     type: 'radial-spectrum',
@@ -267,7 +284,6 @@ export const radialDefinition = defineLayer({
             uThickness: { value: 4 },
             uMirror: { value: 1 },
             uStyle: { value: 0 },
-            uArrangement: { value: 0 },
             uShowRing: { value: 1 }
         });
         const mesh = quadMesh(material);
@@ -411,7 +427,6 @@ export const radialDefinition = defineLayer({
                 material.uniforms.uThickness.value = Math.max(0.5, paint.thickness);
                 material.uniforms.uMirror.value = params.mirror ? 1 : 0;
                 material.uniforms.uStyle.value = STYLE_INDEX[paint.style] ?? 0;
-                material.uniforms.uArrangement.value = paint.arrangement === 'gapped' ? 1 : 0;
                 material.uniforms.uShowRing.value = paint.restingRing.show ? 1 : 0;
                 updateFrameUniforms(coverMaterial, {
                     time: frame.time,

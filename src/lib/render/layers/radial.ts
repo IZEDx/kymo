@@ -25,6 +25,7 @@ import {
 import { asRenderer, quadMesh } from './helpers.js';
 import { coverFitScale, radialBaseRadius } from './cover.js';
 import { RADIAL_BAR_GAP, RADIAL_SEAM_WIDTH, RADIAL_T_INSET } from './radial-helpers.js';
+import { CURVE_GLSL } from './curve-smoothing.js';
 import {
 	asRecord,
 	booleanFrom,
@@ -37,6 +38,7 @@ import {
 const FRAGMENT = /* glsl */ `
 	${RAMP_GLSL}
 	${DATA_GLSL}
+	${CURVE_GLSL}
 	uniform sampler2D uLeft;
 	uniform sampler2D uRight;
 	uniform sampler2D uResting;
@@ -47,7 +49,6 @@ const FRAGMENT = /* glsl */ `
 	uniform float uThickness;
 	uniform float uMirror;
 	uniform float uStyle;
-	uniform float uArrangement;
 	uniform float uShowRing;
 	uniform float uOpacity;
 	uniform vec2 uSize;
@@ -80,9 +81,22 @@ const FRAGMENT = /* glsl */ `
 		return 0.5 + (halfSide > 0.5 ? 0.5 : -0.5) * radialSeamWeight(u);
 	}
 
-	float channelValue(float t, float sideMix) {
-		vec4 v = viewAt(uData, uDataWidth, t, 0.0);
+	float radialChannelPoint(float index, float sideMix) {
+		vec4 v = viewPoint(uData, uDataWidth, index, 0.0);
 		return mix(v.g, v.b, sideMix);
+	}
+
+	float radialCurveLevel(float t, float sideMix) {
+		float last = max(uDataWidth - 1.0, 0.0);
+		float pos = clamp(t, 0.0, 1.0) * last;
+		float i0 = floor(pos);
+		float s = pos - i0;
+		float i1 = min(i0 + 1.0, last);
+		float yPrev = radialChannelPoint(max(i0 - 1.0, 0.0), sideMix);
+		float y0 = radialChannelPoint(i0, sideMix);
+		float y1 = radialChannelPoint(i1, sideMix);
+		float yNext = radialChannelPoint(min(i1 + 1.0, last), sideMix);
+		return monotoneCubic(yPrev, y0, y1, yNext, s);
 	}
 
 	void main() {
@@ -110,7 +124,7 @@ const FRAGMENT = /* glsl */ `
 		float alpha = 0.0;
 		float aa = max(1.5 / minDim, 0.002);
 		int style = int(uStyle + 0.5);
-		bool bars = style == 4 || uArrangement > 0.5;
+		bool bars = style == 3;
 
 		if (bars) {
 			float bands = max(1.0, floor(uDataWidth));
@@ -118,23 +132,29 @@ const FRAGMENT = /* glsl */ `
 			float rawIdx = floor(bx);
 			float local = bx - rawIdx;
 			float idx = min(rawIdx, bands - 1.0);
-			vec4 bandSample = viewAt(uData, uDataWidth, (idx + 0.5) / bands, 0.0);
+			vec4 bandSample = viewPoint(uData, uDataWidth, idx, 0.0);
 			float level = clamp(mix(bandSample.g, bandSample.b, sideMix) * gain, 0.0, 1.0);
 			float outer = base + level * maxReach;
-			float angularMask = step(abs(local - 0.5), 0.5 - RADIAL_BAR_GAP * 0.5);
+			float bandSpan = max(bands * (1.0 - RADIAL_T_INSET), 0.0001);
+			float delta = abs(local - 0.5) / bandSpan * RADIAL_PI;
+			float perp = r * sin(min(delta, RADIAL_HALF_PI));
+			float halfWidth = max(uThickness * 0.5, 0.75) / minDim;
+			float slotHalf = (0.5 * (1.0 - RADIAL_BAR_GAP) / bandSpan) * RADIAL_PI;
+			float maxHalf = r * sin(min(slotHalf, RADIAL_HALF_PI));
+			float barHalf = min(halfWidth, maxHalf);
+			float angularMask = 1.0 - smoothstep(barHalf - aa, barHalf + aa, perp);
 			float radialMask = smoothstep(base - aa, base + aa, r) * (1.0 - smoothstep(outer - aa, outer + aa, r));
 			alpha = angularMask * radialMask * step(0.001, level) * sideColor.a;
 		} else {
-			float level = clamp(channelValue(t, sideMix) * gain, 0.0, 1.0);
+			float level = clamp(radialCurveLevel(t, sideMix) * gain, 0.0, 1.0);
 			float curveR = base + level * maxReach;
 			float halfWidth = max(uThickness * 0.5, 0.75) / minDim;
 			float lineMask = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(r - curveR));
 			float fillMask = smoothstep(base - aa, base + aa, r) * (1.0 - smoothstep(curveR - aa, curveR + aa, r));
 			fillMask *= step(0.001, level);
-			if (style == 2) alpha = lineMask;
-			else if (style == 3) alpha = fillMask * 0.35 + lineMask * 0.9;
-			else if (style == 1) alpha = max(fillMask * 0.9, lineMask);
-			else alpha = max(fillMask, lineMask * 0.45);
+			if (style == 1) alpha = lineMask;
+			else if (style == 2) alpha = fillMask * 0.35 + lineMask * 0.9;
+			else alpha = max(fillMask, lineMask);
 			alpha *= sideColor.a;
 
 			// Faint resting ring so silence still reads as a circle.
@@ -178,19 +198,15 @@ const COVER_FRAGMENT = /* glsl */ `
 `;
 
 /**
- * Rendering style for the radial curve. `fill` fills from the base radius to the curve plus an edge line; `smooth`
- * uses a stronger 90% fill merged with the line; `line` strokes only; `ghost` uses a faint 35% fill with a 90% line;
- * `bars` draws one radial bar per band with an 18% angular gap. `fill`, `smooth`, `line` and `ghost` all use
- * `thickness`; `bars` (and any layer with `arrangement: 'gapped'`) ignores `thickness` and `restingRing` and draws
- * bars instead.
+ * Rendering style for the radial spectrum. `fill` draws a full-opacity filled region from the base radius to the
+ * curve plus a full-opacity edge line; `line` strokes the smooth curve only; `ghost` draws a faint 35% fill with a
+ * 90% line; `bars` draws one constant-width radial stroke per band with an 18% angular slot gap, using `thickness`
+ * as the bar stroke width (capped so the slot gap remains). Curve styles (`fill`, `line`, `ghost`) trace a monotone
+ * cubic (Fritsch-Carlson) smooth curve through the band levels, preserving knots, peaks and valleys at their true
+ * values without overshoot, and use `thickness` for the curve stroke. Bars ignore `restingRing`; legacy
+ * `'smooth'` paint values validate as `'fill'` and a legacy `arrangement` key is ignored/dropped.
  */
-export type RadialStyle = 'fill' | 'smooth' | 'line' | 'ghost' | 'bars';
-
-/**
- * Radial drawing arrangement. `'curve'` draws the style's curve/line/fill around the circle; `'gapped'` forces the
- * segmented per-band bar layout (like `'bars'`) regardless of `style`, ignoring `thickness` and `restingRing`.
- */
-export type RadialArrangement = 'curve' | 'gapped';
+export type RadialStyle = 'fill' | 'line' | 'ghost' | 'bars';
 
 /**
  * Input paint for the `radial-spectrum` layer. Colors accept `ColorInput` and resolve to ramps; an optional
@@ -198,13 +214,12 @@ export type RadialArrangement = 'curve' | 'gapped';
  * `ring`/`background`/`foreground`), with explicit fields overriding palette roles.
  */
 export type RadialPaint = {
-	/** Shape style for curve mode; defaults to `'fill'`. `bars` or `arrangement: 'gapped'` force bar rendering. */
+	/** Shape style; defaults to `'fill'`. See {@link RadialStyle} for curve vs bar behavior. */
 	style: RadialStyle;
-	/** Curve vs forced-gapped bar arrangement; defaults to `'curve'`. */
-	arrangement: RadialArrangement;
 	/**
-	 * Curve stroke width in CSS pixels, validated to `0.5..64` (default `4`). Used as the line half-width around the
-	 * radial curve (minimum 0.75 px); ignored in bar/gapped rendering.
+	 * Stroke width in CSS pixels, validated to `0.5..64` (default `4`). For curve styles it is the line width around
+	 * the radial curve (minimum 0.75 px half-width); for `bars` it is the radial bar stroke width, capped at each
+	 * band slot's 18%-gap allowance so clear gaps remain between adjacent bars.
 	 */
 	thickness: number;
 	/**
@@ -226,9 +241,9 @@ export type RadialPaint = {
 	right?: ColorInput;
 	/** Optional semantic palette roles: `foreground`, `left`, `right` and `restingRing.color`. */
 	palette?: Palette;
-	/** Faint circle at the base radius so silence still reads as a dial (drawn only in curve modes, not bars/gapped). */
+	/** Faint circle at the base radius so silence still reads as a dial (drawn only in curve modes, not bars). */
 	restingRing: {
-		/** Whether the resting ring is drawn; defaults to `true`. Ignored when bars/gapped rendering is active. */
+		/** Whether the resting ring is drawn; defaults to `true`. Ignored in bars rendering. */
 		show: boolean;
 		/**
 		 * Ring color or gradient sampled at position 0 (flat roles use the first stop), default `#7c8cf8` at 40%
@@ -247,9 +262,7 @@ export type RadialPaint = {
 export type ResolvedRadialPaint = {
 	/** Validated style. */
 	style: RadialStyle;
-	/** Validated arrangement; `'gapped'` forces bar rendering. */
-	arrangement: RadialArrangement;
-	/** Validated curve stroke width in CSS pixels (`0.5..64`). */
+	/** Validated stroke width in CSS pixels (`0.5..64`). */
 	thickness: number;
 	/** Resolved fallback foreground ramp sampled by radial distance. */
 	foreground: ResolvedColor;
@@ -308,20 +321,17 @@ export type RadialParams = {
  */
 export type RadialView = SpectralView;
 
-const STYLES: readonly RadialStyle[] = ['fill', 'smooth', 'line', 'ghost', 'bars'];
-const ARRANGEMENTS: readonly RadialArrangement[] = ['curve', 'gapped'];
+const STYLES: readonly RadialStyle[] = ['fill', 'line', 'ghost', 'bars'];
 const STYLE_INDEX: Record<RadialStyle, number> = {
 	fill: 0,
-	smooth: 1,
-	line: 2,
-	ghost: 3,
-	bars: 4
+	line: 1,
+	ghost: 2,
+	bars: 3
 };
 const DEFAULT_RING = color('#7c8cf8', { opacity: 0.4 });
 
 const DEFAULT_PAINT: RadialPaint = {
 	style: 'fill',
-	arrangement: 'curve',
 	thickness: 4,
 	foreground: '#7c8cf8',
 	restingRing: { show: true, color: DEFAULT_RING }
@@ -332,8 +342,7 @@ function validatePaint(input: unknown): Partial<RadialPaint> {
 	const palette = paletteFrom(raw);
 	const rawRing = asRecord(raw.restingRing);
 	const out: Partial<RadialPaint> = {
-		style: enumFrom(raw.style, STYLES, DEFAULT_PAINT.style),
-		arrangement: enumFrom(raw.arrangement, ARRANGEMENTS, DEFAULT_PAINT.arrangement),
+		style: enumFrom(raw.style === 'smooth' ? 'fill' : raw.style, STYLES, DEFAULT_PAINT.style),
 		thickness: numberIn(raw.thickness, DEFAULT_PAINT.thickness, 0.5, 64),
 		foreground: colorInputField(
 			raw.foreground,
@@ -363,7 +372,6 @@ function validatePaint(input: unknown): Partial<RadialPaint> {
 function resolvePaint(paint: RadialPaint): ResolvedRadialPaint {
 	return {
 		style: paint.style,
-		arrangement: paint.arrangement,
 		thickness: paint.thickness,
 		foreground: resolveColor(paint.foreground, DEFAULT_PAINT.foreground),
 		left: paint.left !== undefined ? resolveColor(paint.left, DEFAULT_PAINT.foreground) : null,
@@ -379,9 +387,11 @@ function resolvePaint(paint: RadialPaint): ResolvedRadialPaint {
 /**
  * Built-in `radial-spectrum` layer definition (cost `'low'`, anchors `center`/`fill`). Requests spectral bands via
  * `data: spectralViewData`, draws left/right stereo channels on the two halves of a circle with an optional resting
- * ring (curve modes only; bars/gapped ignore it), blends the channels across a smooth angular band at the top/bottom
- * joins, and asynchronously loads an optional URL cover image clipped to the same base radius beneath the traces,
- * following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and `RadialView`.
+ * ring (curve modes only; bars ignore it), blends the channels across a smooth angular band at the top/bottom joins,
+ * smooths curve styles (`fill`/`line`/`ghost`) with a monotone cubic curve, draws `bars` as gapped constant-width
+ * radial strokes using `thickness`, and asynchronously loads an optional URL cover image clipped to the same base
+ * radius beneath the traces, following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and
+ * `RadialView`.
  */
 export const radialDefinition = defineLayer<
 	RadialParams,
@@ -453,7 +463,6 @@ export const radialDefinition = defineLayer<
 			uThickness: { value: 4 },
 			uMirror: { value: 1 },
 			uStyle: { value: 0 },
-			uArrangement: { value: 0 },
 			uShowRing: { value: 1 }
 		});
 		const mesh = quadMesh(material);
@@ -606,7 +615,6 @@ export const radialDefinition = defineLayer<
 				material.uniforms.uThickness.value = Math.max(0.5, paint.thickness);
 				material.uniforms.uMirror.value = params.mirror ? 1 : 0;
 				material.uniforms.uStyle.value = STYLE_INDEX[paint.style] ?? 0;
-				material.uniforms.uArrangement.value = paint.arrangement === 'gapped' ? 1 : 0;
 				material.uniforms.uShowRing.value = paint.restingRing.show ? 1 : 0;
 				updateFrameUniforms(coverMaterial, {
 					time: frame.time,

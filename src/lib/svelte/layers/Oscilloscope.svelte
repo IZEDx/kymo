@@ -29,7 +29,7 @@
 		params?: PartialConfig<OscilloscopeParams>;
 		/**
 		 * Partial oscilloscope paint merged over defaults; see `OscilloscopePaint`. Controls `style` (`'fill'`,
-		 * `'smooth'`, `'line'`, `'ghost'`), `thickness` (0.5..64, default 2), trace `color`, optional
+		 * `'line'`, `'ghost'`; legacy `'smooth'` validates as `'line'`), `thickness` (0.5..64, default 2), trace `color`, optional
 		 * `zeroLine` (`show` default true, `color`) and `palette` role fallbacks. Color inputs accept
 		 * `ColorInput`. Omitted/`undefined` uses defaults on creation and leaves the current paint unchanged on
 		 * updates; `{}` resets to defaults. Reactive objects update in place and reactions can target numeric

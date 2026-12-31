@@ -38,6 +38,7 @@ import {
 	type GridLayout
 } from '../grid.js';
 import { canvasKey, createGridCanvas, quadMesh } from './helpers.js';
+import { CURVE_GLSL } from './curve-smoothing.js';
 import {
 	asRecord,
 	booleanFrom,
@@ -50,6 +51,7 @@ import {
 const FRAGMENT = /* glsl */ `
 	${RAMP_GLSL}
 	${DATA_GLSL}
+	${CURVE_GLSL}
 	uniform sampler2D uForeground;
 	uniform sampler2D uPeak;
 	uniform sampler2D uData;
@@ -66,14 +68,27 @@ const FRAGMENT = /* glsl */ `
 		return rampAt(uForeground, t);
 	}
 
+	float spectrumCurve(float x) {
+		float last = max(uDataWidth - 1.0, 0.0);
+		float pos = clamp(x, 0.0, 1.0) * last;
+		float i0 = floor(pos);
+		float s = pos - i0;
+		float i1 = min(i0 + 1.0, last);
+		float yPrev = viewPoint(uData, uDataWidth, max(i0 - 1.0, 0.0), 0.0).r;
+		float y0 = viewPoint(uData, uDataWidth, i0, 0.0).r;
+		float y1 = viewPoint(uData, uDataWidth, i1, 0.0).r;
+		float yNext = viewPoint(uData, uDataWidth, min(i1 + 1.0, last), 0.0).r;
+		return monotoneCubic(yPrev, y0, y1, yNext, s);
+	}
+
 	void main() {
 		int style = int(uStyle + 0.5);
-		float level = clamp(viewAt(uData, uDataWidth, vUv.x, 0.0).r * uGain, 0.0, 1.0);
+		float level = clamp(spectrumCurve(vUv.x) * uGain, 0.0, 1.0);
 		vec4 base = styleColor(vUv.y);
 		vec3 col = base.rgb;
 		float alpha = 0.0;
 
-		if (style == 4) {
+		if (style == 3) {
 			float bars = max(1.0, floor(uDataWidth));
 			float bx = vUv.x * bars;
 			float idx = floor(bx);
@@ -88,10 +103,9 @@ const FRAGMENT = /* glsl */ `
 			float fillMask = 1.0 - smoothstep(level - aa, level + aa, vUv.y);
 			float lineHalf = max(uThickness * 0.5, 0.7) / max(uSize.y, 1.0);
 			float lineMask = 1.0 - smoothstep(lineHalf - aa, lineHalf + aa, abs(vUv.y - level));
-			if (style == 2) alpha = lineMask;
-			else if (style == 3) alpha = fillMask * 0.35 + lineMask * 0.9;
-			else if (style == 1) alpha = max(fillMask * 0.9, lineMask);
-			else alpha = max(fillMask, lineMask * 0.45);
+			if (style == 1) alpha = lineMask;
+			else if (style == 2) alpha = fillMask * 0.35 + lineMask * 0.9;
+			else alpha = max(fillMask, lineMask);
 			alpha *= step(0.002, level + lineMask * 0.02) * base.a;
 		}
 
@@ -112,12 +126,14 @@ const FRAGMENT = /* glsl */ `
 `;
 
 /**
- * Rendering style for the spectrum shape. `fill` draws a solid fill below the curve plus a thin edge line; `smooth`
- * draws a stronger 90% fill merged with the edge line; `line` draws the stroke only; `ghost` draws a faint 35% fill
- * with a 90% edge line; `bars` draws one vertical bar per analyzer band with a fixed 18% horizontal gap and ignores
- * `thickness`. Non-bar styles use `thickness` for the curve stroke and map the foreground gradient by plot height.
+ * Rendering style for the spectrum shape. `fill` draws a solid, full-opacity fill below the curve plus a full-opacity
+ * edge line; `line` draws the smooth stroke only; `ghost` draws a faint 35% fill with a 90% edge line; `bars` draws
+ * one vertical bar per analyzer band with a fixed 18% horizontal gap and ignores `thickness`. The curve-based styles
+ * (`fill`, `line`, `ghost`) trace a monotone cubic (Fritsch-Carlson) smooth curve through the band values, preserving
+ * knots, peaks and valleys without overshooting between samples; non-bar styles use `thickness` for the curve stroke
+ * and map the foreground gradient by plot height. Legacy `'smooth'` paint values validate as `'fill'`.
  */
-export type SpectrumStyle = 'fill' | 'smooth' | 'line' | 'ghost' | 'bars';
+export type SpectrumStyle = 'fill' | 'line' | 'ghost' | 'bars';
 
 /**
  * Input paint for the `spectrum` layer. Color-valued fields accept `ColorInput` and are resolved to ramps; an
@@ -259,13 +275,12 @@ export type SpectrumParams = {
  */
 export type SpectrumView = SpectralView;
 
-const STYLES: readonly SpectrumStyle[] = ['fill', 'smooth', 'line', 'ghost', 'bars'];
+const STYLES: readonly SpectrumStyle[] = ['fill', 'line', 'ghost', 'bars'];
 const STYLE_INDEX: Record<SpectrumStyle, number> = {
 	fill: 0,
-	smooth: 1,
-	line: 2,
-	ghost: 3,
-	bars: 4
+	line: 1,
+	ghost: 2,
+	bars: 3
 };
 
 const DB_LABEL_SIDES: readonly GridLabelSide[] = ['both', 'left', 'right', 'none'];
@@ -297,7 +312,7 @@ function validatePaint(input: unknown): Partial<SpectrumPaint> {
 	const rawPeaks = asRecord(raw.peaks);
 	const rawGrid = asRecord(raw.grid);
 	return {
-		style: enumFrom(raw.style, STYLES, DEFAULT_PAINT.style),
+		style: enumFrom(raw.style === 'smooth' ? 'fill' : raw.style, STYLES, DEFAULT_PAINT.style),
 		thickness: numberIn(raw.thickness, DEFAULT_PAINT.thickness, 0.5, 64),
 		foreground: colorInputField(
 			raw.foreground,
@@ -365,9 +380,10 @@ function resolvePaint(paint: SpectrumPaint): ResolvedSpectrumPaint {
 
 /**
  * Built-in `spectrum` layer definition (cost `'low'`, anchors `fill`/`bottom`/`center`). Requests characteristic
- * spectral bands through `data: spectralViewData`, draws band levels across the layer box in five styles, optionally
- * overlays peaks, and lays out/caches an inset log-frequency and dB scale grid in a high-DPI canvas. Owns
- * `SpectrumParams`, `SpectrumPaint` and `SpectrumView`.
+ * spectral bands through `data: spectralViewData`, draws band levels across the layer box in four styles (`fill`,
+ * `line`, `ghost` on a monotone cubic smooth curve plus `bars`), optionally overlays peaks, and lays out/caches an
+ * inset log-frequency and dB scale grid in a high-DPI canvas. Owns `SpectrumParams`, `SpectrumPaint` and
+ * `SpectrumView`.
  */
 export const spectrumDefinition = defineLayer<
 	SpectrumParams,

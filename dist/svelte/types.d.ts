@@ -634,7 +634,7 @@ export type { DebugCorner, DebugOptions, DebugRowKey, DebugRows, NormalizedDebug
 export type { OutlineInput, OutlineOptions, OutlineStyle, ResolvedOutline } from '../core/outline.js';
 export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from '../render/layers/spectrum.js';
-export type { RadialStyle, RadialArrangement, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from '../render/layers/radial.js';
+export type { RadialStyle, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from '../render/layers/radial.js';
 export type { OscilloscopeStyle, OscilloscopePaint, ResolvedOscilloscopePaint, OscilloscopeParams, OscilloscopeTriggerDirection, OscilloscopeTriggerParams, OscilloscopeView } from '../render/layers/oscilloscope.js';
 export type { LookaheadPeakChoice, LookaheadStyle, LookaheadPaint, ResolvedLookaheadPaint, LookaheadParams, LookaheadView } from '../render/layers/lookahead-waveform.js';
 export type { PsyscopeChannel, PsyscopeStyle, PsyscopePaint, ResolvedPsyscopePaint, PsyscopeParams, PsyscopeView } from '../render/layers/psyscope.js';

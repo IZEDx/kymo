@@ -85,6 +85,9 @@ const harness = {
 	setOrderId(id: string, orderId: OrderId): void {
 		handles.get(id)?.setConfig({ orderId });
 	},
+	setConfig(id: string, patch: Record<string, unknown>): void {
+		handles.get(id)?.setConfig(patch);
+	},
 	layerIds(): string[] {
 		return scene.layerIds;
 	},

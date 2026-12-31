@@ -11,7 +11,7 @@ type $$ComponentProps = Omit<WrapperLayerProps, 'params' | 'paint' | 'view'> & {
     params?: PartialConfig<SpectrumParams>;
     /**
      * Partial spectrum paint merged over defaults; see `SpectrumPaint`. Controls `style` (`'fill'`,
-     * `'smooth'`, `'line'`, `'ghost'`, `'bars'`), `thickness` (0.5..64, default 2), `foreground` ramp,
+     * `'line'`, `'ghost'`, `'bars'`; legacy `'smooth'` validates as `'fill'`), `thickness` (0.5..64, default 2), `foreground` ramp,
      * optional `peaks` (`show` default false, `color`), and optional frequency/level `grid` (`show` default
      * false, `labels`, `minor`, `color`, `labelColor`, `opacity`, `width` 0.5..4, `minorOpacity`, `dbStep`
      * 1..60 default 6, `dbLabels` `'both'`/`'left'`/`'right'`/`'none'`) drawn in an inset plot rectangle

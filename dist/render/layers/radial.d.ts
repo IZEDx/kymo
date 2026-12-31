@@ -1,31 +1,27 @@
 import { type ColorInput, type Palette, type ResolvedColor } from '../../core/paint.js';
 import { type SpectralView } from '../../core/bands.js';
 /**
- * Rendering style for the radial curve. `fill` fills from the base radius to the curve plus an edge line; `smooth`
- * uses a stronger 90% fill merged with the line; `line` strokes only; `ghost` uses a faint 35% fill with a 90% line;
- * `bars` draws one radial bar per band with an 18% angular gap. `fill`, `smooth`, `line` and `ghost` all use
- * `thickness`; `bars` (and any layer with `arrangement: 'gapped'`) ignores `thickness` and `restingRing` and draws
- * bars instead.
+ * Rendering style for the radial spectrum. `fill` draws a full-opacity filled region from the base radius to the
+ * curve plus a full-opacity edge line; `line` strokes the smooth curve only; `ghost` draws a faint 35% fill with a
+ * 90% line; `bars` draws one constant-width radial stroke per band with an 18% angular slot gap, using `thickness`
+ * as the bar stroke width (capped so the slot gap remains). Curve styles (`fill`, `line`, `ghost`) trace a monotone
+ * cubic (Fritsch-Carlson) smooth curve through the band levels, preserving knots, peaks and valleys at their true
+ * values without overshoot, and use `thickness` for the curve stroke. Bars ignore `restingRing`; legacy
+ * `'smooth'` paint values validate as `'fill'` and a legacy `arrangement` key is ignored/dropped.
  */
-export type RadialStyle = 'fill' | 'smooth' | 'line' | 'ghost' | 'bars';
-/**
- * Radial drawing arrangement. `'curve'` draws the style's curve/line/fill around the circle; `'gapped'` forces the
- * segmented per-band bar layout (like `'bars'`) regardless of `style`, ignoring `thickness` and `restingRing`.
- */
-export type RadialArrangement = 'curve' | 'gapped';
+export type RadialStyle = 'fill' | 'line' | 'ghost' | 'bars';
 /**
  * Input paint for the `radial-spectrum` layer. Colors accept `ColorInput` and resolve to ramps; an optional
  * `palette` supplies role fallbacks (`foreground`, `left`, `right`, `restingRing.color` ←
  * `ring`/`background`/`foreground`), with explicit fields overriding palette roles.
  */
 export type RadialPaint = {
-    /** Shape style for curve mode; defaults to `'fill'`. `bars` or `arrangement: 'gapped'` force bar rendering. */
+    /** Shape style; defaults to `'fill'`. See {@link RadialStyle} for curve vs bar behavior. */
     style: RadialStyle;
-    /** Curve vs forced-gapped bar arrangement; defaults to `'curve'`. */
-    arrangement: RadialArrangement;
     /**
-     * Curve stroke width in CSS pixels, validated to `0.5..64` (default `4`). Used as the line half-width around the
-     * radial curve (minimum 0.75 px); ignored in bar/gapped rendering.
+     * Stroke width in CSS pixels, validated to `0.5..64` (default `4`). For curve styles it is the line width around
+     * the radial curve (minimum 0.75 px half-width); for `bars` it is the radial bar stroke width, capped at each
+     * band slot's 18%-gap allowance so clear gaps remain between adjacent bars.
      */
     thickness: number;
     /**
@@ -47,9 +43,9 @@ export type RadialPaint = {
     right?: ColorInput;
     /** Optional semantic palette roles: `foreground`, `left`, `right` and `restingRing.color`. */
     palette?: Palette;
-    /** Faint circle at the base radius so silence still reads as a dial (drawn only in curve modes, not bars/gapped). */
+    /** Faint circle at the base radius so silence still reads as a dial (drawn only in curve modes, not bars). */
     restingRing: {
-        /** Whether the resting ring is drawn; defaults to `true`. Ignored when bars/gapped rendering is active. */
+        /** Whether the resting ring is drawn; defaults to `true`. Ignored in bars rendering. */
         show: boolean;
         /**
          * Ring color or gradient sampled at position 0 (flat roles use the first stop), default `#7c8cf8` at 40%
@@ -67,9 +63,7 @@ export type RadialPaint = {
 export type ResolvedRadialPaint = {
     /** Validated style. */
     style: RadialStyle;
-    /** Validated arrangement; `'gapped'` forces bar rendering. */
-    arrangement: RadialArrangement;
-    /** Validated curve stroke width in CSS pixels (`0.5..64`). */
+    /** Validated stroke width in CSS pixels (`0.5..64`). */
     thickness: number;
     /** Resolved fallback foreground ramp sampled by radial distance. */
     foreground: ResolvedColor;
@@ -128,8 +122,10 @@ export type RadialView = SpectralView;
 /**
  * Built-in `radial-spectrum` layer definition (cost `'low'`, anchors `center`/`fill`). Requests spectral bands via
  * `data: spectralViewData`, draws left/right stereo channels on the two halves of a circle with an optional resting
- * ring (curve modes only; bars/gapped ignore it), blends the channels across a smooth angular band at the top/bottom
- * joins, and asynchronously loads an optional URL cover image clipped to the same base radius beneath the traces,
- * following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and `RadialView`.
+ * ring (curve modes only; bars ignore it), blends the channels across a smooth angular band at the top/bottom joins,
+ * smooths curve styles (`fill`/`line`/`ghost`) with a monotone cubic curve, draws `bars` as gapped constant-width
+ * radial strokes using `thickness`, and asynchronously loads an optional URL cover image clipped to the same base
+ * radius beneath the traces, following the layer transform/effects. Owns `RadialParams`, `RadialPaint` and
+ * `RadialView`.
  */
 export declare const radialDefinition: import("../../index.js").LayerDefinition<RadialParams, RadialPaint, SpectralView, ResolvedRadialPaint>;

@@ -292,7 +292,7 @@ textures/images. Applications own `blob:` URLs and revoke them themselves. Pure 
   `TransPalette`, `RainbowPalette`, `EmberPalette`, `DefaultPalette`; see `src/lib/core/presets.ts` for all preset
   exports). Pure geometry/state helpers live beside their concern
   (`src/lib/core/trigger.ts`, `src/lib/core/beat-lock.ts`, `src/lib/render/ticks.ts`, `src/lib/render/grid.ts`,
-  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/radial-helpers.ts`,
+  `src/lib/render/layers/cover.ts`, `src/lib/render/layers/radial-helpers.ts`, `src/lib/render/layers/curve-smoothing.ts`,
   `src/lib/render/layers/image-fit.ts`, `src/lib/render/layers/lookahead-resample.ts`,
   `src/lib/render/layers/spatial-helpers.ts`,
   `src/lib/render/layers/level-helpers.ts`, `src/lib/render/layers/shape-helpers.ts`,

@@ -2,11 +2,7 @@ import * as THREE from 'three';
 import type { ViewReadings } from '../../src/lib/core/analyzer.js';
 import { resolveLayerPaint, resolveLayerParams } from '../../src/lib/core/layer.js';
 import { resolveTransform } from '../../src/lib/core/transform.js';
-import {
-	radialDefinition,
-	type RadialArrangement,
-	type RadialStyle
-} from '../../src/lib/render/layers/radial.js';
+import { radialDefinition, type RadialStyle } from '../../src/lib/render/layers/radial.js';
 
 const SIZE = 256;
 const CENTER = SIZE / 2;
@@ -17,8 +13,8 @@ const RIGHT_LEVEL = 0.9;
 
 type ProbeOptions = {
 	style: RadialStyle;
-	arrangement: RadialArrangement;
 	mirror?: boolean;
+	thickness?: number;
 };
 
 type Rgb = [number, number, number];
@@ -95,8 +91,7 @@ function makeFrame(options: ProbeOptions): RadialFrame {
 		}),
 		paint: resolveLayerPaint(radialDefinition.paint, {
 			style: options.style,
-			arrangement: options.arrangement,
-			thickness: 6,
+			thickness: options.thickness ?? 6,
 			left: '#00ff00',
 			right: '#ff0000',
 			restingRing: { show: false, color: '#000000' }

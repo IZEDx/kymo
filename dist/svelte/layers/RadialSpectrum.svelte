@@ -25,11 +25,11 @@
 		params?: PartialConfig<RadialParams>;
 		/**
 		 * Partial radial-spectrum paint merged over defaults; see `RadialPaint`. Controls `style` (`'fill'`,
-		 * `'smooth'`, `'line'`, `'ghost'`, `'bars'`), `arrangement` (`'curve'` default or `'gapped'` for
-		 * separate radial bars), `thickness` (0.5..64, default 4), `foreground` for both channels, optional
-		 * `left`/`right` channel colors (falling back to foreground when omitted), `restingRing` (`show` default
-		 * true, `color` drawing a faint reference ring at the base radius so silence still reads as a circle)
-		 * and `palette` role fallbacks. Colors accept
+		 * `'line'`, `'ghost'`, `'bars'`; legacy `'smooth'` validates as `'fill'` and legacy `arrangement` is
+		 * ignored), `thickness` (0.5..64, default 4; curve stroke width and radial bar stroke width capped to keep
+		 * each bar slot's 18% gap), `foreground` for both channels, optional `left`/`right` channel colors (falling
+		 * back to foreground when omitted), `restingRing` (`show` default true, `color` drawing a faint reference
+		 * ring at the base radius in curve modes so silence still reads as a circle) and `palette` role fallbacks. Colors accept
 		 * `ColorInput` and resolve to ramps. Omitted/`undefined` uses defaults on creation and leaves the current
 		 * paint unchanged on updates; `{}` resets to defaults. Reactive objects update in place and reactions can
 		 * target numeric `paint:<path>` leaves.

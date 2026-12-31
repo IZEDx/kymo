@@ -16,7 +16,7 @@ this convention and the project scripts are the guidance.
 - `bun run test:e2e` is Playwright Chromium against the prebuilt demo preview server (`build:demo` built once per
   head and reused; preview server started per worker, no dev server, no `reuseExistingServer`), with explicit serial
   `test.describe` blocks preserved and `workers: 2` benchmarked (`e2e/demo.e2e.ts`: 7.7m at 1 worker vs 5.5m at 2
-  workers). Its suite has 56 tests across 9 spec files. E2E budget: 8m (first measured clean run of the new setup:
+  workers). Its suite has 65 tests across 10 spec files. E2E budget: 8m (first measured clean run of the new setup:
   5.4m/323s wall, 5.3m Playwright, 56 passed, 2 workers on a quiet 4 vCPU/7.8 GiB software-WebGL host; stop and
   report beyond 12m or on a hang). Old 15m/22m baseline superseded.
 

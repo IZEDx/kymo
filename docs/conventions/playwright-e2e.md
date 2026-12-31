@@ -28,7 +28,7 @@ Do not install a second conflicting Playwright skill.
   schedule and gates are owned by [gate.md](gate.md). The static Pages
   build has its own check: `bun run check:pages` runs `scripts/check-pages.ts` against `build-pages/` under
   `/kymo/` for direct route deep links (including 301 trailing-slash redirects), fallback, navigation and every build
-  file. Demo routes use canonical trailing-slash URLs (`/spectrum/`, `/fullscreen/`, etc.).
+  file. Demo routes use canonical trailing-slash URLs (`/spectrum/`, `/radial/`, `/oscilloscope/`, `/fullscreen/`, etc.).
 - Every demo route runs inside the shared shell: sidebar `<nav aria-label="Demos">` with active state, a sticky
   `Audio player` region at the bottom of the sidebar containing the single hidden layout-owned `<audio>` (no native
   controls), track selector, accessible waveform seeker slider, previous/play-pause/next buttons and mute/volume
@@ -88,6 +88,12 @@ Do not install a second conflicting Playwright skill.
 - Playwright browser alignment: `@playwright/test` `^1.65.1` pins the matching Chromium revision in the persisted
   browser cache. Install it with `bunx playwright install chromium` when the preflight reports it missing; normal e2e
   runs never install browsers over the network. Kymo has no browser storage state or database to reset.
+- `e2e/visualizers.e2e.ts` uses the real-WebGL `curve-harness.html` fixture to verify monotone cubic smoothing
+  through knots/extrema without overshoot and genuine `fill` vs translucent `ghost`/`line` for spectrum, oscilloscope,
+  radial-spectrum and psyscope, radial bars' 18% slot gaps with `thickness`-driven width and gap cap, legacy persisted
+  `style: 'smooth'`/`arrangement` configs loading and updating through `Scene` plus `setConfig`, and demo controls on
+  `/spectrum/`, `/radial/` and `/oscilloscope/` exposing only the current styles (no `smooth`/`arrangement`).
+  `e2e/radial.e2e.ts` keeps the stereo seam continuity and bar seam-blend checks.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console
   errors. Pure DSP, analyzer, geometry, color/trigger/beat-lock and reaction math belongs in `bun test` unit tests
   instead.

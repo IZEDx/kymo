@@ -213,7 +213,7 @@ const scene = new Scene({
 const layer = scene.addLayer({
 	type: 'spectrum',
 	view: { minHz: 20, maxHz: 20000, bands: 128, weighting: 'a', smoothing: 0.5 },
-	paint: { style: 'smooth', palette: EmberPalette, grid: { show: true } },
+	paint: { style: 'fill', palette: EmberPalette, grid: { show: true } },
 	params: { gain: 1 }
 });
 layer.addReaction({
@@ -681,8 +681,8 @@ helpers live in `src/lib/svelte/waveform.ts`.
 
 ### Demo routes
 
-The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/fullscreen`, `/text`, `/image`,
-`/waveform`, `/psyscope`, `/spatial`, `/level` and an index at `/`. It is hosted at
+The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`,
+`/waveform`, `/psyscope`, `/spatial`, `/level` and an index at `/`; `/spectrum/`, `/radial/` and `/oscilloscope/` expose live style/thickness controls for the smoothed curve and bar modes. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
 for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell:
 a sidebar with home/overview and demo links (active state via `$app/state` `page.url.pathname`) and a sticky player at

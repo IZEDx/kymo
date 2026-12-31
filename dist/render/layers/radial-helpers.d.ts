@@ -55,3 +55,26 @@ export declare function radialBarSample(t: number, bandCount: number): RadialBar
  * `step(abs(local - 0.5), 0.5 - gap * 0.5)`.
  */
 export declare function radialBarMask(local: number, gap?: number): number;
+/**
+ * Angular offset in radians of a fractional band position `local` (`0..1`, `0.5` = band centre) from the bar's
+ * radial centreline in the layer's half-circle sweep; mirrors the shader's band-span math (`PI / (bands * (1 - inset))`
+ * per band). Non-finite inputs fall back deterministically.
+ */
+export declare function radialBarAngleOffset(local: number, bandCount: number, bandInset?: number): number;
+/**
+ * Maximum allowed angular half-width in radians for a radial bar inside its band slot after reserving `gap` (default
+ * `RADIAL_BAR_GAP = 0.18`) as an angular gap between adjacent bars.
+ */
+export declare function radialBarSlotHalfAngle(bandCount: number, gap?: number, bandInset?: number): number;
+/**
+ * Perpendicular distance from a radial bar's centreline at normalized radius `r` (`0..0.5`) for band-local position
+ * `local` (see {@link radialBarAngleOffset}); matches the shader's `r * sin(delta)` bar width mask.
+ */
+export declare function radialBarDistance(r: number, local: number, bandCount: number, bandInset?: number): number;
+/**
+ * Effective normalized half-width of a radial bar: the requested stroke half-width
+ * (`max(thicknessPx * 0.5, 0.75) / minDim`) capped at the band slot's gap-ready perpendicular half-width
+ * (`r * sin(slotHalfAngle)`). Increasing `thicknessPx` widens bars until the 18% angular slot gap is reached; it
+ * never closes the gap or overlaps adjacent bands.
+ */
+export declare function radialBarHalfWidth(r: number, thicknessPx: number, minDim: number, bandCount: number, gap?: number, bandInset?: number): number;

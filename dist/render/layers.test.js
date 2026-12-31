@@ -46,12 +46,15 @@ describe('built-in layer paint and view schemas', () => {
         expect(explicit.thickness).toBe(64);
         const invalid = resolveLayerPaint(spectrumDefinition.paint, { style: 'nope' });
         expect(invalid.style).toBe('fill');
+        const legacySmooth = resolveLayerPaint(spectrumDefinition.paint, { style: 'smooth' });
+        expect(legacySmooth.style).toBe('fill');
+        expect(legacySmooth).not.toHaveProperty('smooth');
         const view = resolveLayerView(spectrumDefinition.view, { bands: 64 });
         expect(view.bands).toBe(64);
         expect(view.minHz).toBe(20);
         expect(spectrumDefinition.data?.spectrum).toBeTypeOf('function');
     });
-    test('radial spectrum owns its style and arrangement instead of overwriting mode', () => {
+    test('radial spectrum owns its style and drops removed arrangement/smooth options', () => {
         expect(radialDefinition.paint?.defaults).not.toHaveProperty('width');
         expect(resolveLayerParams(radialDefinition, {})).toEqual({
             radius: 0.32,
@@ -60,10 +63,12 @@ describe('built-in layer paint and view schemas', () => {
         });
         const paint = resolveLayerPaint(radialDefinition.paint, {
             arrangement: 'gapped',
+            style: 'smooth',
             thickness: 6,
             foreground: { color: '#ff0000', hue: 10 }
         });
-        expect(paint.arrangement).toBe('gapped');
+        expect(paint.style).toBe('fill');
+        expect('arrangement' in paint).toBe(false);
         expect(paint.thickness).toBe(6);
         expect(paint.left).toBeNull();
         expect(paint.right).toBeNull();
@@ -316,11 +321,23 @@ describe('built-in layer paint and view schemas', () => {
         expect(textPaint.opacity).toBe(0.5);
         expect(textDefinition.params?.align?.options).toEqual(['left', 'center', 'right']);
     });
-    test('style aliases validate for oscilloscope and psyscope', () => {
-        for (const style of ['fill', 'smooth', 'line', 'ghost']) {
+    test('style values validate and removed smooth/arrangement options remain compatible', () => {
+        for (const style of ['fill', 'line', 'ghost']) {
             expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style }).style).toBe(style);
+            expect(resolveLayerPaint(radialDefinition.paint, { style }).style).toBe(style);
+            if (style !== 'ghost') {
+                expect(resolveLayerPaint(spectrumDefinition.paint, { style }).style).toBe(style);
+            }
+        }
+        for (const style of ['fill', 'smooth', 'line', 'ghost']) {
             expect(resolveLayerPaint(psyscopeDefinition.paint, { style }).style).toBe(style);
         }
+        expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style: 'smooth' }).style).toBe('line');
+        expect(resolveLayerPaint(radialDefinition.paint, { style: 'smooth' }).style).toBe('fill');
+        expect(resolveLayerPaint(radialDefinition.paint, {
+            style: 'bars',
+            arrangement: 'gapped'
+        })).not.toHaveProperty('arrangement');
         expect(resolveLayerPaint(oscilloscopeDefinition.paint, { style: 'bogus' }).style).toBe('fill');
         expect(resolveLayerPaint(psyscopeDefinition.paint, { style: 'bogus' }).style).toBe('fill');
     });

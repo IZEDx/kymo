@@ -266,6 +266,13 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   no DOM globals; wrappers/nested components/snippets keep document order by construction. Hosts reorder keyed
   components (rack top row = first component = bottom-most); no host order sync or `orderId` props are needed unless
   overriding. Internal `LayerOrderRegistry` lives in `src/lib/svelte/layer-order.svelte.ts`.
+- Visualizer curve styles: spectrum/radial/oscilloscope `fill`/`line`/`ghost` curves use shared monotone cubic smoothing
+  (`src/lib/render/layers/curve-smoothing.ts`, `CURVE_GLSL`; exact knots/extrema, no overshoot); `fill` is a genuine
+  solid region distinct from translucent `ghost`. Spectrum/radial/oscilloscope `smooth` and radial `arrangement` are
+  removed from types/defaults/controls (legacy `style: 'smooth'` validates to `fill` for spectrum/radial and `line`
+  for oscilloscope; radial `arrangement` is dropped). Radial `bars` uses `thickness` as gapped constant-width strokes
+  capped at the 18% angular slot gap and ignores `restingRing`; spectrum/radial `bars` ignore `thickness`. Demo routes
+  `/radial/` and `/oscilloscope/` complement `/spectrum/` for mode/thickness controls.
 - Per-layer effects are `blur` (`0..100` CSS px, default `0`), `hue` (degrees, default `0`), `brightness` (`-1..1`,
   default `0`, additive RGB after saturation) and `saturation` (`0..2`, default `1`, Rec.709 luma mix; `0` grayscale,
   `1` identity, `2` double). Non-identity effects activate the lazy composite; `effects:blur`/`hue`/`brightness`/
@@ -283,7 +290,7 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   with their layer schema types. The radial spectrum blends left/right channel levels and colour ramps across a
   smoothstep angular band at the top/bottom joins (shared 50/50 seam midpoint, stereo separation preserved away from
   the seam; pure `src/lib/render/layers/radial-helpers.ts` constants/formulas match the shader) while bars keep their
-  18% gaps with the same height blend.
+  18% gap-capped thickness strokes and the same height blend.
 - The docs checker ceiling is a deliberately generous guardrail (800 lines) shared by active specifications and long
   documents (no lower spec-specific limit; at least 500 lines); split or shorten long documents before tightening it
   rather than treating it as a target.

@@ -2,6 +2,8 @@ import { expect, test, type Page } from './fixtures';
 
 const demoRoutes = [
 	{ route: '/spectrum', label: 'Spectrum' },
+	{ route: '/radial', label: 'Radial' },
+	{ route: '/oscilloscope', label: 'Oscilloscope' },
 	{ route: '/fullscreen', label: 'Fullscreen' },
 	{ route: '/text', label: 'Text' },
 	{ route: '/image', label: 'Image' },
