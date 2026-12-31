@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const demoRoutes = [
 	{ route: '/spectrum', label: 'Spectrum' },
@@ -122,7 +122,7 @@ for (const { route, label } of demoRoutes) {
 			'page'
 		);
 		const audio = page.locator('audio');
-		await expect(audio).toHaveCount(1, { timeout: 60_000 });
+		await expect(audio).toHaveCount(1, { timeout: 120_000 });
 		await expect(audio).toHaveJSProperty('controls', false);
 		await expect(audio).toBeHidden();
 		const player = page.getByRole('region', { name: 'Audio player' });
@@ -136,18 +136,18 @@ for (const { route, label } of demoRoutes) {
 		await expect(player.getByRole('button', { name: 'Mute' })).toBeVisible();
 
 		const canvas = page.locator('canvas.kymo-canvas');
-		const canvasTimeout = route === '/waveform' || route === '/psyscope' ? 60_000 : 45_000;
+		const canvasTimeout = route === '/waveform' || route === '/psyscope' ? 120_000 : 45_000;
 		await expect(canvas).toBeVisible({ timeout: canvasTimeout });
 		if (route === '/waveform') {
 			await expect(page.locator('p.status')).toHaveText(
 				/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
-				{ timeout: 60_000 }
+				{ timeout: 120_000 }
 			);
 		}
 		if (route === '/psyscope') {
 			await expect(page.locator('p.status')).toHaveText(
 				/BPM \d+ - beat-synced rolling window/,
-				{ timeout: 60_000 }
+				{ timeout: 120_000 }
 			);
 		}
 		await expect(page.getByRole('link', { name: /back to demos/i })).toHaveCount(0);
@@ -212,7 +212,7 @@ test('fullscreen video layer load failure reports once and keeps the scene rende
 
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
 	const canvas = page.locator('canvas.kymo-canvas');
-	await expect(canvas).toBeVisible({ timeout: 60_000 });
+	await expect(canvas).toBeVisible({ timeout: 120_000 });
 	const kymoErrors = () =>
 		consoleErrors.filter((text) => text.includes('[kymo] scene frame error'));
 	await expect.poll(() => kymoErrors().length, { timeout: 30_000 }).toBe(1);
@@ -243,12 +243,12 @@ test('fullscreen LFO-driven brightness and saturation effects render after pre-a
 	const errors = collectErrors(page);
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
 	const canvas = page.locator('canvas.kymo-canvas');
-	await expect(canvas).toBeVisible({ timeout: 60_000 });
+	await expect(canvas).toBeVisible({ timeout: 120_000 });
 	const player = page.getByRole('region', { name: 'Audio player' });
 	await expect(player.getByRole('progressbar', { name: 'Pre-analysis progress' })).toHaveCount(
 		0,
 		{
-			timeout: 60_000
+			timeout: 120_000
 		}
 	);
 	await page.waitForTimeout(1200);
@@ -261,8 +261,8 @@ test('fullscreen LFO-driven brightness and saturation effects render after pre-a
 test('fullscreen canvas fills the content area beside the sidebar player', async ({ page }) => {
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
 	const canvas = page.locator('canvas.kymo-canvas');
-	await expect(canvas).toBeVisible({ timeout: 60_000 });
-	await expect(page.locator('audio')).toHaveCount(1, { timeout: 60_000 });
+	await expect(canvas).toBeVisible({ timeout: 120_000 });
+	await expect(page.locator('audio')).toHaveCount(1, { timeout: 120_000 });
 	await expect(page.getByRole('navigation', { name: 'Demos' })).toBeVisible();
 	const player = page.getByRole('region', { name: 'Audio player' });
 	await expect(player).toBeVisible();
@@ -338,9 +338,9 @@ test('sidebar navigation keeps one layout audio element and releases scenes', as
 				timeout: 45_000
 			});
 		} else {
-			await expect(page.locator('.stage')).toBeVisible({ timeout: 60_000 });
+			await expect(page.locator('.stage')).toBeVisible({ timeout: 120_000 });
 		}
-		await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+		await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 		await expect(page.locator('audio')).toHaveCount(1);
 		expect(await audioPersists(page)).toBe(true);
 		await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute(
@@ -395,10 +395,10 @@ test('sidebar navigation between demos releases scenes without console errors', 
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 45_000 });
 	await nav.getByRole('link', { name: 'Waveform', exact: true }).click();
 	await expect(page).toHaveURL('/waveform/');
-	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
-		{ timeout: 60_000 }
+		{ timeout: 120_000 }
 	);
 	await nav.getByRole('link', { name: 'Overview', exact: true }).click();
 	await expect(page).toHaveURL('/');
@@ -414,7 +414,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	const nav = page.getByRole('navigation', { name: 'Demos' });
 
 	await page.goto('/fullscreen', { waitUntil: 'domcontentloaded' });
-	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 	await expect(page.locator('body > video')).toHaveCount(1);
 	await page.waitForTimeout(800);
 	expect(await hasActiveWebGLContext(page)).toBe(true);
@@ -434,9 +434,9 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 	await nav.getByRole('link', { name: 'Psyscope', exact: true }).click();
 	await expect(page).toHaveURL('/psyscope/');
 	await expect(page.locator('p.status')).toHaveText(/BPM \d+ - beat-synced rolling window/, {
-		timeout: 60_000
+		timeout: 120_000
 	});
-	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 	await expect
 		.poll(async () =>
 			page.evaluate(() => {
@@ -477,7 +477,7 @@ test('fullscreen reaction tree tears down and remounts across demo navigation', 
 
 	await nav.getByRole('link', { name: 'Fullscreen', exact: true }).click();
 	await expect(page).toHaveURL('/fullscreen/');
-	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 	await expect(page.locator('body > video')).toHaveCount(1);
 	await expect
 		.poll(async () =>
@@ -565,7 +565,7 @@ test('waveform seeker seeks by pointer and keyboard and reflects playback positi
 	await page.goto('/spectrum', { waitUntil: 'domcontentloaded' });
 	const player = page.getByRole('region', { name: 'Audio player' });
 	const audio = page.locator('audio');
-	await expect(audio).toHaveCount(1, { timeout: 60_000 });
+	await expect(audio).toHaveCount(1, { timeout: 120_000 });
 	await page.waitForFunction(
 		() => {
 			const element = document.querySelector('audio');
@@ -577,7 +577,7 @@ test('waveform seeker seeks by pointer and keyboard and reflects playback positi
 			);
 		},
 		undefined,
-		{ timeout: 60_000 }
+		{ timeout: 120_000 }
 	);
 	const duration = await audio.evaluate((element) => (element as HTMLAudioElement).duration);
 	const slider = player.getByRole('slider', { name: 'Playback position' });
@@ -664,7 +664,7 @@ test('renders the default waveform buffered tier in the player and shows all fou
 	const player = page.getByRole('region', { name: 'Audio player' });
 	await expect(player.getByRole('combobox', { name: 'Buffered display' })).toHaveCount(0);
 	await expect(player.getByRole('slider', { name: 'Playback position' })).toBeVisible();
-	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 60_000 });
+	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 120_000 });
 	await expect(player.locator('.kymo-waveform-buffered-region')).toHaveCount(0);
 	await expect(player.locator('.kymo-waveform-buffer-line')).toHaveCount(0);
 
@@ -831,9 +831,9 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 	const player = page.getByRole('region', { name: 'Audio player' });
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
-		{ timeout: 60_000 }
+		{ timeout: 120_000 }
 	);
-	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 60_000 });
+	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 120_000 });
 	const initialPath = await player.locator('.kymo-waveform-muted path').getAttribute('d');
 	expect(initialPath?.length).toBeGreaterThan(0);
 
@@ -844,7 +844,7 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 	await expect(page.locator('audio')).toHaveAttribute('src', '/tracks/worth_it.m4a');
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
-		{ timeout: 60_000 }
+		{ timeout: 120_000 }
 	);
 	await expect
 		.poll(
@@ -852,7 +852,7 @@ test('switching tracks refreshes pre-analysis and waveform on a visualization pa
 				const path = await player.locator('.kymo-waveform-muted path').getAttribute('d');
 				return path !== null && path.length > 0 && path !== initialPath;
 			},
-			{ timeout: 60_000 }
+			{ timeout: 120_000 }
 		)
 		.toBe(true);
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible();
@@ -902,7 +902,7 @@ test('demo player waveform uses preAnalysis.waveform with a dynamic non-saturate
 	const select = player.getByRole('combobox', { name: 'Track' });
 	const status = page.locator('p.status');
 	const pathLocator = player.locator('.kymo-waveform-muted path');
-	await expect(pathLocator).toHaveCount(1, { timeout: 60_000 });
+	await expect(pathLocator).toHaveCount(1, { timeout: 120_000 });
 	let previousPath = await pathLocator.getAttribute('d');
 
 	for (const track of tracks) {
@@ -921,13 +921,13 @@ test('demo player waveform uses preAnalysis.waveform with a dynamic non-saturate
 							/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/.test(statusText ?? '')
 						);
 					},
-					{ timeout: 60_000 }
+					{ timeout: 120_000 }
 				)
 				.toBe(true);
 			previousPath = await pathLocator.getAttribute('d');
 		}
 		await expect(status).toHaveText(/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/, {
-			timeout: 60_000
+			timeout: 120_000
 		});
 		const d = await pathLocator.getAttribute('d');
 		expect(d).not.toBeNull();
@@ -1026,7 +1026,7 @@ test('demo stays responsive while pre-analysis runs and renders the waveform', a
 	expect(waitAfter.ticks).toBeGreaterThan(waitBefore.ticks + 5);
 
 	await expect(status).toHaveText(/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/, {
-		timeout: 60_000
+		timeout: 120_000
 	});
 	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 30_000 });
 	await expect(player.locator('.kymo-waveform-muted path')).toHaveCount(1, { timeout: 30_000 });
@@ -1218,10 +1218,10 @@ test('local file selection plays through the shared player, seeks and revokes it
 		.getByRole('link', { name: 'Waveform', exact: true })
 		.click();
 	await expect(page).toHaveURL('/waveform/');
-	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 60_000 });
+	await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 120_000 });
 	await expect(page.locator('p.status')).toHaveText(
 		/BPM \d+ - [A-G][#b]? (major|minor) - \d+ onsets/,
-		{ timeout: 60_000 }
+		{ timeout: 120_000 }
 	);
 	await expect(
 		player.getByRole('combobox', { name: 'Track' }).locator('option:checked')

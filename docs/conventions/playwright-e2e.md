@@ -10,8 +10,16 @@ Do not install a second conflicting Playwright skill.
 
 ## House rules
 
-- `playwright.config.ts` owns the web server lifecycle (`bun run build:demo && bun run preview` on port 4173 from
-  `.svelte-kit/output`) and matches `**/*.e2e.{ts,js}`. Tests must not depend on a developer's already-running server.
+- `playwright.config.ts` sets `workers: 2`, `fullyParallel: true`, `timeout: 150_000`, a Chromium-only project and
+  `trace: 'retain-on-failure'`, and matches `**/*.e2e.{ts,js}`. Explicit
+  `test.describe.configure({ mode: 'serial' })` blocks stay serial. Specs import `test`/`expect` from `e2e/fixtures.ts`:
+  a worker-scoped fixture starts a fresh production preview for each worker with
+  `bun run preview -- --host 127.0.0.1 --port <ephemeral-port> --strictPort --bypass-lock` from `.svelte-kit/output`,
+  sets `baseURL` to that worker's origin and stops the server on worker teardown. Servers are never reused; tests must
+  not depend on a developer's already-running server. Build the local demo once per head with `bun run build:demo`
+  (part of `bun run verify`); e2e never builds inside the server lifecycle. `bun run test:e2e` runs
+  `scripts/e2e-preflight.ts` first: it fails fast with the Chromium install command when the Playwright browser is
+  missing and rejects a missing or stale demo build stamped by `scripts/demo-build.ts`.
 - Test user-visible outcomes through accessible roles, labels and text. Use a test id only where no accessible
   identity exists. Do not damage markup just to make selection easier.
 - Kymo has no database or server-side fixture data. Audio fixtures live in `static/` when supplied by the project or
@@ -72,8 +80,14 @@ Do not install a second conflicting Playwright skill.
   above/below the shape by pixel probes, relative radial swaps change output, debug 3D changes and restores the preset
   stack pixel-identically, and dedicated 3D overlaps keep effect composites and direct layers in sorted order with zero
   console/page errors.
-- Capture a trace on failure, keep artifacts local (`test-results`, `playwright-report` are ignored), and do not
-  upload them unless the project adds CI.
+- Capture a trace on failure with `trace: 'retain-on-failure'` and keep artifacts local (`test-results`,
+  `playwright-report` are ignored); do not upload them unless the project adds CI. Measured on the canvas-heavy
+  `e2e/debug-outline.e2e.ts` subset (3 tests, 2 workers): `--trace=off` median 37.6s versus `retain-on-failure` median
+  49.1s (~31% overhead). Kymo deliberately keeps `retain-on-failure` with no automatic retries so a first failure
+  always leaves a usable trace (measured deviation recorded here per [gate.md](gate.md)).
+- Playwright browser alignment: `@playwright/test` `^1.65.1` pins the matching Chromium revision in the persisted
+  browser cache. Install it with `bunx playwright install chromium` when the preflight reports it missing; normal e2e
+  runs never install browsers over the network. Kymo has no browser storage state or database to reset.
 - Real WebGL smoke tests cover canvas boot, scene/layer mounting, context release on unmount and absence of console
   errors. Pure DSP, analyzer, geometry, color/trigger/beat-lock and reaction math belongs in `bun test` unit tests
   instead.

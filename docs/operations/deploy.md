@@ -12,9 +12,10 @@ Playwright, so there is no third demo output directory.
   validated by `publint` through `prepack`. It is tracked on `main` for now so consumers can install directly from
   GitHub; commit deterministic `dist/` alongside library source changes and never hand-edit it. `prepack` remains the
   npm publish path, and the `files` whitelist excludes `dist` test modules from npm tarballs.
-- `.svelte-kit/output`: SvelteKit's internal build/preview cache. `bun run build:demo` builds the local demo at the
-  root base path (`paths.base = ''`) there; `bun run preview` and `bun run test:e2e` serve it without writing a static
-  site copy.
+- `.svelte-kit/output`: SvelteKit's internal build/preview cache. `bun run build:demo` builds and stamps the local
+  demo at the root base path (`paths.base = ''`) there; `bun run preview` and `bun run test:e2e` serve it without
+  writing a static site copy. The e2e preflight rejects a missing or stale demo build, and each Playwright worker
+  starts its own preview server on an ephemeral loopback port.
 - `build-pages/`: the deployable static Pages site, built by `@sveltejs/adapter-static` with `paths.base = '/kymo'`.
   It is ignored by Git and published only to `gh-pages`. Every route is a trailing-slash directory containing
   `index.html` plus the shared `404.html` fallback and static media.
@@ -57,8 +58,8 @@ owns the shared route list, required-file checks and artifact verification used 
 
 ## Deploying to GitHub Pages
 
-Publishing is the finalization gate: run the full-suite `bun run test:e2e`, the final-head `bun run verify` and
-`bun run check:pages` per [gate.md](../conventions/gate.md) before `bun run deploy:pages`.
+Publishing is the finalization gate: run the full-suite `bun run test:e2e` once at the final deploy head, the
+final-head `bun run verify` and `bun run check:pages` per [gate.md](../conventions/gate.md) before `bun run deploy:pages`.
 
 `bun run deploy:pages` runs `scripts/deploy-pages.ts`. It builds `build-pages/`, verifies the shared artifact
 requirements (`index.html`, `404.html`, `.nojekyll`, route index shells, `_app/immutable/` assets, video/image files

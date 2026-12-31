@@ -44,7 +44,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "bun run build:demo && bun run prepack",
-		"build:demo": "vite build",
+		"build:demo": "bun scripts/build-demo.ts",
 		"build:pages": "vite build --mode pages",
 		"preview": "vite preview",
 		"preview:pages": "bun scripts/preview-pages.ts",
@@ -58,7 +58,7 @@
 		"format:check": "bun fmt --check",
 		"docs:check": "bun scripts/check-docs.ts",
 		"test:unit": "bun test --isolate --pass-with-no-tests --path-ignore-patterns=dist",
-		"test:e2e": "bunx --bun --no-install playwright test",
+		"test:e2e": "bun scripts/e2e-preflight.ts && bunx --bun --no-install playwright test",
 		"check:pages": "bun run build:pages && bun scripts/check-pages.ts",
 		"verify": "bun run check && bun run lint && bun run format:check && bun run docs:check && bun run test:unit && bun run build",
 		"bench": "bun scripts/bench.ts"

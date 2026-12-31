@@ -41,12 +41,15 @@ const scene = new Scene({
 	autoStart: false,
 	pixelRatio: 1
 });
+// Fixed reusable frame timestamp at least one second after construction so the first manual frame always gets a
+// positive clamped dt (reaction attack/release envelopes initialize deterministically) while later calls keep dt 0.
+const frameNow = performance.now() / 1000 + 1;
 
 type LayerConfig = Record<string, unknown> & { type: string; id?: string; orderId?: OrderId };
 const handles = new Map<string, LayerHandle>();
 
 function readPixel(x: number, y: number): [number, number, number, number] {
-	scene.frame(1);
+	scene.frame(frameNow);
 	const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
 	if (!gl) throw new Error('Missing WebGL context');
 	const ratioX = canvas.width / WIDTH;
@@ -89,7 +92,7 @@ const harness = {
 		return readPixel(x, y);
 	},
 	pixels(points: Array<[number, number]>): Array<[number, number, number, number]> {
-		scene.frame(1);
+		scene.frame(frameNow);
 		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
 		if (!gl) throw new Error('Missing WebGL context');
 		const out = new Uint8Array(canvas.width * canvas.height * 4);
@@ -112,7 +115,7 @@ const harness = {
 		});
 	},
 	snapshot(): [number, number, number, number][] {
-		scene.frame(1);
+		scene.frame(frameNow);
 		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
 		if (!gl) throw new Error('Missing WebGL context');
 		const out = new Uint8Array(canvas.width * canvas.height * 4);

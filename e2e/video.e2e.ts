@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ let viteServer: ViteDevServer;
 let baseUrl = '';
 let cacheDir = '';
 
-async function readCalls(page: import('@playwright/test').Page): Promise<VideoCall[]> {
+async function readCalls(page: import('./fixtures').Page): Promise<VideoCall[]> {
 	return page.evaluate(() => {
 		const registry = globalThis as { __kymoVideoHarness?: HarnessApi };
 		return registry.__kymoVideoHarness?.calls() ?? [];
@@ -39,7 +39,7 @@ async function readCalls(page: import('@playwright/test').Page): Promise<VideoCa
 }
 
 async function callHarness(
-	page: import('@playwright/test').Page,
+	page: import('./fixtures').Page,
 	method: 'setSrc' | 'setParams' | 'setPaint' | 'setTransform',
 	value: string | Record<string, unknown> | undefined
 ): Promise<void> {
@@ -55,7 +55,7 @@ async function callHarness(
 }
 
 async function waitForCall(
-	page: import('@playwright/test').Page,
+	page: import('./fixtures').Page,
 	method: VideoCall['method']
 ): Promise<VideoCall> {
 	await expect

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,7 +54,6 @@ const SHAPE_PROBES: Array<[number, number]> = [];
 for (let x = 124; x <= 196; x += 4) {
 	for (let y = 94; y <= 146; y += 4) SHAPE_PROBES.push([x, y]);
 }
-const demoBase = 'http://127.0.0.1:4173';
 const STORAGE_KEY = 'kymo.debug.layers3d';
 let viteServer: ViteDevServer;
 let fixtureBase = '';
@@ -720,7 +719,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			if (message.type() === 'error') errors.push(`console: ${message.text()}`);
 		});
 
-		await page.goto(`${demoBase}/level/`, { waitUntil: 'domcontentloaded' });
+		await page.goto('/level/', { waitUntil: 'domcontentloaded' });
 		await expect(page.locator('canvas.kymo-canvas')).toBeVisible({ timeout: 45_000 });
 		await page.evaluate((key) => localStorage.removeItem(key), STORAGE_KEY);
 		await page.reload({ waitUntil: 'domcontentloaded' });

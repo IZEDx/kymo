@@ -124,8 +124,15 @@ peaks remain backlog extensions via the documented seams.
   normal `dev`/`build:demo`/`preview`/`e2e`/library builds and becomes `/kymo` only in Vite `pages` mode
   (`bun run build:pages`). Local demo builds (`bun run build:demo`, also run by `bun run build`) have no static
   output directory and are served from
-  `.svelte-kit/output` by `vite preview`; Pages builds write `build-pages/` and skip `prepack`, keeping library
-  `dist/` output separate. `src/routes/+layout.ts` sets `trailingSlash = 'always'`; Pages routes are
+  `.svelte-kit/output` by `vite preview`; `scripts/demo-build.ts` stamps the build inputs so
+  `scripts/e2e-preflight.ts` fails fast on a missing or stale build before Playwright starts. E2E never builds inside
+  its server lifecycle: `bun run test:e2e` uses the prebuilt demo build (built once per head, reused from `verify`),
+  Playwright `workers: 2`/`fullyParallel: true` with explicit serial `test.describe` blocks preserved, Chromium only
+  and `trace: 'retain-on-failure'`. Specs import `test`/`expect` from `e2e/fixtures.ts`, whose worker-scoped fixture
+  starts a fresh `vite preview` per worker on an ephemeral loopback port and never reuses a running server
+  (`--bypass-lock` allows parallel previews), setting `baseURL`; there is no dev server. `src/routes/page.svelte.e2e.ts`
+  and all `e2e/*.e2e.ts` specs import the fixture. Pages builds write `build-pages/` and skip `prepack`, keeping
+  library `dist/` output separate. `src/routes/+layout.ts` sets `trailingSlash = 'always'`; Pages routes are
   `<route>/index.html` directories so static hosts serve `/kymo/<route>/` directly and redirect `/kymo/<route>` with
   301, while unknown paths use `404.html`. `bun run check:pages` uses the same static semantics through
   `scripts/preview-pages.ts` and verifies direct deep links, redirects, fallback, navigation and files under `/kymo/`;

@@ -74,33 +74,33 @@ path after switching back.
 
 Use Bun for everything (`bun`, `bunx`, `bun run`).
 
-| Command                                   | Purpose                                                                                   |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `bun run dev`                             | Start the SvelteKit demo server.                                                          |
-| `bun run build`                           | Build the local demo and package the library (`svelte-package` + `publint` into `dist/`). |
-| `bun run build:demo`                      | Build the local demo at `/` for `preview`/e2e in `.svelte-kit/output` (no static copy).   |
-| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.                   |
-| `bun run preview`                         | Preview the locally built demo from `.svelte-kit/output`.                                 |
-| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                            |
-| `bun run check:pages`                     | Build and verify direct Pages deep links, redirects, fallback and assets under `/kymo/`.  |
-| `bun run deploy:pages`                    | Build, verify and force-update the orphan `gh-pages` branch with `build-pages/`.          |
-| `bun run check`                           | Run `svelte-check`.                                                                       |
-| `bun run lint`                            | Run ESLint, including the package boundary rules.                                         |
-| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                                |
-| `bun run docs:check`                      | Run the documentation checker.                                                            |
-| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                                      |
-| `bun run test:e2e`                        | Run Playwright browser tests (install Chromium once if missing).                          |
-| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                                      |
-| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                         |
+| Command                                   | Purpose                                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `bun run dev`                             | Start the SvelteKit demo server.                                                           |
+| `bun run build`                           | Build the local demo and package the library (`svelte-package` + `publint` into `dist/`).  |
+| `bun run build:demo`                      | Build and stamp the local demo for `preview`/e2e in `.svelte-kit/output` (no static copy). |
+| `bun run build:pages`                     | Build the static GitHub Pages demo at base `/kymo` into `build-pages/`.                    |
+| `bun run preview`                         | Preview the locally built demo from `.svelte-kit/output`.                                  |
+| `bun run preview:pages`                   | Serve `build-pages/` locally at `http://127.0.0.1:4174/kymo/`.                             |
+| `bun run check:pages`                     | Build and verify direct Pages deep links, redirects, fallback and assets under `/kymo/`.   |
+| `bun run deploy:pages`                    | Build, verify and force-update the orphan `gh-pages` branch with `build-pages/`.           |
+| `bun run check`                           | Run `svelte-check`.                                                                        |
+| `bun run lint`                            | Run ESLint, including the package boundary rules.                                          |
+| `bun run format` / `bun run format:check` | Format or check formatting with `bun fmt`.                                                 |
+| `bun run docs:check`                      | Run the documentation checker.                                                             |
+| `bun run test:unit`                       | Run Bun unit tests with `--isolate`.                                                       |
+| `bun run test:e2e`                        | Run Playwright Chromium tests against per-worker previews (build demo once first).         |
+| `bun run bench`                           | Run `mitata` benchmarks (not part of the fast gate).                                       |
+| `bun run verify`                          | Type check, lint, format check, docs check, unit tests and build.                          |
 
-`bun run test:e2e` is separate from `verify` because it starts the built preview server and runs Chromium; its
-schedule and gates are owned by [docs/conventions/gate.md](docs/conventions/gate.md). Run `bun run check:pages` when
-changing the static Pages build, base path or demo static assets. `bun run deploy:pages` builds, verifies and
-force-updates only the orphan `gh-pages` branch with `build-pages/`; see [docs/operations/deploy.md](docs/operations/deploy.md).
-Library output (`dist/`, tracked on `main` for now) and the static Pages demo (`build-pages/`, ignored and deployed
-only to `gh-pages`) are separate artifacts; the local demo is served from `.svelte-kit/output` by `vite preview`. The
-Pages site uses trailing-slash route directories (`route/index.html`); direct links such as
-`https://izedx.github.io/kymo/fullscreen` redirect to `/kymo/fullscreen/`.
+`bun run test:e2e` is separate from `verify`: it runs Playwright Chromium against a production preview server per
+worker from the local demo build; schedule and gates are owned by [docs/conventions/gate.md](docs/conventions/gate.md).
+Build the demo once per head with `bun run build:demo` (or `bun run verify`): the preflight rejects a missing or stale
+build and prints the Chromium install command (`bunx playwright install chromium`) when the browser is missing. Run
+`bun run check:pages` for Pages build changes; `bun run deploy:pages` builds, verifies and force-updates only the
+orphan `gh-pages` branch with `build-pages/` (see [docs/operations/deploy.md](docs/operations/deploy.md)). Local demo
+builds serve from `.svelte-kit/output` via `vite preview`; Pages routes use trailing-slash `route/index.html`
+directories and bare deep links redirect (for example `/kymo/fullscreen` to `/kymo/fullscreen/`).
 
 ## Quick usage
 
