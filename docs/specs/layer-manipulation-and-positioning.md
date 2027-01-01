@@ -1,10 +1,9 @@
 # Layer manipulation and positioning
 
 This is an active **design specification** for the next round after Kymo `f9a66b6` and QDD `dfabd9f`. It is **not
-implemented**. Emma's answers to the fifteen pre-specification questions are recorded here as decided behaviour and
-chosen API shapes, with rationale where it helps; the remaining genuine ambiguities are listed under "Open questions
-for Emma" at the end. Current behaviour is described in `docs/architecture.md`, `docs/extending.md` and the source
-files named below.
+implemented** yet. Emma's answers to the pre-specification questions and the seven follow-up questions are recorded
+here as decided behaviour and chosen API shapes; there are no remaining open questions. Current behaviour is
+described in `docs/architecture.md`, `docs/extending.md` and the source files named below.
 
 ## Problem and desired outcome
 
@@ -173,11 +172,9 @@ QDD's placement/serialization surfaces:
 
 ### Transform shape, units and defaults
 
-The placement is an absolute box anchored at one of the nine 3x3 point anchors. Model shape (proposed public names;
-exact serialization is an open question, but the semantics are decided):
+The placement is an absolute box anchored at one of the nine 3x3 point anchors. Decided public shape:
 
 ```ts
-// Proposed public shape; the model and units are decided, exact names/serialization in open question 3/4.
 type PointAnchor =
 	| 'topLeft'
 	| 'topCenter'
@@ -189,90 +186,129 @@ type PointAnchor =
 	| 'bottomCenter'
 	| 'bottomRight';
 
-// Number = CSS pixels; percentage string = percent of scene width (x/width) or height (y/height).
-type Length = number | `${number}%`;
+// Number = CSS pixels; percentage string = percent of the scene axis (px strings are normalized on input).
+type Length = number | `${number}%` | `${number}px`;
 
 type Transform = {
 	anchor?: PointAnchor; // selects origin, positioning reference and growth direction; default 'center'
-	x?: Length; // offset of the layer's anchor point from the scene reference point; default 0 (px)
-	y?: Length; // same on the vertical axis; default 0 (px)
-	width?: Length; // box width; default '100%'
-	height?: Length; // box height; default '100%'
-	rotation?: number; // degrees, positive clockwise, always around the box centre; default 0
+	x?: Length; // inward-positive offset of the layer's anchor point from the scene reference point; default 0
+	y?: Length; // inward-positive vertical offset; default 0
+	width?: Length; // free-layer box width; default '100%'
+	height?: Length; // free-layer box height; default '100%'
+	size?: Length; // locked-dimension square side (replaces width/height); default '100%'
+	rotation?: number; // degrees, positive clockwise around the box centre; default 0
 	mirror?: boolean | { x?: boolean; y?: boolean }; // around the box centre; default false
 	opacity?: number; // 0..1; default 1
 	blend?: BlendMode; // default 'normal'
 };
 ```
 
-Units are mixed per field: each of `x`, `y`, `width`, `height` is independently px or %. Percent bases are scene
-dimensions: `x` and `width` percentages resolve against scene width, `y` and `height` percentages against scene
-height. Pixel lengths stay fixed when the scene resizes; percent lengths track the scene size. `scale`, `offset`
-and the fractional preset boxes are removed from the model. Mirror is stored as explicit flags, not folded into a
-signed scale factor.
+Units are mixed per field: each of `x`, `y`, `width`, `height` and `size` is independently px or %. Percent bases are
+scene dimensions: `x` and `width` percentages resolve against scene width, `y` and `height` percentages against
+scene height; for locked-dimension layers `size` percentages resolve against `min(sceneWidth, sceneHeight)`. Pixel
+lengths stay fixed when the scene resizes; percent lengths track the scene size. `scale`, `offset` and the
+fractional preset boxes are removed from the model. Mirror is stored as explicit flags, not folded into a signed
+scale factor. Free layers carry `width`/`height` and ignore/drop `size`; locked-dimension layers carry `size` and
+ignore/drop `width`/`height` (normalization uses the definition's `lockedDimensions` flag). Derived percentage
+values are rounded to at most 3 decimals; all resolved box dimensions clamp to a minimum of 1 CSS px. Length
+parsing/normalization accepts finite numbers (CSS px), `'N%'` strings and `'Npx'` strings (normalized to a number);
+non-finite or unparseable input falls back to the field default.
 
 `DEFAULT_TRANSFORM` is `anchor: 'center'`, `x: 0`, `y: 0`, `width: '100%'`, `height: '100%'`, rotation `0`, no
-mirror, opacity `1`, blend `'normal'`, which fills the scene exactly. `fill` is removed as an anchor: the same
-full-scene placement is any anchor with `x = 0`, `y = 0`, `width = 100%`, `height = 100%` (centre is the default
-and most natural for scaling around the centre).
+mirror, opacity `1`, blend `'normal'`, which fills the scene exactly. Locked layers default to `anchor: 'center'`,
+`x: 0`, `y: 0`, `size: '100%'`, resolving to the largest centered square (`min(sceneWidth, sceneHeight)`), which
+gives radial/goniometer the same visible circle as their old `fill` box. `fill` is removed as an anchor: the same
+full-scene placement is `width: 100%`, `height: 100%` with `x = 0`, `y = 0` (centre is the default and most natural
+for scaling around the centre). `point` helper `anchorPoint(anchor)` returns fractional `{ x, y }` in `{ 0, 0.5, 1 }`;
+`switchAnchor(transform, anchor)` keeps `width`/`height` or `size` and resets `x`/`y` to `0`. A raw anchor change
+with non-zero offsets reinterprets those offsets inward from the new anchor.
 
-### Anchor semantics
+### Anchor semantics and the inward-positive sign convention
 
 The anchor selects the scene reference point, the matching layer anchor point and which way width and height grow
-from that point. It is not a preset box and does not scale the layer; size comes only from `width`/`height`.
+from that point. It is not a preset box and does not scale the layer; size comes only from `width`/`height` (or
+`size`). Decided canonical nine anchors; `fill`, `top`, `bottom`, `left`, `right` are removed (legacy names exist
+only in QDD migration), and unknown runtime anchors fall back to `'center'`.
 
-| Anchor         | Scene reference point | Layer anchor point | Width grows | Height grows |
-| -------------- | --------------------- | ------------------ | ----------- | ------------ |
-| `topLeft`      | top-left              | top-left           | right       | down         |
-| `topCenter`    | top-centre            | top-centre         | both        | down         |
-| `topRight`     | top-right             | top-right          | left        | down         |
-| `leftCenter`   | left-centre           | left-centre        | right       | both         |
-| `center`       | centre                | centre             | both        | both         |
-| `rightCenter`  | right-centre          | right-centre       | left        | both         |
-| `bottomLeft`   | bottom-left           | bottom-left        | right       | up           |
-| `bottomCenter` | bottom-centre         | bottom-centre      | both        | up           |
-| `bottomRight`  | bottom-right          | bottom-right       | left        | up           |
+`x`/`y` are offset of the layer anchor point from the scene reference point and are **inward-positive**:
 
-At `x = 0`, `y = 0` the layer's anchor point coincides with the scene's matching reference point: for example
-`topLeft` puts the layer's top-left at the scene top-left with width extending right and height down; `topRight`
-puts the layer's top-right at the scene top-right with width extending left and height down; `bottomRight` puts the
-layer's bottom-right at the scene bottom-right with width extending left and height up; `center` puts the layer
-centre at the scene centre with width and height extending both ways. `x`/`y` are offsets of the layer's anchor
-point from the scene reference point in CSS axes (positive right and down) — proposed convention, see open
-question 1. Switching anchor keeps the current `width`/`height` and resets `x` and `y` to `0`, snapping the layer
-to the new anchor.
+- Columns: `topLeft`/`leftCenter`/`bottomLeft` have `+x` = right; `topCenter`/`center`/`bottomCenter` have `+x` =
+  right; `topRight`/`rightCenter`/`bottomRight` have `+x` = left (inward from the scene right edge).
+- Rows: `topLeft`/`topCenter`/`topRight` have `+y` = down; `leftCenter`/`center`/`rightCenter` have `+y` = down;
+  `bottomLeft`/`bottomCenter`/`bottomRight` have `+y` = up (inward from the scene bottom edge).
+- Formally `ax = rx + sx * dx`, `ay = ry + sy * dy` with `(rx, ry) = (col * sceneWidth, row * sceneHeight)`,
+  `sx = +1` for left/centre columns and `-1` for right, `sy = +1` for top/middle rows and `-1` for bottom. `dx`/`dy`
+  are the resolved `x`/`y` lengths.
+
+| Anchor         | `col,row`       | `sx, sy` | Layer anchor point | Width grows | Height grows | `+x` | `+y` |
+| -------------- | --------------- | -------- | ------------------ | ----------- | ------------ | ---- | ---- |
+| `topLeft`      | `0, 0`          | `+1,+1`  | top-left           | right       | down         | right | down |
+| `topCenter`    | `0.5, 0`        | `+1,+1`  | top-centre         | both        | down         | right | down |
+| `topRight`     | `1, 0`          | `-1,+1`  | top-right          | left        | down         | left | down |
+| `leftCenter`   | `0, 0.5`        | `+1,+1`  | left-centre        | right       | both         | right | down |
+| `center`       | `0.5, 0.5`      | `+1,+1`  | centre             | both        | both         | right | down |
+| `rightCenter`  | `1, 0.5`        | `-1,+1`  | right-centre       | left        | both         | left | down |
+| `bottomLeft`   | `0, 1`          | `+1,-1`  | bottom-left        | right       | up           | right | up   |
+| `bottomCenter` | `0.5, 1`        | `+1,-1`  | bottom-centre      | both        | up           | right | up   |
+| `bottomRight`  | `1, 1`          | `-1,-1`  | bottom-right       | left        | up           | left | up   |
+
+At `x = 0`, `y = 0` the layer's anchor point coincides with the scene's matching reference point. A 100px square
+with `topLeft` anchor at `x = 0, y = 0` that switches to `bottomRight` at `x = 0, y = 0` renders inside at the
+scene bottom-right, growing left/up from there, with width/height preserved (anchor switching helper resets x/y to
+0).
 
 ### Resolution maths
 
-`resolveTransform(transform, { width, height })` resolves the box for the current scene size:
+`resolveTransform(transform, { width, height }, { lockedDimensions?, scaleX?, scaleY? })` resolves the box for the
+current scene size:
 
 1. Resolve scene reference point `(rx, ry)` from the anchor's fractional column/row (`0`, `0.5` or `1`) times scene
-   width/height.
-2. Resolve lengths: `w = resolveLength(width, sceneWidth)`, `h = resolveLength(height, sceneHeight)`,
-   `dx = resolveLength(x, sceneWidth)`, `dy = resolveLength(y, sceneHeight)`; non-finite values fall back to field
-   defaults and sizes clamp to at least 1 CSS px.
-3. Layer anchor point is `(ax, ay) = (rx + dx, ry + dy)`. The unrotated/unmirrored top-left follows the anchor's
-   growth direction: left anchor -> `left = ax`, centre -> `left = ax - w / 2`, right -> `left = ax - w`; top ->
-   `top = ay`, centre -> `top = ay - h / 2`, bottom -> `top = ay - h`. Centre is `(left + w / 2, top + h / 2)`.
-4. There is **no centre clamp and no offset clamp**: a layer may sit partly or fully off-canvas in any direction.
-   Rotation and mirror are applied around the box centre. `ResolvedTransform` carries the resolved pixel box
-   (`x`, `y`, `width`, `height`, `centerX`, `centerY`), `anchor`, `rotation`, `mirrorX`/`mirrorY`, `opacity` and
-   `blend`; the old unsigned `scaleX`/`scaleY` fields are retired with scale (the rig already uses width/height
-   times mirror sign).
+   width/height, and its inward signs `(sx, sy)`.
+2. Resolve lengths: for free layers `w = resolveLength(width, sceneWidth, '100%')`,
+   `h = resolveLength(height, sceneHeight, '100%')`; for locked layers `s = resolveLength(size, min(sceneWidth,
+   sceneHeight), '100%')` and `w = h = s`. `dx = resolveLength(x, sceneWidth, 0)`,
+   `dy = resolveLength(y, sceneHeight, 0)`; non-finite values fall back to field defaults and sizes clamp to at least
+   1 CSS px after transient reaction scale multipliers (`scaleX`/`scaleY`, default `1`, applied to the resolved
+   dimension; locked layers use `scaleX` for the square).
+3. Layer anchor point is `(ax, ay) = (rx + sx * dx, ry + sy * dy)`. The unrotated/unmirrored top-left follows the
+   anchor's growth direction: left column -> `left = ax`, centre column -> `left = ax - w / 2`, right column ->
+   `left = ax - w`; top row -> `top = ay`, middle row -> `top = ay - h / 2`, bottom row -> `top = ay - h`. Centre
+   is `(left + w / 2, top + h / 2)`.
+4. There is **no centre or offset clamp**: a layer may sit partly or fully off-canvas in any direction. Rotation
+   and mirror are applied around the box centre. `ResolvedTransform` carries the resolved pixel box (`x`, `y`,
+   `width`, `height`, `centerX`, `centerY`), `anchor`, `rotation`, `mirrorX`/`mirrorY`, `opacity` and `blend`; the
+   old unsigned `scaleX`/`scaleY` fields are retired with scale (the rig already uses width/height times mirror sign).
 
 `resolveTransform` remains pure and shared by every layer; the scene applies it to the rig and passes the resolved
 transform to `update(frame)` as before. A percent box recalculates on scene resize; a px box keeps its pixel
 values relative to the scene origin, which can push it outside a smaller scene (allowed by design, and visible when
 QDD's sidebar resizes the stage).
 
-### Reactions
+### Dimension-locked layers
 
-`transform:rotation` and `transform:opacity` keep their current semantics. `transform:x`, `transform:y`,
-`transform:scale`, `transform:scale.x` and `transform:scale.y` currently target offset fractions and scale factors
-that no longer exist in the new model, and numbers cannot directly mutate a `Length` string. Mapping old reaction
-targets onto box fields/units (and whether scale remains as a multiplier or new width/height targets are added) is
-a remaining decision, see open question 2. Until it is answered, this specification does not silently redefine
-them.
+`LayerDefinition.lockedDimensions?: boolean` (default `false`, exposed on definitions and inspectable through
+`LayerRegistry.get(type)`/`list()`) marks layers whose shape requires a square box. `radial-spectrum` and
+`goniometer` set it to `true`; free layers keep `width`/`height`. Locked transforms normalize to `size` only and
+drop `width`/`height`; free transforms drop `size`. `LayerHandle.setConfig` and `<Layer transform>` normalize with
+the definition's lock flag. Locked resolution uses `size` against `min(sceneWidth, sceneHeight)` and yields a square
+box; the default `{ anchor: 'center', x: 0, y: 0, size: '100%' }` resolves to the largest centered square, matching
+the old `fill` circle for radial/goniometer. Locked resizing keeps the square 1:1 with a 1px minimum; any edge or
+corner drag resizes the square, the opposite edge/corner stays fixed for dragged axes, and the perpendicular
+dimension grows from the anchor's growth origin.
+
+### Reactions and units
+
+`transform:rotation` and `transform:opacity` keep their current semantics. The transform target set is
+`transform:x`, `transform:y`, `transform:width`, `transform:height`, `transform:size`, `transform:scale`,
+`transform:scale.x` and `transform:scale.y`. Length fields (x/y/width/height/size) preserve their stored unit on
+reaction writes: numeric reaction values operate in the field's current unit (a `%` field stays `%`: `'10%'` plus
+`add 5` becomes `'15%'`; `100px` plus `add 10` becomes `110`; `replace` sets the numeric value in the current unit;
+derived `%` strings round to at most 3 decimals). `transform:scale`, `transform:scale.x` and `transform:scale.y`
+remain transient multipliers (default `1`) and never write stored width/height/size. Free layers accept geometry
+targets `x`, `y`, `width`, `height`, `scale`, `scale.x`, `scale.y` and treat `size` as inert/unsupported; locked
+layers accept `x`, `y`, `size` and only total `scale` (treating `width`, `height`, `scale.x`, `scale.y` as
+inert/unsupported). Unsupported targets are ignored without throwing in frames. Final resolved width/height/size
+clamp to at least 1 CSS px.
 
 ## Chosen manipulation API
 
@@ -328,13 +364,20 @@ type LayerInteractionKind = 'move' | 'resize';
 type LayerInteractionPhase = 'start' | 'change' | 'end' | 'cancel';
 type HitRegion = 'body' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 
-type ProposedBox = {
+type ProposedFreeBox = {
 	anchor: PointAnchor;
 	x: Length;
 	y: Length;
 	width: Length;
 	height: Length;
 };
+type ProposedLockedBox = {
+	anchor: PointAnchor;
+	x: Length;
+	y: Length;
+	size: Length;
+};
+type ProposedBox = ProposedFreeBox | ProposedLockedBox;
 
 type LayerInteractionEvent = {
 	kind: LayerInteractionKind;
@@ -348,6 +391,7 @@ type LayerInteractionEvent = {
 	hit: LayerHit; // press hit geometry (snapshot at press)
 	start: ProposedBox; // placement snapshot before the gesture
 	box: ProposedBox; // proposed placement including snapping
+	locked: boolean; // true when the layer uses locked-dimension size
 };
 
 // On Scene: subscribeLayerMove(listener), subscribeLayerResize(listener) returning unsubscribe.
@@ -368,7 +412,8 @@ Phase semantics:
 - One active pointer owns a gesture: a second pointer is ignored (no events and no camera claim) until the first
   finishes or cancels. The engine captures the active pointer on the canvas during a started gesture so moves
   outside the canvas keep arriving, and releases capture on end/cancel. Wheel zoom remains available and unchanged
-  during editing.
+  during editing. When no move/resize listener is subscribed the engine never tracks, captures or mutates; Kymo
+  never mutates or reverts transforms in any case (cancellation revert is the consumer's responsibility).
 - Touch and pen primary contact may drive layer events like a mouse primary press; `pointerType` is forwarded so
   QDD can choose its touch strategy. Camera rotate combos are mouse-button/modifier combos only: touch has no
   middle button and no modifier keys, so touch never starts a camera rotate. Flat canvas `touch-action` stays as
@@ -420,9 +465,11 @@ button names plus optional modifier prefixes:
 - Modifier variants for each button: `shift_left`, `ctrl_left`, `alt_left`, `shift_middle`, `ctrl_middle`,
   `alt_middle`, `shift_right`, `ctrl_right`, `alt_right` (meta stays out to keep the list small and predictable).
 - Default remains equivalent to the old default `'primary'`: normalized to `['left']`.
-- A press matches when the DOM button matches and every listed modifier key is held (modifier set matching; meta is
-  ignored rather than blocking a match). A single old-style value is accepted and normalized, which keeps existing
-  configs working while the exported combo type and normalized `ResolvedView3D.rotateButton` become arrays.
+- A press matches when the DOM button matches and the required modifier set (shift/ctrl/alt) exactly equals the
+  pressed shift/ctrl/alt set (so `shift_left` matches Shift held with Ctrl/Alt not held; meta is ignored rather than
+  blocking a match). A single value is accepted and normalized to a one-element array; invalid entries are dropped;
+  an empty/all-invalid/omitted config becomes `['left']`. The exported combo type and normalized
+  `ResolvedView3D.rotateButton` are arrays.
 
 QDD sets `rotateButton: ['middle', 'shift_left']` for its stage: middle-button drag orbits, Shift+left drag orbits,
 plain left drag on a layer manipulates, and a press matching either combo belongs only to the camera. Kymo's
@@ -547,49 +594,26 @@ Kymo implementation is accepted when:
   affected Playwright specs via `bun run test:e2e` per `docs/conventions/gate.md`; QDD runs its own unit/e2e suite
   separately in its repository.
 
-## Open questions for Emma
+## Decided follow-ups
 
-Only genuine ambiguities left after the answers; each has options and a recommendation.
+Emma's answers to the seven follow-up questions are folded into the sections above:
 
-1. **`x`/`y` sign and percent basis.** Confirm the proposed convention: `x`/`y` are offsets of the layer's anchor
-   point from the scene's matching reference point in CSS axes (positive right and down), so for `topRight` at
-   `0,0` moving right gives positive `x`; `x`/`width` percentages resolve against scene width and `y`/`height`
-   percentages against scene height. Alternative: inward-positive offsets (positive moves toward the scene centre
-   for right/bottom anchors). Recommend CSS axes with % of scene width/height (matches CSS and pointer deltas).
-2. **Reaction target mapping for the new box.** How should `transform:x`, `transform:y`, `transform:scale`,
-   `transform:scale.x` and `transform:scale.y` behave, and are `transform:width`/`transform:height` added?
-   Options: (a) map `x`/`y` to the new box offsets and add `width`/`height` targets, treating numeric reaction
-   values as resolved CSS pixels and writing results back in px (replacing a `%` unit on that field), while
-   `scale` remains a transient width/height multiplier (default 1) without storing a scale field; (b) add
-   `width`/`height` only and retire `scale` targets with a migration; (c) keep reaction targets operating in the
-   field's stored unit where possible and reject mixed-unit writes. Recommend (a), documenting that an animated
-   `%` field becomes px when a reaction writes it, unless a unit-specific target pair is preferred.
-3. **Anchor vocabulary, aliases and default.** Confirm the canonical nine point anchors
-   (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`, `bottomCenter`,
-   `bottomRight`), default `center`, and removal of `fill` plus the old full-row/full-column names `top`, `bottom`,
-   `left`, `right` from Kymo's `Transform.anchor` type (legacy values translate only in QDD migration; unknown
-   runtime values fall back to `center`). Recommend this exact nine-name set; QDD migration maps legacy names.
-4. **`Length` serialization, precision and minimum size.** Confirm `Length` as a number for CSS pixels or a string
-   like `'10%'` for percent (no object form; px strings normalized on input), and confirm whether `%` values are
-   kept as authored (with a sensible rounding rule when helpers derive them, for example 3 decimal places or
-   `0.01%`) and whether the minimum box size is 1 CSS px in both units. Alternative: `{ value, unit }` objects for
-   clearer schema typing. Recommend number | `${number}%` strings with derived values rounded to a documented
-   precision, minimum 1 CSS px, and no aspect-ratio lock in the first pass (optional helper later).
-5. **High-level event names and payload/surface.** Confirm the chosen surface: `Scene.subscribeLayerMove`/
-   `subscribeLayerResize` (or one `subscribeLayerInteraction`) plus `<Scene onlayermove onlayerresize>`, event
-   `layerMove`/`layerResize` fields (`kind`, `phase`, `layerId`, `region`, `pointerId`, `pointerType`, `x`, `y`,
-   `hit`, `start`, `box` with `anchor`/`x`/`y`/`width`/`height`), `start` emitted on crossing the 5 px slop, and
-   `cancel` on `pointercancel`/`lostpointercapture`/Escape/disposal. Also confirm the engine may set pointer capture
-   on the canvas for the active gesture and that raw `LayerPointerEvent` behaviour stays unchanged. Recommend this
-   shape; names can still be adjusted cheaply before implementation.
-6. **`resizeCursor` hit zones, body cursor and precedence.** Confirm the proposed geometric zones (around 8 CSS px
-   edge band, around 12 CSS px corner zone, corners win over edges, tiny/edge-on quads fall back to body, no
-   visual handles), that only outlines with `resizeCursor: true` expose edge/corner regions and resize cursors,
-   that cursor precedence is rotate-modifier grab > resize cursor > existing 3D/default cursors, and that body
-   hover adds no new `move` cursor (host may style its own). Recommend these values and no drawn handles or move
-   cursor in the first pass.
-7. **Snapping details.** Confirm soft scene-edge snapping applies to both move and resize in flat and 3D with a
-   default tolerance of about 8 CSS px, snaps layer edges only to the four scene edges (no centre lines), never
-   clamps (layers can pass through and stay off-canvas), and whether a modifier (for example holding Alt) should
-   temporarily suspend snapping in the built-in event path. Recommend 8 CSS px, move + resize, scene edges only,
-   no clamp, and an optional suspend modifier if desired (or leave suspension to consumers using pure helpers).
+1. Inward-positive `x`/`y` from the anchor reference (all nine cases and sign table above); anchor switching keeps
+   size and resets `x`/`y` to `0`.
+2. Reactions preserve field units on writes and operate in the field's current unit; `transform:x/y/width/height/size`
+   are geometry targets, `transform:scale`/`scale.x`/`scale.y` remain transient multipliers; locked layers use
+   `size` plus only total `scale`.
+3. Canonical nine point anchors (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`,
+   `bottomLeft`, `bottomCenter`, `bottomRight`), default `center`; `fill`/`top`/`bottom`/`left`/`right` are removed
+   from Kymo's type (legacy names only in QDD migration; unknown runtime anchors fall back to `center`).
+4. `Length` is a number (CSS px) or `'N%'` string (px strings normalized on input); percent bases are scene width for
+   `x`/`width`, scene height for `y`/`height`, and `min(sceneWidth, sceneHeight)` for locked `size`; derived
+   percentages round to ~3 decimals; minimum box size 1 CSS px; aspect-ratio locking applies only to locked-dimension
+   layers.
+5. High-level event names/payload/capture as specified (`subscribeLayerMove`/`subscribeLayerResize`,
+   `<Scene onlayermove onlayerresize>`, `LayerInteractionEvent` with `locked` and free/locked proposed-box union).
+6. `resizeCursor` zones and precedence as specified (8 CSS px edge band, 12 CSS px corner zone, corners beat edges,
+   tiny/edge-on fallback, no handles, no move cursor, precedence active gesture > rotate grab > resize cursor >
+   existing 3D/default/zoom cursors).
+7. Snapping as specified (scene edges only, ~8 CSS px tolerance, move + resize, flat + 3D, never clamps, **no**
+   suspend modifier in the built-in path; pure helpers allow explicit overrides).
