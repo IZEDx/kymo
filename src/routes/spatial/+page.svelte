@@ -31,7 +31,7 @@
 						points: { color: TransGradient, size: 3.2, opacity: 0.85 },
 						curve: { color: EmberGradient, opacity: 0.65 }
 					}}
-					transform={{ anchor: 'left', scale: 1.1, offset: { x: 0 } }}
+					transform={{ anchor: 'leftCenter', x: '-2.5%', width: '55%', height: '110%' }}
 				/>
 				<SpatialMeters
 					paint={{
@@ -44,8 +44,9 @@
 					}}
 					transform={{
 						anchor: 'bottomRight',
-						scale: { x: 1, y: 0.7 },
-						offset: { x: 0, y: 0.03 }
+						y: '10.5%',
+						width: '50%',
+						height: '35%'
 					}}
 				/>
 				<Oscilloscope
@@ -55,7 +56,13 @@
 						gain: 0.7
 					}}
 					view={{ channel: 'mid' }}
-					transform={{ anchor: 'topRight', scale: 0.8 }}
+					transform={{
+						anchor: 'topRight',
+						x: '5%',
+						y: '5%',
+						width: '40%',
+						height: '40%'
+					}}
 				></Oscilloscope>
 			</Scene>
 		</div>

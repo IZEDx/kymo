@@ -2,7 +2,14 @@
 	import { Analyzer, type AnalyzerTap, type SpectrumFrame } from '../../src/lib/core/analyzer.js';
 	import { Layer, Scene } from '../../src/lib/svelte/index.js';
 	import type { Scene as KymoScene } from '../../src/lib/render/scene.js';
+	import type { Transform } from '../../src/lib/core/transform.js';
 
+	type LayerDesc = {
+		params: { cornerRadius: number };
+		paint: { shape: 'rect'; fill: string };
+		outline?: { style: 'solid'; thickness: number; color: string };
+		transform: Transform;
+	};
 	const fftSize = 128;
 	const bins = fftSize / 2;
 	const db = new Float32Array(bins).fill(-9);
@@ -20,21 +27,21 @@
 	const tap: AnalyzerTap = { sampleRate: 48000, fftSize, read: () => frame };
 	const analyzer = new Analyzer(tap, { fftSize });
 
-	let descA = $state({
+	let descA: LayerDesc = $state({
 		params: { cornerRadius: 0 },
 		paint: { shape: 'rect' as const, fill: '#ff5d73' },
 		outline: { style: 'solid' as const, thickness: 2, color: '#ffffff' },
-		transform: { anchor: 'center' as const, offset: { x: -0.2, y: 0 }, scale: 0.3 }
+		transform: { anchor: 'center', x: '-20%', y: 0, width: '15%', height: '15%' }
 	});
-	let descB = $state({
+	let descB: LayerDesc = $state({
 		params: { cornerRadius: 0 },
 		paint: { shape: 'rect' as const, fill: '#4f8cff' },
-		transform: { anchor: 'center' as const, offset: { x: 0, y: 0 }, scale: 0.3 }
+		transform: { anchor: 'center', x: 0, y: 0, width: '15%', height: '15%' }
 	});
-	let descC = $state({
+	let descC: LayerDesc = $state({
 		params: { cornerRadius: 0 },
 		paint: { shape: 'rect' as const, fill: '#59d98e' },
-		transform: { anchor: 'center' as const, offset: { x: 0.2, y: 0 }, scale: 0.3 }
+		transform: { anchor: 'center', x: '20%', y: 0, width: '15%', height: '15%' }
 	});
 
 	function handleReady(instance: KymoScene): void {
@@ -54,7 +61,11 @@
 			...descA,
 			params: { cornerRadius: 6 },
 			paint: { ...descA.paint, fill: '#ffe066' },
-			outline: { ...descA.outline, thickness: 6, color: '#ff0000' }
+			outline: {
+				...(descA.outline ?? { style: 'solid' as const, thickness: 2, color: '#ffffff' }),
+				thickness: 6,
+				color: '#ff0000'
+			}
 		};
 	}
 

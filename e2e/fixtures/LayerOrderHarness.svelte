@@ -173,7 +173,7 @@
 	<Shape
 		id="snippet"
 		paint={{ shape: 'rect', fill: '#ffffff' }}
-		transform={{ anchor: 'center', offset: { x: -0.3, y: 0.25 }, scale: 0.12 }}
+		transform={{ x: '-30%', y: '-25%', width: '6%', height: '6%' }}
 	/>
 {/snippet}
 
@@ -184,7 +184,7 @@
 				id={item.id}
 				orderId={item.orderId}
 				paint={{ shape: 'rect', fill: item.fill }}
-				transform={{ anchor: 'center', scale: 0.5 }}
+				transform={{ width: '25%', height: '25%' }}
 				outline={{ style: 'corners', color: '#ffffff', thickness: 3 }}
 			/>
 		{/each}
@@ -192,7 +192,7 @@
 			<Shape
 				id="conditional"
 				paint={{ shape: 'rect', fill: '#ffff00' }}
-				transform={{ anchor: 'center', offset: { x: -0.25, y: -0.2 }, scale: 0.16 }}
+				transform={{ x: '-25%', y: '20%', width: '8%', height: '8%' }}
 			/>
 		{/if}
 		<Layer
@@ -200,13 +200,13 @@
 			type={swapType}
 			paint={{ fill: '#00ffff', shape: 'rect', orientation: 'horizontal' }}
 			params={{ cornerRadius: 4, gain: 1 }}
-			transform={{ anchor: 'center', offset: { x: 0.25, y: -0.2 }, scale: 0.2 }}
+			transform={{ x: '25%', y: '20%', width: '10%', height: '10%' }}
 		/>
 		<Shape
 			id="override"
 			orderId={overrideOrder}
 			paint={{ shape: 'ellipse', fill: '#ff00ff' }}
-			transform={{ anchor: 'center', offset: { x: 0, y: 0.25 }, scale: 0.16 }}
+			transform={{ y: '-25%', width: '8%', height: '8%' }}
 		/>
 		<LayerOrderNested prefix="main" />
 		{@render snippetLayer()}
@@ -215,12 +215,12 @@
 				<Shape
 					id="nested-a"
 					paint={{ shape: 'rect', fill: '#aa0000' }}
-					transform={{ anchor: 'center', scale: 0.4 }}
+					transform={{ width: '20%', height: '20%' }}
 				/>
 				<Shape
 					id="nested-b"
 					paint={{ shape: 'rect', fill: '#0000aa' }}
-					transform={{ anchor: 'center', scale: 0.4 }}
+					transform={{ width: '20%', height: '20%' }}
 				/>
 			</Scene>
 		</div>
@@ -232,7 +232,7 @@
 			<Shape
 				id={item.id}
 				paint={{ shape: 'rect', fill: item.fill }}
-				transform={{ anchor: 'center', scale: 0.6 }}
+				transform={{ width: '30%', height: '30%' }}
 			/>
 		{/each}
 	</Scene>
@@ -245,13 +245,13 @@
 					id={item.id}
 					params={{ ripple: 0, speed: 1, strength: 0, src: '' }}
 					paint={{ gradient: item.fill, tint: '#000000' }}
-					transform={{ anchor: 'center', scale: 0.5 }}
+					transform={{ width: '25%', height: '25%' }}
 				/>
 			{:else}
 				<Shape
 					id={item.id}
 					paint={{ shape: 'rect', fill: item.fill }}
-					transform={{ anchor: 'center', scale: 0.5 }}
+					transform={{ width: '25%', height: '25%' }}
 				/>
 			{/if}
 		{/each}

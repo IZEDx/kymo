@@ -1,7 +1,7 @@
 import type { Analyzer } from '../core/analyzer.js';
 import { Scene as KymoScene } from '../render/scene.js';
 import { type View3DOptions } from '../render/view3d.js';
-import type { LayerPointerEvent } from '../render/view3d.js';
+import type { LayerInteractionEvent, LayerPointerEvent } from '../render/view3d.js';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { LayerRegistry } from '../core/layer.js';
 import type { Snippet } from 'svelte';
@@ -62,7 +62,8 @@ type $$ComponentProps = {
      * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables the
      * angled 3D view; `View3DOptions` overrides `angle { yaw?, pitch? }` default yaw `-20` (camera left) /
      * pitch `28`, `zoom` `0.25..4` default `1`, `rotate` and `zoomControl` default `true`, and `rotateButton`
-     * `'primary' | 'middle' | 'secondary'` default `'primary'`). In debug-button mode A (default with
+     * as a single `View3DRotateButton` or array of combos (for example `['middle', 'shift_left']`; normalized
+     * array default `['left']`); combos match DOM button plus exact shift/ctrl/alt set, meta ignored). In debug-button mode A (default with
      * `debug`) an explicit boolean `enabled` seeds the button state and the button/menu-open govern runtime
      * 3D; otherwise (`debug` absent or `debug.layers3D === false`) this prop's `enabled` drives 3D directly.
      * Reactive changes apply config while preserving runtime orbit/zoom unless the prop's angle/zoom values
@@ -79,6 +80,10 @@ type $$ComponentProps = {
     onlayerpointerenter?: (event: LayerPointerEvent) => void;
     /** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
     onlayerpointerleave?: (event: LayerPointerEvent) => void;
+    /** Called for high-level layer move gestures (subscribes the engine move stream only when provided; proposed boxes, no mutation). */
+    onlayermove?: (event: LayerInteractionEvent) => void;
+    /** Called for high-level layer resize gestures (subscribes the engine resize stream only when provided; proposed boxes, no mutation). */
+    onlayerresize?: (event: LayerInteractionEvent) => void;
     /**
      * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
      * empty.

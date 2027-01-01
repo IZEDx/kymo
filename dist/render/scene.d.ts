@@ -2,7 +2,7 @@ import { Analyzer } from '../core/analyzer.js';
 import type { Effects, LayerConfig, LayerHandle, LayerRegistry } from '../core/layer.js';
 import { type LayerOutlineGeometry } from '../core/outline.js';
 import { type Reaction } from '../core/reactions.js';
-import { type LayerHit, type LayerPointerEvent, type ResolvedView3D, type View3DOptions } from './view3d.js';
+import { type LayerHit, type LayerInteractionEvent, type LayerPointerEvent, type ResolvedView3D, type View3DOptions } from './view3d.js';
 export { LAYER_LOCAL_ORDER_MAX, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
 /**
  * Construction options for a {@link Scene}. The scene owns one three.js `WebGLRenderer` on `canvas`, one
@@ -209,6 +209,22 @@ export declare class Scene {
      * `pointerleave` before `pointerenter` with the current pointer hit state. Returns an idempotent unsubscribe.
      */
     subscribeLayerPointer(listener: (event: LayerPointerEvent) => void): () => void;
+    /**
+     * Subscribe to high-level layer move gestures (`body` drags on layers after the 5 CSS px slop). Triggered only
+     * when a listener is subscribed; the engine never mutates or reverts transforms. Emits `start` when travel crosses
+     * `LAYER_INTERACTION_SLOP`, `change` on subsequent moves, `end` on pointerup and `cancel` on
+     * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene-edge
+     * snapping and preserve stored units; presses matching a 3D rotate button combo are claimed by the camera and
+     * emit no layer events. Returns an idempotent unsubscribe.
+     */
+    subscribeLayerMove(listener: (event: LayerInteractionEvent) => void): () => void;
+    /**
+     * Subscribe to high-level layer resize gestures (edge/corner drags on the topmost hovered layer whose outline has
+     * `resizeCursor: true`; layers without it classify every hit as `body`). Same phase/slop/single-pointer/capture/
+     * cancel rules and no-mutation guarantee as {@link subscribeLayerMove}; locked-dimension layers propose a square
+     * `size` box. Returns an idempotent unsubscribe.
+     */
+    subscribeLayerResize(listener: (event: LayerInteractionEvent) => void): () => void;
     /**
      * Subscribe to outline geometry changes. The listener is called immediately with the current snapshot, then after
      * frames/config changes only when the snapshot actually changes (including becoming empty when the last outline is

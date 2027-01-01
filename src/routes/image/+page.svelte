@@ -48,7 +48,7 @@
 						borderColor: 'rgba(255, 255, 255, 0.72)',
 						shadowColor: 'rgba(0, 0, 0, 0.65)'
 					}}
-					transform={{ anchor: 'center', scale: 1.35 }}
+					transform={{ width: '67.5%', height: '67.5%' }}
 				>
 					<Reaction
 						target="transform:scale"
@@ -81,8 +81,10 @@
 					}}
 					transform={{
 						anchor: 'bottomLeft',
-						scale: { x: 0.72, y: 0.38 },
-						offset: { x: 0.01, y: 0.01 }
+						x: '8%',
+						y: '16.5%',
+						width: '36%',
+						height: '19%'
 					}}
 				/>
 			</Scene>

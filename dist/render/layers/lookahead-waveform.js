@@ -255,7 +255,7 @@ export const lookaheadDefinition = defineLayer({
         validate: validatePaint,
         resolve: resolvePaint
     },
-    anchors: ['bottom', 'fill', 'center'],
+    anchors: ['bottomCenter', 'center'],
     cost: 'low',
     params: {
         gain: { label: 'Gain', min: 0, max: 3, step: 0.01, default: 1 },

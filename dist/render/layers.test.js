@@ -281,7 +281,7 @@ describe('built-in layer paint and view schemas', () => {
             type: 'level',
             name: 'Level',
             cost: 'low',
-            anchors: ['fill', 'bottom', 'top', 'left', 'right', 'center']
+            anchors: ['center', 'bottomCenter', 'topCenter', 'leftCenter', 'rightCenter']
         });
         expect(levelDefinition.description).toBeTypeOf('string');
         expect(shapeDefinition).toMatchObject({ type: 'shape', name: 'Shape', cost: 'low' });
@@ -374,12 +374,17 @@ describe('built-in layer paint and view schemas', () => {
             type: 'video',
             name: 'Video',
             cost: 'medium',
-            anchors: ['fill']
+            anchors: ['center']
         });
         expect('role' in definition).toBe(false);
         for (const entry of registry.list()) {
             expect('role' in entry).toBe(false);
         }
+        expect(registry.get('radial-spectrum')?.lockedDimensions).toBe(true);
+        expect(registry.get('goniometer')?.lockedDimensions).toBe(true);
+        expect(registry.get('shape')?.lockedDimensions).not.toBe(true);
+        expect(radialDefinition.lockedDimensions).toBe(true);
+        expect(goniometerDefinition.lockedDimensions).toBe(true);
         expect(definition.description).toBeTypeOf('string');
         expect(definition.description).toContain('video');
         expect(definition.description).toContain('gradient fallback');

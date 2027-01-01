@@ -119,7 +119,7 @@ export const videoDefinition = defineLayer({
         validate: validatePaint,
         resolve: resolvePaint
     },
-    anchors: ['fill'],
+    anchors: ['center'],
     cost: 'medium',
     params: {
         ripple: { label: 'Ripple', min: 0, max: 2, step: 0.01, default: 0.5 },

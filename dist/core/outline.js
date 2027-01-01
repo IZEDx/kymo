@@ -34,11 +34,13 @@ export function normalizeOutline(input) {
         ? Math.min(OUTLINE_THICKNESS_MAX, Math.max(OUTLINE_THICKNESS_MIN, options.thickness))
         : DEFAULT_OUTLINE_THICKNESS;
     const color = resolveColor(options.color ?? DEFAULT_OUTLINE_COLOR, DEFAULT_OUTLINE_COLOR);
+    const resizeCursor = options.resizeCursor === true;
     return {
         style,
         thickness,
         color,
-        stroke: colorCss(color, 0.5)
+        stroke: colorCss(color, 0.5),
+        resizeCursor
     };
 }
 function round(value) {

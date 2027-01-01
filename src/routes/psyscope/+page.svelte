@@ -53,7 +53,7 @@
 						right: EmberGradient,
 						mix: '#7c8cf8'
 					}}
-					transform={{ anchor: 'fill' }}
+					transform={{}}
 				>
 					<Reaction
 						target="paint:mix.hue"

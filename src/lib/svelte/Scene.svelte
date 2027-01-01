@@ -3,8 +3,12 @@
 	import type { Analyzer } from '../core/analyzer.js';
 	import { createDefaultRegistry } from '../render/registry.js';
 	import { Scene as KymoScene } from '../render/scene.js';
-	import { normalizeView3DOptions, type View3DOptions } from '../render/view3d.js';
-	import type { LayerPointerEvent } from '../render/view3d.js';
+	import {
+		normalizeView3DOptions,
+		rotateButtonListsEqual,
+		type View3DOptions
+	} from '../render/view3d.js';
+	import type { LayerInteractionEvent, LayerPointerEvent } from '../render/view3d.js';
 	import { setKymoSceneContext, type KymoSceneContextValue } from './context.js';
 	import type { PreAnalysis } from '../analysis/index.js';
 	import type { LayerRegistry } from '../core/layer.js';
@@ -33,6 +37,8 @@
 		onlayerpointerup = undefined,
 		onlayerpointerenter = undefined,
 		onlayerpointerleave = undefined,
+		onlayermove = undefined,
+		onlayerresize = undefined,
 		class: className = '',
 		style = '',
 		children
@@ -91,7 +97,8 @@
 		 * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables the
 		 * angled 3D view; `View3DOptions` overrides `angle { yaw?, pitch? }` default yaw `-20` (camera left) /
 		 * pitch `28`, `zoom` `0.25..4` default `1`, `rotate` and `zoomControl` default `true`, and `rotateButton`
-		 * `'primary' | 'middle' | 'secondary'` default `'primary'`). In debug-button mode A (default with
+		 * as a single `View3DRotateButton` or array of combos (for example `['middle', 'shift_left']`; normalized
+		 * array default `['left']`); combos match DOM button plus exact shift/ctrl/alt set, meta ignored). In debug-button mode A (default with
 		 * `debug`) an explicit boolean `enabled` seeds the button state and the button/menu-open govern runtime
 		 * 3D; otherwise (`debug` absent or `debug.layers3D === false`) this prop's `enabled` drives 3D directly.
 		 * Reactive changes apply config while preserving runtime orbit/zoom unless the prop's angle/zoom values
@@ -108,6 +115,10 @@
 		onlayerpointerenter?: (event: LayerPointerEvent) => void;
 		/** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
 		onlayerpointerleave?: (event: LayerPointerEvent) => void;
+		/** Called for high-level layer move gestures (subscribes the engine move stream only when provided; proposed boxes, no mutation). */
+		onlayermove?: (event: LayerInteractionEvent) => void;
+		/** Called for high-level layer resize gestures (subscribes the engine resize stream only when provided; proposed boxes, no mutation). */
+		onlayerresize?: (event: LayerInteractionEvent) => void;
 		/**
 		 * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to
 		 * empty.
@@ -177,7 +188,7 @@
 			zoom: cfg.zoom,
 			rotate: cfg.rotate,
 			zoomControl: cfg.zoomControl,
-			rotateButton: cfg.rotateButton
+			rotateButton: [...cfg.rotateButton]
 		};
 	}
 	let appliedView3DProp = untrack(() => snapshotView3DConfig(propView3D));
@@ -218,7 +229,7 @@
 				zoom: cfg.zoom,
 				rotate: cfg.rotate,
 				zoomControl: cfg.zoomControl,
-				rotateButton: cfg.rotateButton
+				rotateButton: [...cfg.rotateButton]
 			};
 		});
 		const instance = new KymoScene({
@@ -249,7 +260,7 @@
 			nextSnapshot.zoom !== previous.zoom ||
 			nextSnapshot.rotate !== previous.rotate ||
 			nextSnapshot.zoomControl !== previous.zoomControl ||
-			nextSnapshot.rotateButton !== previous.rotateButton;
+			!rotateButtonListsEqual(nextSnapshot.rotateButton, previous.rotateButton);
 		if (!changed) return;
 		const live = current.view3D;
 		const next: View3DOptions = {
@@ -261,7 +272,7 @@
 			zoom: nextSnapshot.zoom !== previous.zoom ? nextSnapshot.zoom : live.zoom,
 			rotate: nextSnapshot.rotate,
 			zoomControl: nextSnapshot.zoomControl,
-			rotateButton: nextSnapshot.rotateButton
+			rotateButton: [...nextSnapshot.rotateButton]
 		};
 		appliedView3DProp = nextSnapshot;
 		current.setView3D(next);
@@ -281,7 +292,7 @@
 			zoom: live.zoom,
 			rotate: live.rotate,
 			zoomControl: live.zoomControl,
-			rotateButton: live.rotateButton
+			rotateButton: [...live.rotateButton]
 		});
 	});
 
@@ -320,6 +331,20 @@
 			}
 		});
 		return unsubscribe;
+	});
+
+	$effect(() => {
+		const current = scene;
+		const handler = onlayermove;
+		if (!current || !handler) return;
+		return current.subscribeLayerMove(handler);
+	});
+
+	$effect(() => {
+		const current = scene;
+		const handler = onlayerresize;
+		if (!current || !handler) return;
+		return current.subscribeLayerResize(handler);
 	});
 
 	$effect(() => {

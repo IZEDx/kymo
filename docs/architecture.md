@@ -93,15 +93,15 @@ oscilloscope/lookahead/psyscope layers.
 
 ## Boundaries and where code goes
 
-| Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Lives under                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, 256-bucket display waveform envelope, shared incremental sync/async pipeline with progress/yield/abort, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `src/lib/analysis`                                                                                    |
-| Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, transform anchors, color/gradient/palette model, preset registry and built-in presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `src/lib/core`                                                                                        |
-| Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (video, image, level, shape, text, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `src/lib/render`                                                                                      |
-| Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, controlled `WaveformSeeker` seeker with pure waveform helpers, built-in layer wrappers in `src/lib/svelte/layers` (`Video`, `Image`, `Level`, `Shape`, `Text`, `Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/lib/svelte`                                                                                      |
-| Entries          | `kymo` re-exports core + render; `kymo/analysis` re-exports analysis; `kymo/presets` re-exports core presets directly; `kymo/svelte` exports components/context/types.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/lib/index.ts`, `src/lib/analysis/index.ts`, `src/lib/core/presets.ts`, `src/lib/svelte/index.ts` |
-| Demo             | Plain SvelteKit routes consuming the library under a shared app shell (`/`, `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`, `/waveform`, `/psyscope`, `/spatial`, `/level`): sidebar navigation and a sticky bottom-of-sidebar player (`DemoPlayer.svelte`) owning controls for one hidden `<audio>`; four-track selector and waveform seeker; `demo-audio-context.ts` and `demo-player-context.ts` expose the audio getter and reactive track/pre-analysis to pages, which call `useMediaAnalyzer`; `demo-audio.ts` caches pre-analysis per track URL with progress listeners and cooperative cancellation and runs it through `analyzeAudioAsync`; browser-only root layout (`ssr = false`, `prerender = true`, `trailingSlash = 'always'`) whose trailing-slash route directories (`<route>/index.html`) and `404.html` fallback build the static Pages demo under base `/kymo` (`build-pages/`, published from the orphan `gh-pages` branch; see [operations/deploy.md](operations/deploy.md)). | `src/routes`                                                                                          |
-| Tooling          | Documentation checker, benchmarks, templates, Playwright specs, shared Pages artifact/preview/check/deploy scripts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `scripts`, `docs/templates`, `e2e`                                                                    |
+| Concern or layer | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Lives under                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Analysis         | Pure STFT/FFT, resampling, onset/tempo/beat/key detection, multi-resolution peaks, 256-bucket display waveform envelope, shared incremental sync/async pipeline with progress/yield/abort, JSON validation/serialisation, Open Key helper. No DOM, three.js, Svelte or runtime dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/lib/analysis`                                                                                    |
+| Core             | View/band math and schema helpers, analyzer/tap-runner/signal registry, waveform ring buffer and window helpers, pre-analysis sync, reaction shaping and numeric path targets, anchor-anchored transforms/lengths, pure manipulation geometry/hit-region/cursor/snapping helpers, color/gradient/palette model, preset registry and built-in presets, trigger and beat-lock pure helpers, layer registry/contracts. No DOM, three.js or Svelte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `src/lib/core`                                                                                        |
+| Render           | Web Audio tap/analyzer factories (`createAnalyzer`, `createMediaAnalyzer`), smoothed media clock, three.js `Scene`, opt-in texture/shader/material helpers, axis ticks/grid helpers, lazy per-layer effect composites, built-in layer implementations (video, image, level, shape, text, spectrum, radial-spectrum, oscilloscope, lookahead-waveform, psyscope, goniometer, spatial-meters).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/lib/render`                                                                                      |
+| Svelte           | `Scene` provider, generic `Layer`, multi-signal `Reaction` and child `Signal` components, controlled `WaveformSeeker` seeker with pure waveform helpers, built-in layer wrappers in `src/lib/svelte/layers` (`Video`, `Image`, `Level`, `Shape`, `Text`, `Spectrum`, `RadialSpectrum`, `Oscilloscope`, `LookaheadWaveform`, `Psyscope`, `Goniometer`, `SpatialMeters`), `useMediaAnalyzer`, getter helper, reaction-signal registry and context hooks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `src/lib/svelte`                                                                                      |
+| Entries          | `kymo` re-exports core + render; `kymo/analysis` re-exports analysis; `kymo/presets` re-exports core presets directly; `kymo/svelte` exports components/context/types.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `src/lib/index.ts`, `src/lib/analysis/index.ts`, `src/lib/core/presets.ts`, `src/lib/svelte/index.ts` |
+| Demo             | Plain SvelteKit routes consuming the library under a shared app shell (`/`, `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`, `/waveform`, `/psyscope`, `/spatial`, `/level`, `/manipulation`): sidebar navigation and a sticky bottom-of-sidebar player (`DemoPlayer.svelte`) owning controls for one hidden `<audio>`; four-track selector and waveform seeker; `demo-audio-context.ts` and `demo-player-context.ts` expose the audio getter and reactive track/pre-analysis to pages, which call `useMediaAnalyzer`; `demo-audio.ts` caches pre-analysis per track URL with progress listeners and cooperative cancellation and runs it through `analyzeAudioAsync`; browser-only root layout (`ssr = false`, `prerender = true`, `trailingSlash = 'always'`) whose trailing-slash route directories (`<route>/index.html`) and `404.html` fallback build the static Pages demo under base `/kymo` (`build-pages/`, published from the orphan `gh-pages` branch; see [operations/deploy.md](operations/deploy.md)). | `src/routes`                                                                                          |
+| Tooling          | Documentation checker, benchmarks, templates, Playwright specs, shared Pages artifact/preview/check/deploy scripts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `scripts`, `docs/templates`, `e2e`                                                                    |
 
 ESLint flat-config overrides enforce the boundaries: analysis/core cannot import three.js, Svelte, detection libraries
 or browser globals; render may use three.js/DOM but not Svelte; Svelte may use Svelte; `@threlte/*` is forbidden
@@ -217,8 +217,9 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   `palette` convenience field. The engine defines no global paint token, paint mode/direction unions or `resolvePaint`;
   each layer owns its style names, widths/thicknesses, gradient mapping and color roles.
 - `frame.params`, `frame.paint` and `frame.view` are resolved, validated layer-owned config. Reactions override numeric
-  leaves per frame: `transform:<property>`, `effects:<blur|hue|brightness|saturation>`, `paint:<dot.path>` and
-  `param:<dot.path>` (string or `{kind, property}` target; numeric-path helpers
+  leaves per frame: `transform:<x|y|width|height|size|scale|scale.x|scale.y|rotation|opacity>`,
+  `effects:<blur|hue|brightness|saturation>`, `paint:<dot.path>` and `param:<dot.path>` (string or
+  `{kind, property}` target; numeric-path helpers
   `readNumericPath`/`writeNumericPath`/`parseReactionTarget`). For
   example `paint:foreground.hue` changes a resolved color's hue leaf and triggers `refreshResolvedColors` so ramp
   textures rebuild, refreshed once after all reactions for the layer. A `Reaction` has `target`, optional `mode`,
@@ -236,17 +237,33 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   independent. Multiple reactions on one layer compose sequentially in insertion order over the layer's base values.
   `Scene` snapshots the reaction and its signal entries, parses the target once at add time, reuses a per-reaction
   raw-values buffer, and stores one `ReactionSignalState` per signal entry; `setReactable` does not exist.
-- `Transform`: anchors resolve to fractional canvas boxes in `src/lib/core/transform.ts`, independent of layer
-  content and overlapping rather than partitioning the canvas. `fill` uses the whole canvas; `top`/`bottom` span the
-  full width in the top/bottom half row and `left`/`right` span the full height in the left/right half column;
-  `topLeft`/`topRight`/`bottomLeft`/`bottomRight` use the corresponding quarter; `center` uses the middle half in both
-  axes; `topCenter`/`bottomCenter` use the center column (middle half width) of the top/bottom row and
-  `leftCenter`/`rightCenter` use the center row (middle half height) of the left/right column. Offsets are in canvas
-  fractions (positive y up), scale is a number or per axis, rotation is in degrees, mirror is boolean or per axis, and
-  opacity and blend mode (`normal`, `add`, `multiply`, `screen`; unknown runtime values fall back to `normal`;
-  unsupported `overlay` was removed) are generic layer properties. `z` was removed from `Transform`/`ResolvedTransform`/
-  `DEFAULT_TRANSFORM`/`resolveTransform` and `transform:z` reactions (unknown runtime `z` is ignored); draw order is
-  sorted effective `orderId` order. `ANCHORS`, `presetBox` and `resolveTransform` are pure and shared by every layer.
+- `Transform`: `src/lib/core/transform.ts` owns the anchor-anchored box model. `ANCHORS` is exactly the nine point
+  anchors (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`, `bottomCenter`,
+  `bottomRight`; `fill` and full-row/column names removed, unknown runtime anchors fall back to `center`). Placement
+  fields are mixed `Length` values (`number` CSS px, `'N%'` or normalized `'Npx'` strings): inward-positive `x`/`y`
+  offsets of the layer anchor point from the matching scene reference point (left/centre columns and top/middle rows
+  positive right/down; right column and bottom row positive left/up), free-layer `width`/`height` (default `100%` each,
+  percent of scene width/height) and locked-dimension square `size` (default `100%`, percent of
+  `min(sceneWidth, sceneHeight)`). `anchorPoint`/`anchorSigns` expose fractional references and inward signs; anchor
+  selects the scene reference point, layer anchor point and growth direction; there is no centre/offset clamp so
+  layers may sit off-canvas; rotation (degrees clockwise) and mirror pivot around the box centre; opacity and blend
+  mode (`normal`, `add`, `multiply`, `screen`; unknown values fall back to normal; `overlay` removed) are generic.
+  `resolveTransform(transform, sceneSize, { lockedDimensions?, scaleX?, scaleY? })` resolves percent lengths against
+  scene axes, clamps dimensions to at least `1` CSS px after transient reaction scale multipliers, drops wrong-mode
+  fields (`size` on free, `width`/`height` on locked), and returns `ResolvedTransform` (`anchor`, `x`, `y`, `width`,
+  `height`, `centerX`/`centerY`, `rotation`, `mirrorX`/`mirrorY`, `opacity`, `blend`; no `scaleX`/`scaleY`). Derived
+  `%` values round to at most 3 decimals; `parseLength`/`formatLength`/`normalizeLength`/`resolveLength`/
+  `convertLength`/`switchAnchor` are pure helpers exported from `kymo`. `DEFAULT_TRANSFORM` is `center` anchor, zero
+  offsets, `width`/`height: 100%`, rotation 0, no mirror, opacity 1, blend `normal`; `DEFAULT_LOCKED_TRANSFORM` is
+  `center`, zero offsets, `size: 100%`. `LayerDefinition.lockedDimensions?: boolean` (default false) marks square-box
+  layers; `radial-spectrum` and `goniometer` set it true (inspectable through `LayerRegistry.get`/`list`), normalize to
+  `size` only, and resolve square boxes centered by default (same visible circle as the old full box). Reactions
+  targeting `transform:x`/`y`/`width`/`height`/`size` preserve the stored field unit and operate numerically in that
+  unit (`'10%'` plus add `5` becomes `'15%'`; `100` plus add `10` becomes `110`; replace sets the numeric value in the
+  current unit; derived `%` rounded to 3 decimals). Free layers accept `x`/`y`/`width`/`height` plus transient
+  `scale`/`scale.x`/`scale.y` multipliers and ignore `size`; locked layers accept `x`/`y`/`size` and only total
+  `scale` (ignoring `width`/`height`/`scale.x`/`scale.y`) without throwing; rotation/opacity keep their semantics. `z`
+  stays removed and draw order is strict `orderId` order.
 
 ## Rendering and layers
 
@@ -281,7 +298,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
   pure monotone cubic helpers and `CURVE_GLSL` shared by spectrum, radial-spectrum and oscilloscope. There is no
   monolithic paint material/GLSL blob.
 - Built-ins:
-    - `video` (type `video`, name `Video`, cost `medium`, anchor `fill`; hidden muted looping
+    - `video` (type `video`, name `Video`, cost `medium`, anchor metadata `center`; hidden muted looping
       `<video>` → `VideoTexture` or animated procedural gradient fallback; ripple/speed/strength/source params;
       paint gradient/tint; an ordinary ordered layer with no backdrop role or special treatment, so it and multiple
       videos follow the same `orderId`/component-position rules as every layer). `src` is an
@@ -290,7 +307,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
       unsupported media, network/CORS) disable the video, keep the gradient fallback and report once through
       `context.onError` (or `console.error` when no reporter is wired); texture uploads use
       `requestVideoFrameCallback` when available with a per-frame `readyState >= 2` fallback.
-    - `image` (type `image`, name `Image`, cost `low`, anchors `fill`/`center`/corners; async URL image on a transformed
+    - `image` (type `image`, name `Image`, cost `low`, point-anchor metadata including `center`/corners; async URL image on a transformed
       plane; params `src` optional trimmed URL, `fit` `cover` default/`contain`/`fill`/`none`, `radius` `0..512`,
       `opacity` `0..1`, `borderWidth` `0..100`, `shadowBlur` `0..100`, `shadowOffsetX`/`shadowOffsetY` `-100..100`;
       paint `borderColor`/`shadowColor` ramps with palette roles; pure fit math in `src/lib/render/layers/image-fit.ts`;
@@ -314,7 +331,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
       radius/mirror/gain params; left/right channel levels and colour ramps blend across a smoothstep angular band
       near the top/bottom joins to a shared 50/50 seam midpoint while stereo separation stays intact away from the
       seam, with pure angular/seam/bar helpers in `src/lib/render/layers/radial-helpers.ts` matching the shader;
-      optional `cover` image URL rendered as a textured mesh clipped to the same clamped inner radius, centre-cropped
+      `lockedDimensions: true` square transform sizing (default centered `size: 100%`); optional `cover` image URL rendered as a textured mesh clipped to the same clamped inner radius, centre-cropped
       aspect-preserving cover fit, beneath traces/ring, follows layer transform/effects; async image texture lifecycle
       disposes stale loads/textures and reports errors through the layer error path; resting-ring paint is drawn only
       in curve modes; legacy `style: 'smooth'` validates as `fill` and a legacy `arrangement` key is dropped).
@@ -339,7 +356,7 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
       no BPM or a cycle longer than ring history falls back to the rolling seconds window without beat grid; channels
       left/right/mix and separate color/gradient paint roles; styles `fill`, `smooth`, `line`, `ghost`, where `fill`
       and `smooth` are compatibility aliases with identical rendering).
-    - `goniometer` (stereo vectorscope point cloud/curve from left/right `waveformWindow` samples mapped with
+    - `goniometer` (`lockedDimensions: true` square transform sizing; stereo vectorscope point cloud/curve from left/right `waveformWindow` samples mapped with
       `stereoGoniometerPoint`; ring/axes/diagonals/points/curve from paint; no correlation/width/balance meters;
       own `windowSeconds`/`points` view and `radius` param).
     - `spatial-meters` (independent correlation/width/balance meter layer reading analyzer signals `stereoCorrelation`,
@@ -380,10 +397,11 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
 - Outlines and debug telemetry: `LayerConfig.outline?: boolean | OutlineOptions` (`LayerConfigPatch` too) is
   normalized by `normalizeOutline` in `src/lib/core/outline.ts` (`false`/omitted off; `true` defaults `solid`,
   `2` CSS px, `#f4f6ff`; object overrides `color` via `resolveColor` with gradient midpoint sampling,
-  `thickness` clamped `1..16`, `style` `solid`/`dotted`/`corners`; `undefined` updates leave it unchanged, `false`
-  clears, objects replace with omitted fields using defaults). `Scene.getOutlines()` and
-  `Scene.subscribeOutlines(listener)` expose per-frame resolved geometry (`LayerOutlineGeometry`: layer id/type,
-  resolved 2D box fields center/width/height/rotation, projected TL/TR/BR/BL `corners`, style, thickness, color) for
+  `thickness` clamped `1..16`, `style` `solid`/`dotted`/`corners` and `resizeCursor?: boolean` default `false`;
+  `undefined` updates leave it unchanged, `false` clears, objects replace with omitted fields using defaults).
+  `Scene.getOutlines()` and `Scene.subscribeOutlines(listener)` expose per-frame resolved geometry
+  (`LayerOutlineGeometry`: layer id/type, resolved 2D box fields center/width/height/rotation, projected TL/TR/BR/BL
+  `corners`, style, thickness, color, `resizeCursor`) for
   visible layers only; corners are the rotated box in flat mode and are projected through the current camera at the
   layer's depth in 3D (the snapshot key includes corners, so orbit/zoom/resize emit updates). `Scene` tracks an active
   outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate initial
@@ -418,26 +436,58 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   unrelated rerenders keep runtime orbit/zoom (equality-guarded prop config snapshots).
 - 3D view and pointer picking: `src/lib/render/view3d.ts` owns constants/types/normalizers (`VIEW3D_*`: default
   enabled `false`, yaw `-20` camera-left, pitch `28`, zoom `1` clamped `0.25..4`, pitch `-85..85`, yaw wrapped
-  `(-180,180]`, `rotate`/`zoomControl` default `true`, `rotateButton` `primary`/`middle`/`secondary` mapping DOM
-  button 0/1/2) and pure geometry helpers (`pointInConvexQuad`, `quadLocalCoordinates`, `view3DCameraDirection`).
+  `(-180,180]`, `rotate`/`zoomControl` default `true`; `rotateButton` accepts one `View3DRotateButton` or an array of
+  combos and normalizes to a non-empty array defaulting `['left']` with invalid entries dropped; combo vocabulary is
+  base buttons `left`/`middle`/`right` (DOM 0/1/2) plus `shift_left`/`ctrl_left`/`alt_left` and matching middle/right
+  variants; matching requires the DOM button and exact shift/ctrl/alt set with meta ignored; helpers
+  `normalizeRotateButtons`, `parseView3DRotateButton`, `rotateButtonToDomButton`, `rotateButtonMatchesEvent`,
+  `view3DMatchesRotateButton`, `rotateModifiersActive`, `rotateButtonListsEqual`) and pure geometry helpers
+  (`pointInConvexQuad`, `quadLocalCoordinates`, `view3DCameraDirection`).
   `SceneOptions.view3D` defaults flat; `Scene.view3D` returns a snapshot of `ResolvedView3D`, `setView3D(input)`
-  normalizes over defaults, `rotateView(dyaw,dpitch)` wraps/clamps, and `zoomView(factor)` clamps. 3D tilts/refits
-  the orthographic camera from yaw/pitch with zoom scaling bounds around the center, offsets visible rigs/effect
-  composites in world z by sorted visible index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))`
-  around 0) while keeping strict render order, and restores the exact flat camera and `z = 0` when disabled
-  (pixel-identical). The engine owns canvas pointer/wheel listeners (removed on dispose): drag orbit on the
-  configured rotate button (`0.3` deg/px, pointer capture, `grabbing` cursor), wheel zoom
-  (`exp(-deltaY * 0.0015)`, preventDefault only when enabled with `zoomControl`), cursors
-  `grabbing`/`grab`/`zoom-in`/`default`, and `touch-action: none` while enabled with controls (restored otherwise).
-  `Scene.hitTestAll(x,y)` returns every visible layer whose projected box quad contains scene CSS `(x,y)` ordered
-  topmost first (reverse draw order, ties by higher registration sequence; hidden excluded), with `LayerHit`
-  `{ id, type, orderId, corners, localX, localY, u, v, width, height }`; `hitTest(x,y)` returns the topmost hit or
-  `null`. `Scene.subscribeLayerPointer(listener)` emits `LayerPointerEvent` (`type`, `layer`, `hits`, scene `x`/`y`,
-  native client/pointer/modifier fields and `originalEvent`) for `pointerdown`/`move`/`up`/`enter`/`leave` in both
-  flat and 3D including misses (`layer: null`, `hits: []`); `pointercancel` maps to `pointerup`; hover identity
-  transitions emit `pointerleave` before `pointerenter` with current pointer state; canvas `pointerleave` clears
-  hover. `<Scene>` forwards `onlayerpointerdown`/`move`/`up`/`enter`/`leave` callback props through one
-  subscription. `.kymo-scene` carries `data-debug-3d="true|false"` for the effective 3D state.
+  normalizes over defaults (ending an active orbit drag when disabled, rotate off, or the rotateButton array changes
+  content), `rotateView(dyaw,dpitch)` wraps/clamps, and `zoomView(factor)` clamps. 3D tilts/refits the orthographic
+  camera from yaw/pitch with zoom scaling bounds around the center, offsets visible rigs/effect composites in world z
+  by sorted visible index (`spacing = min(0.24 * min(W,H), 1.1 * min(W,H) / (count - 1))` around 0) while keeping
+  strict render order, and restores the exact flat camera and `z = 0` when disabled (pixel-identical). The engine
+  owns canvas pointer/wheel listeners (removed on dispose): drag orbit on a matching mouse rotate combo (`0.3` deg/px,
+  pointer capture, `grabbing` cursor, `preventDefault`; touch/pen never start camera orbit), wheel zoom
+  (`exp(-deltaY * 0.0015)`, preventDefault only when enabled with `zoomControl`) and `touch-action: none` while
+  enabled with controls (restored otherwise). Cursor precedence (highest first): active orbit drag `grabbing`; 3D
+  rotate hover grab (configured modifier combo held over the scene, or persistent `grab` when config includes
+  unmodified `left`); resize cursor over the topmost hovered layer whose outline has `resizeCursor: true`; else
+  existing flat `default` / 3D `zoom-in` (when zoomControl) / `default`. `Scene.hitTestAll(x,y)` returns every
+  visible layer whose projected box quad contains scene CSS `(x,y)` ordered topmost first (reverse draw order, ties
+  by higher registration sequence; hidden excluded), with `LayerHit` `{ id, type, orderId, corners, localX, localY,
+u, v, width, height }`; `hitTest(x,y)` returns the topmost hit or `null`. `Scene.subscribeLayerPointer(listener)`
+  emits `LayerPointerEvent` (`type`, `layer`, `hits`, scene `x`/`y`, native client/pointer/modifier fields and
+  `originalEvent`) for `pointerdown`/`move`/`up`/`enter`/`leave` in both flat and 3D including misses
+  (`layer: null`, `hits: []`); `pointercancel` maps to `pointerup`; hover identity transitions emit `pointerleave`
+  before `pointerenter` with current pointer state; canvas `pointerleave` clears hover. `<Scene>` forwards
+  `onlayerpointerdown`/`move`/`up`/`enter`/`leave` callback props through one subscription. `.kymo-scene` carries
+  `data-debug-3d="true|false"` for the effective 3D state.
+- Layer manipulation seam: pure Node-safe helpers in `src/lib/core/manipulation.ts` (exported from `kymo` and
+  `kymo/svelte`) own hit-region classification (`classifyHitRegion`/`hitRegionFromHit`; 8 CSS px perpendicular edge
+  bands, 12 CSS px corner zones, corners beat edges, tiny/degenerate/edge-on quads fall back to body and
+  `enabled: false` forces body), resize cursor mapping (`hitRegionCursor`; nearest `ew`/`ns`/`nwse`/`nesw` through
+  rotation/3D projection), move/resize placement proposals (`proposeMove`/`proposeResize`; flat and 3D inverse
+  projected affine basis, local axes through rotation, opposite edge/corner fixed, anchor compensation, unit-preserving
+  px/% writes, min 1 CSS px, locked square resize with opposite dragged edges fixed and perpendicular growth from the
+  anchor's growth origin), soft scene-edge snapping (`snapProposedBox`; four scene edges only, ~8 CSS px default
+  tolerance converted through projection in 3D, move and resize, never clamps, no suspend modifier in the built-in
+  path) and box helpers (`boxFromTransform`, `normalizeProposedBox`, `resolveProposedBox`, `applyProposedBox`,
+  `isLockedProposedBox`, constants `LAYER_INTERACTION_SLOP` `5`, `SCENE_SNAP_TOLERANCE` `8`, `RESIZE_EDGE_BAND` `8`,
+  `RESIZE_CORNER_SIZE` `12`, `MIN_BOX_SIZE` `1`). `Scene.subscribeLayerMove(listener)` and
+  `Scene.subscribeLayerResize(listener)` (plus `<Scene onlayermove onlayerresize>` callback props); a gesture is armed
+  only when a matching listener is wired and a primary press hits a layer (body -> move, resize region on an outline
+  with `resizeCursor: true` -> resize; layers without `resizeCursor` classify every hit as body). After 5 CSS px
+  Euclidean slop the engine captures the pointer and emits `LayerInteractionEvent` `{ kind, phase: start|change|end|cancel,
+layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), start, box, locked }` where `start`/
+  `box` are `ProposedBox` unions (`anchor`/`x`/`y`/`width`/`height` free or `anchor`/`x`/`y`/`size` locked) with
+  snapping and preserved units. A single active pointer owns the gesture (second pointers are ignored, including
+  camera claim); clicks within slop emit no interactions; `cancel` fires on pointercancel, lostpointercapture,
+  Escape, layer removal or scene disposal; presses matching a camera rotate combo are claimed by the camera and emit
+  no layer events. The engine never mutates or reverts transforms (consumer owns commit/cancel restore), and raw
+  pointer events keep firing unchanged.
 
 ## Svelte and demos
 
@@ -461,7 +511,9 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   ownership model per scene). Keyed component order is draw order (first child = bottom-most = first rack row), with
   no host sync or remounts needed; wrappers inside components/snippets, nested/multiple scenes and out-of-order
   mount/unmount work by anchors, and SSR emits inert anchors without touching DOM globals. `Scene` itself renders no
-  DOM. Reactive config props are uniform: `undefined`/omitted leaves
+  DOM. `<Scene>` adds `onlayermove`/`onlayerresize` callback props that subscribe the engine streams only while
+  provided (no tracking/capture without a handler), and `<Scene view3d>` accepts single or array rotate combos with
+  content-equal array comparison preserving runtime orbit/zoom on unrelated rerenders. Reactive config props are uniform: `undefined`/omitted leaves
   the current value unchanged on updates (and uses defaults or inherits analyzer pre-analysis on creation); `{}` for
   `view`/`params`/`paint`/`transform`/`effects` resets to defaults; `preAnalysis={null}` disables the layer override,
   and returning it to `undefined` after an override does not restore analyzer inheritance (rebuild the layer).
@@ -506,7 +558,12 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
   library ships no element-owning analyzer wrapper; applications own their media element and pass it (or a getter) to
   `useMediaAnalyzer`.
 - Demo routes: `/` overview, `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`, `/waveform`,
-  `/psyscope`, `/spatial`, `/level`. The spectrum/radial/oscilloscope routes expose reactive style and thickness
+  `/psyscope`, `/spatial`, `/level`, `/manipulation`. The `/manipulation` route demonstrates flat and 3D layer
+  move/resize through `onlayermove`/`onlayerresize` writing proposed boxes back into reactive transforms (with Escape
+  cancel restore), selected-outline `resizeCursor` hover cursors, soft scene-edge snapping, anchor switching, a
+  locked-dimension `RadialSpectrum` resized by square `size`, 3D orbit combos (`middle+shift_left` array default)
+  with camera-claim suppression, modifier grab cursor and live readouts; `/level` keeps its debug/outline/order/3D
+  controls with the updated rotate-combo selector (including `middle+shift_left`). The spectrum/radial/oscilloscope routes expose reactive style and thickness
   controls (no removed `smooth`/`arrangement` controls; radial also offers band count for inspecting gapped bars).
   The `/text` route shows gradient, palette and energy-reacted text layers, `/image` shows rounded,
   shadowed image samples and `/level` shows level/shape primitives plus the `<Scene debug>` panel, an outline demo
@@ -581,6 +638,11 @@ rgba(255, 255, 255, 0.14)` and `box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24)`. `co
 - `WaveformSeeker` takes precomputed normalized peaks (it does not decode or analyze audio) and buckets long peak lists
   to a bounded sample count; the demo passes `preAnalysis.waveform` (256 buckets, below the seeker budget) and shows
   a fallback bar until pre-analysis is available.
+- Layer manipulation is an event/helper seam only: Kymo exposes no selection state, editing mode, transform mutation
+  or undo stack (hosts filter events to selected layers and own document writes/cancel restore). Soft snapping applies
+  only to the four scene edges with no suspend modifier in the built-in path (pure helpers accept `snap: false` or a
+  custom tolerance); there are no drawn resize handles, rotation handles, layer-to-layer snapping or aspect-ratio lock
+  outside locked-dimension layers.
 - The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
   spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.
 

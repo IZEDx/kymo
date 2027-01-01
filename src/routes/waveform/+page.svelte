@@ -67,7 +67,7 @@
 					view={{ peaks: 'high', windowBeats: 16 }}
 					params={{ gain: 1, playheadFraction: 0.25 }}
 					paint={{ style: 'bars', color: RainbowGradient, thickness: 2 }}
-					transform={{ anchor: 'fill' }}
+					transform={{}}
 				/>
 			</Scene>
 		</div>

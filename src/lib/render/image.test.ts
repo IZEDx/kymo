@@ -312,7 +312,6 @@ describe('image layer schema and catalogue metadata', () => {
 		});
 		expect(imageDefinition.description).toBeTypeOf('string');
 		expect(imageDefinition.anchors).toEqual([
-			'fill',
 			'center',
 			'topLeft',
 			'topRight',

@@ -1,7 +1,6 @@
 # Decisions
 
-Durable choices and why they were made. A decision records the reasoning, not the current implementation; when the
-implementation changes, update the architecture; change a decision only when the decision itself changes.
+Durable choices and why they were made. A decision records the reasoning, not the current implementation; when the implementation changes, update the architecture; change a decision only when the decision itself changes.
 
 ## In-house pure TypeScript pre-analysis
 
@@ -23,15 +22,11 @@ implementation changes, update the architecture; change a decision only when the
 
 **Context.** Multiple scenes and layers need spectrum, waveform, stereo and pre-analysis data without repeating FFTs.
 
-**Decision.** One analyzer per audio source owns the transform configuration (default window 16384, configurable) and one shared analysis pass. One or dual/per-channel FFTs are acceptable; the choice is driven by measured performance.
-Layers declare their own `view` schema and opt into folded spectral readings via `data.spectrum`; the engine reuses one ref-counted `AnalyzerView` per distinct normalized spectral view and allocates none for non-spectral layers.
-Mix spectrum comes from the mix tap, not an average of channel spectra; side is `|L - R| / 2`.
+**Decision.** One analyzer per audio source owns the transform configuration (default window 16384, configurable) and one shared analysis pass. One or dual/per-channel FFTs are acceptable; the choice is driven by measured performance. Layers declare their own `view` schema and opt into folded spectral readings via `data.spectrum`; the engine reuses one ref-counted `AnalyzerView` per distinct normalized spectral view and allocates none for non-spectral layers. Mix spectrum comes from the mix tap, not an average of channel spectra; side is `|L - R| / 2`.
 
-**Why.** Native `AnalyserNode` taps, per-bin weighting before peak-in-band folding, one real-time smoothing stage and NaN-safe clamping are proven low-cost patterns.
-The strict "single FFT call" reading was rejected because the rule is that work which does not need repeating is computed once per source.
+**Why.** Native `AnalyserNode` taps, per-bin weighting before peak-in-band folding, one real-time smoothing stage and NaN-safe clamping are proven low-cost patterns. The strict "single FFT call" reading was rejected because the rule is that work which does not need repeating is computed once per source.
 
-**Alternatives and consequences.** An AudioWorklet/custom FFT backend is deferred because it adds packaging and audio-thread deadline risk without measured need.
-The transform source sits behind an interface so a single-FFT or worklet backend can replace native taps later. Low-frequency resolution remains bounded by the chosen FFT size.
+**Alternatives and consequences.** An AudioWorklet/custom FFT backend is deferred because it adds packaging and audio-thread deadline risk without measured need. The transform source sits behind an interface so a single-FFT or worklet backend can replace native taps later. Low-frequency resolution remains bounded by the chosen FFT size.
 
 ## Native analyser taps, AudioWorklet deferred
 
@@ -40,13 +35,11 @@ The transform source sits behind an interface so a single-FFT or worklet backend
 
 **Context.** The analyzer needs spectrum, waveform, loudness and spatial data from one source.
 
-**Decision.** Use native `AnalyserNode` taps (mix plus split left/right) for v1 and pull them on the frame loop. Do not put the base analyzer in an AudioWorklet yet.
-Leave the transform source and time-domain capture behind interfaces so a future worklet can be added.
+**Decision.** Use native `AnalyserNode` taps (mix plus split left/right) for v1 and pull them on the frame loop. Do not put the base analyzer in an AudioWorklet yet. Leave the transform source and time-domain capture behind interfaces so a future worklet can be added.
 
 **Why.** Native FFT runs in the browser audio engine, needs no worklet bundling/CSP/SAB, and fits a rAF pull model. A JavaScript FFT in the worklet competes for the render quantum deadline.
 
-**Alternatives and consequences.** A future metering-only worklet or a single-complex-FFT worklet backend remains possible.
-The beat-synced scope needs a rolling time-domain buffer longer than one analysis window; the analyzer owns that buffer.
+**Alternatives and consequences.** A future metering-only worklet or a single-complex-FFT worklet backend remains possible. The beat-synced scope needs a rolling time-domain buffer longer than one analysis window; the analyzer owns that buffer.
 
 ## Loudness deferred to the backlog
 
@@ -55,11 +48,9 @@ The beat-synced scope needs a rolling time-domain buffer longer than one analysi
 
 **Context.** Loudness analysis and a loudness meter were considered for v1.
 
-**Decision.** Defer loudness detection and the loudness layer to the backlog. Leave an extensible signal registry and
-analyzer extension seam so a later loudness meter can request loudness signals computed once by the analyzer.
+**Decision.** Defer loudness detection and the loudness layer to the backlog. Leave an extensible signal registry and analyzer extension seam so a later loudness meter can request loudness signals computed once by the analyzer.
 
-**Why.** The initial scope deliberately stays smaller.
-The researched standard is ITU-R BS.1770-5 with EBU R 128 v5.0 (momentary/short-term ungated, integrated gated, 4x oversampled true peak, LRA) and should not be reopened when implemented.
+**Why.** The initial scope deliberately stays smaller. The researched standard is ITU-R BS.1770-5 with EBU R 128 v5.0 (momentary/short-term ungated, integrated gated, 4x oversampled true peak, LRA) and should not be reopened when implemented.
 
 **Alternatives and consequences.** No loudness demo or milestone in v1. When added, use one shared streaming DSP core for offline and live measurements.
 
@@ -70,30 +61,24 @@ The researched standard is ITU-R BS.1770-5 with EBU R 128 v5.0 (momentary/short-
 
 **Context.** A seeker or small waveform needs few peaks, while a running lookahead or beat-synced waveform display needs much higher resolution.
 
-**Decision.** Pre-analysis peaks are multi-resolution. The generator accepts requested resolutions/tiers and returns multiple peak tracks; consumers pick the tier they need.
-Low-resolution and high-resolution tracks can be generated in one ingestion pass.
+**Decision.** Pre-analysis peaks are multi-resolution. The generator accepts requested resolutions/tiers and returns multiple peak tracks; consumers pick the tier they need. Low-resolution and high-resolution tracks can be generated in one ingestion pass.
 
-**Why.** Peak resolution should follow the display use case rather than forcing one global resolution or
-duplicating decoding.
+**Why.** Peak resolution should follow the display use case rather than forcing one global resolution or duplicating decoding.
 
-**Alternatives and consequences.** Increases JSON size only for tiers requested; result schema must describe each
-tier's rate/shape.
+**Alternatives and consequences.** Increases JSON size only for tiers requested; result schema must describe each tier's rate/shape.
 
 ## three.js scene and per-layer effects
 
 - **Date:** 2026-12-19
 - **Status:** accepted
 
-**Context.** Kymo needs one-canvas detailed displays and fullscreen stylistic visualizers, extensible to future 3D
-layers, with reactions that can affect one layer.
+**Context.** Kymo needs one-canvas detailed displays and fullscreen stylistic visualizers, extensible to future 3D layers, with reactions that can affect one layer.
 
 **Decision.** One three.js scene/renderer per scene instance; layers are `Object3D` subtrees wrapped in a shared transform rig (anchors/offset/scale/rotation/mirror/opacity/blend, strict sorted draw order). Data is uploaded as small `DataTexture`s and drawn by shaders/geometry; scales and labels use cached high-DPI `CanvasTexture`s. Per-layer pixel effects use lazy `WebGLRenderTarget`s and a composite shader; global post-processing is reserved for scene-wide looks. Shared render helpers are opt-in (ramp/data/wave textures, generic shader materials and GLSL snippets); each layer owns its paint schema and color roles rather than a global paint vocabulary.
 
-**Why.** Global post-processing cannot target one layer; per-layer targets every frame are too expensive; DOM/SVG
-overlays break the single-canvas contract. Lazy targets keep the simple path cheap while remaining generic.
+**Why.** Global post-processing cannot target one layer; per-layer targets every frame are too expensive; DOM/SVG overlays break the single-canvas contract. Lazy targets keep the simple path cheap while remaining generic.
 
-**Alternatives and consequences.** A future 3D layer can use the same scene/transform contract. The video layer uses a
-`VideoTexture` and shader plane rather than a DOM video with CSS filters.
+**Alternatives and consequences.** A future 3D layer can use the same scene/transform contract. The video layer uses a `VideoTexture` and shader plane rather than a DOM video with CSS filters.
 
 ## Multiple scenes share CPU data, not GPU resources
 
@@ -102,13 +87,9 @@ overlays break the single-canvas contract. Lazy targets keep the simple path che
 
 **Context.** One or more scenes may use the same analyzer on one page.
 
-**Decision.** Share the analyzer and its analysis frames across scenes. Each scene owns its own WebGL renderer,
-textures and GPU resources. Dispose everything and call `forceContextLoss()` on unmount; handle context loss and keep
-scene count within browser context limits.
+**Decision.** Share the analyzer and its analysis frames across scenes. Each scene owns its own WebGL renderer, textures and GPU resources. Dispose everything and call `forceContextLoss()` on unmount; handle context loss and keep scene count within browser context limits.
 
-**Why.** WebGL resources cannot be shared across contexts and browsers cap live contexts around 8 to 16. Sharing CPU
-analysis avoids duplicate FFT work; sharing video elements avoids duplicate decoding while each context still uploads
-its own texture.
+**Why.** WebGL resources cannot be shared across contexts and browsers cap live contexts around 8 to 16. Sharing CPU analysis avoids duplicate FFT work; sharing video elements avoids duplicate decoding while each context still uploads its own texture.
 
 **Alternatives and consequences.** A single-renderer multi-viewport mode is a later option if many views are needed.
 
@@ -117,20 +98,13 @@ its own texture.
 - **Date:** 2026-12-19
 - **Status:** accepted
 
-**Context.** `kymo/svelte` should feel like Threlte: composable scene and layer components, context and props, no god
-component.
+**Context.** `kymo/svelte` should feel like Threlte: composable scene and layer components, context and props, no god component.
 
-**Decision.** Use Svelte 5 runes, `createContext`/context hooks, provider `<Scene>` and child layer/reaction components.
-Threlte is not a dependency and `@threlte/*` is forbidden by lint. Engine state lives on scene instances. Reusable
-Svelte-aware helpers use `.svelte.ts` modules with getter inputs (`MaybeGetter<T> = T | (() => T)`) read inside
-effects, caller-owned media elements passed to `useMediaAnalyzer`, and reactive getter bindings instead of manual
-`onMount` lifecycle plumbing.
+**Decision.** Use Svelte 5 runes, `createContext`/context hooks, provider `<Scene>` and child layer/reaction components. Threlte is not a dependency and `@threlte/*` is forbidden by lint. Engine state lives on scene instances. Reusable Svelte-aware helpers use `.svelte.ts` modules with getter inputs (`MaybeGetter<T> = T | (() => T)`) read inside effects, caller-owned media elements passed to `useMediaAnalyzer`, and reactive getter bindings instead of manual `onMount` lifecycle plumbing.
 
-**Why.** Kymo deliberately does not depend on Threlte; its composable style fits Svelte 5 and keeps the core
-framework-agnostic.
+**Why.** Kymo deliberately does not depend on Threlte; its composable style fits Svelte 5 and keeps the core framework-agnostic.
 
-**Alternatives and consequences.** Svelte components stay thin wrappers over core/render. Component tests use
-Playwright against demo routes rather than a DOM shim for pure logic.
+**Alternatives and consequences.** Svelte components stay thin wrappers over core/render. Component tests use Playwright against demo routes rather than a DOM shim for pure logic.
 
 ## Package entries, peer metadata and boundaries
 
@@ -139,13 +113,9 @@ Playwright against demo routes rather than a DOM shim for pure logic.
 
 **Context.** Kymo ships four entry points from one `svelte-package` build and must keep analysis and presets Node-safe.
 
-**Decision.** Use explicit `exports` for the root, analysis, presets and svelte subpaths with `types` first,
-`"sideEffects": false`, `three`/`svelte` optional-metadata peers and `publint` in `prepack`. Point `kymo/presets`
-directly at the pure core preset module so server validation/catalogues avoid the browser root. Split `analysis`,
-`core`, `render` and `svelte` folders and enforce boundaries with ESLint `no-restricted-imports`/`no-restricted-globals`.
+**Decision.** Use explicit `exports` for the root, analysis, presets and svelte subpaths with `types` first, `"sideEffects": false`, `three`/`svelte` optional-metadata peers and `publint` in `prepack`. Point `kymo/presets` directly at the pure core preset module so server validation/catalogues avoid the browser root. Split `analysis`, `core`, `render` and `svelte` folders and enforce boundaries with ESLint `no-restricted-imports`/`no-restricted-globals`.
 
-**Why.** The official scaffold plus multi-entry check produced all JS/type files cleanly and `publint` passed. Optional
-peers let analysis/preset-only Node installs omit three/Svelte; docs state entry requirements; folder-level lint rules stop accidental imports.
+**Why.** The official scaffold plus multi-entry check produced all JS/type files cleanly and `publint` passed. Optional peers let analysis/preset-only Node installs omit three/Svelte; docs state entry requirements; folder-level lint rules stop accidental imports.
 
 **Alternatives and consequences.** Peer metadata is package-wide, so README/API docs must name entry requirements.
 Alternative `attw` is optional because `.svelte` internal imports confuse its resolver.
@@ -797,3 +767,25 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 
 - **Date:** 2026-12-31 · **Status:** accepted
   **Decision.** Add pure `src/lib/render/view3d.ts` constants/types/normalizers (`VIEW3D_DEFAULT_ENABLED = false`, default off; yaw `-20` camera-left, pitch `28`, zoom `1` clamped `0.25..4`, pitch `-85..85`, yaw wrapped `(-180,180]`, finite fallbacks, `rotate`/`zoomControl` default `true`, `rotateButton` `primary`/`middle`/`secondary` mapped to DOM buttons 0/1/2) plus `pointInConvexQuad`/`quadLocalCoordinates`/`view3DCameraDirection`. Replace `Scene.setDebug3D`/`debug3D` with `SceneOptions.view3D`, `get view3D(): ResolvedView3D`, `setView3D(input)`, `rotateView(deltaYaw,deltaPitch)` and `zoomView(factor)`: 3D uses a yaw/pitch orbit orthographic camera refit to canvas+depth, zoom scales padded bounds around the center, offsets visible rigs/effect composites in world z by sorted visible index while keeping strict render order, and disabling restores the exact flat camera and `z=0` pixel-identically; the engine owns canvas pointer/wheel listeners removed on dispose, drag orbit on `rotateButton` (`0.3` deg/px, pointer capture, `preventDefault`, `grabbing` cursor), wheel zoom `exp(-deltaY * 0.0015)` with preventDefault only when enabled and `zoomControl`, cursors `grabbing`/`grab`/`zoom-in`/`default` and `touch-action: none` while enabled with controls. `LayerOutlineGeometry` gains projected TL/TR/BR/BL `corners` (flat rotated corners or orthographic projection at the layer depth; snapshot key includes them); `buildOutlinePrimitive(s)` emits absolute-coordinate quad paths or four edge-aligned L brackets (`clamp(thickness*4, 8, 24)` capped at half adjacent edges) with no path transform, and the SVG overlay stays visible in 3D. Add `Scene.hitTestAll(x,y)`/`hitTest(x,y)` against projected visible layer box quads ordered topmost first (reverse draw order, ties higher registration sequence first; hidden excluded) returning `LayerHit { id, type, orderId, corners, localX, localY, u, v, width, height }`, and `Scene.subscribeLayerPointer(listener)` plus `<Scene>` callback props `onlayerpointerdown`/`move`/`up`/`enter`/`leave` emitting `LayerPointerEvent` (current topmost/miss `layer`, full `hits` stack, scene CSS `x`/`y`, native client/pointer/modifier fields, `originalEvent`) in flat and 3D including misses (`layer: null`, `hits: []`); `pointercancel` maps to `pointerup`, hover identity transitions emit `pointerleave` before `pointerenter` with current pointer state, and canvas `pointerleave` clears hover. `<Scene>` gains `view3d?: boolean | View3DOptions` (default off), equality-guarded prop config snapshots that preserve runtime orbit/zoom on unrelated rerenders, and `DebugOptions.layers3D` (default `true`): `DebugPanel` becomes presentational with no persistence; in debug-button mode A (debug set and `layers3D: true`) the `.kymo-debug-layers` button toggles/persists under `kymo.debug.layers3d` (storage default off, seeded from explicit `view3d` enabled when provided) and effective 3D = button on && panel mounted/expanded (collapse/debug-off disables without clearing storage; expand/re-enable restores; `data-debug-3d` reflects effective state), while mode B (`debug` absent/false or `layers3D: false`) hides the button and lets `view3d.enabled` drive 3D manually independent of the panel and storage. **Why and consequences.** Engine-owned camera/hit-test/pointer projection keeps layers free of interaction code, projected outlines stay truthful in 3D, and pure view/quad helpers plus the config-driven `rotateButton`/controls leave clean seams for future layer-edge drag, move/resize and absolute-pixel positioning without redesigning the pointer pipeline; yaw-left default matches the mirrored old angle, and the modes preserve the legacy debug toggle/collapse/persistence while allowing manual 3D hosts. Rejected: per-layer outline/pointer handlers, hiding outlines in 3D, CSS/DOM 3D transforms, implicit persisted state in manual mode, and perspective-only cameras.
+
+## Anchor-anchored box positioning, mixed units and locked-dimension layers
+
+- **Date:** 2027-01-01
+- **Status:** accepted
+
+**Context.** The old `Transform` combined fractional anchor preset boxes with canvas-fraction `offset` and `scale`, coupling position and size, clamping the centre inside the scene and making direct edge/corner manipulation awkward; radial-spectrum and goniometer shapes need square boxes.
+
+**Decision.** Replace presets/offset/scale with an absolute box anchored at exactly nine point anchors (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`, `bottomCenter`, `bottomRight`, default `center`; `fill`/`top`/`bottom`/`left`/`right` removed, unknown runtime anchors -> `center`). `Length = number | 'N%' | 'Npx'` (numbers are CSS px; px strings normalize on input; derived percentages round to at most 3 decimals): `x`/`y` are inward-positive offsets of the layer anchor point from the scene reference point (left/centre columns and top/middle rows positive right/down; right column and bottom row positive left/up); `width`/`height` resolve against scene width/height (default `100%` each); `rotation`/`mirror` pivot around the box centre; no centre/offset clamp so layers may sit off-canvas; dimensions clamp to at least `1` CSS px. `LayerDefinition.lockedDimensions?: boolean` (default false; `radial-spectrum` and `goniometer` true, inspectable via `LayerRegistry.get`/`list`) switches placement to square `size` (default `100%` of `min(sceneWidth, sceneHeight)`, default centered square equal to the old full-box circle) and drops `width`/`height`; normalization drops wrong-mode fields with the definition lock flag. `switchAnchor` preserves width/height or size and resets x/y to 0; `anchorPoint`/`anchorSigns`/length parse-format-convert helpers export from core/root. Reactions preserve stored units and operate numerically in the field unit (`'10%'` + add 5 -> `'15%'`, `100` + add 10 -> `110`, replace sets the numeric value in the current unit); `transform:scale`/`scale.x`/`scale.y` stay transient multipliers. Free layers accept x/y/width/height plus those scale targets and ignore `size`; locked layers accept x/y/size and only total `scale`, ignoring width/height/scale.x/scale.y without throwing.
+
+**Why.** Direct pixel/percent box sizes make drag/resize math explicit, inward-positive offsets match growth direction from each anchor, and locked squares keep circular/symmetric layers geometrically correct while giving hosts a single `size` control. **Alternatives and consequences.** Preset boxes with offsets/scales, centre clamps, object `{ value, unit }` lengths, CSS-axis signed offsets and aspect-ratio locks for every layer were rejected. Legacy QDD migration maps old presets/offset/scale into x/y/width/height percentages in the host; Kymo does not accept legacy anchors at runtime.
+
+## Layer manipulation events, rotate combos, resize cursors and snapping
+
+- **Date:** 2027-01-01
+- **Status:** accepted
+
+**Context.** Hosts need drag-move and edge/corner resize in flat and 3D views without duplicating projection/resize math or fighting camera orbit, while Kymo stays free of selection/editing/document state.
+
+**Decision.** Add pure Node-safe `src/lib/core/manipulation.ts` helpers: hit-region classification (`classifyHitRegion`/`hitRegionFromHit`; 8 CSS px edge bands, 12 CSS px corner zones, corners beat edges, tiny/degenerate/edge-on fallback to body, `enabled: false` -> body), directional resize cursor mapping (`hitRegionCursor`; nearest `ew`/`ns`/`nwse`/`nesw` through rotation and 3D projection), move/resize proposal math (`proposeMove`/`proposeResize`; flat/3D inverse projected affine basis, local axes including rotation/mirror, fixed opposite edge/corner, anchor compensation, unit-preserving writes, min 1px, locked square resize fixing dragged-opposite axes and growing the perpendicular dimension from the anchor growth origin), soft scene-edge snapping (`snapProposedBox`: four scene edges only, ~8 CSS px screen tolerance via projection in 3D, move+resize, never clamps, explicit `snap:false`/tolerance override for consumers) and box helpers (`boxFromTransform`, `normalizeProposedBox`, `resolveProposedBox`, `applyProposedBox`). `OutlineOptions.resizeCursor?: boolean` (default false, normalized and carried on `ResolvedOutline`/`LayerOutlineGeometry`) opts a layer into edge/corner hit regions and cursors; only the topmost hovered layer's outline exposes them and no handles/DOM are drawn. Add `Scene.subscribeLayerMove`/`subscribeLayerResize` and `<Scene onlayermove onlayerresize>`; only wired streams arm gestures (5 CSS px Euclidean slop, single active pointer, capture during started gesture, `start/change/end/cancel`, cancel on pointercancel/lostpointercapture/Escape/layer removal/scene disposal) emitting `LayerInteractionEvent` `{ kind, phase, layerId, region, pointerId, pointerType, x, y, hit, start, box, locked }` with `ProposedBox` free (`anchor,x,y,width,height`) or locked (`anchor,x,y,size`) unions; Kymo never mutates/reverts transforms. Camera arbitration: mouse-only rotate combos are claimed at press before layer interaction and emit no layer events; non-matching presses reach layers; touch/pen never start camera orbit. `rotateButton` accepts one or an array of combos (`left`/`middle`/`right` plus `shift_`/`ctrl_`/`alt_` variants, `primary`/`secondary` renamed with no aliases; invalid entries dropped, empty/omitted -> `['left']`, resolved array), matching DOM button plus exact shift/ctrl/alt set with meta ignored; `setView3D` ends orbit drag when disabled/rotate off/array content changes. Cursor precedence: orbit drag `grabbing` > rotate hover/modifier grab > resize cursor over opt-in outline > existing 3D/zoom/default; no move cursor.
+
+**Why.** Pure math keeps manipulation testable and reusable, the event seam gives hosts accurate proposed boxes without coupling Kymo to QDD state, explicit camera claims avoid orbit-vs-drag conflicts, and opt-in resize cursors avoid visual chrome. **Alternatives and consequences.** Built-in handles/editor/selection/undo, transform mutation on drag, modifier-suspended snapping, snapping guides or layer-to-layer snapping, and `primary`/`secondary` aliases were rejected. `Scene` exposes no selection filtering; QDD filters events to the selected layer and restores its pre-gesture snapshot on cancel. 3D camera claims use mouse buttons only; flat canvas `touch-action` stays host-owned.

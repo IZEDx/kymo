@@ -80,16 +80,12 @@
 			view3d={view3dConfig}
 			onready={handleReady}
 		>
-			<Shape
-				id="modes-backdrop"
-				paint={{ shape: 'rect', fill: '#16213c' }}
-				transform={{ anchor: 'fill' }}
-			/>
+			<Shape id="modes-backdrop" paint={{ shape: 'rect', fill: '#16213c' }} transform={{}} />
 			<Shape
 				id="modes-card"
 				paint={{ shape: 'ellipse', fill: '#ff6b6b' }}
 				outline={{ style: 'corners', color: '#ffe066', thickness: 4 }}
-				transform={{ anchor: 'center', scale: 0.36 }}
+				transform={{ width: '18%', height: '18%' }}
 			/>
 		</Scene>
 	</div>

@@ -26,7 +26,7 @@
 					text="Kymo"
 					params={{ fontSize: 96, fontWeight: 700, letterSpacing: -2 }}
 					paint={{ foreground: RainbowGradient }}
-					transform={{ anchor: 'center', offset: { y: 0.1 } }}
+					transform={{ y: '-10%', width: '50%', height: '50%' }}
 				>
 					<Reaction
 						target="transform:scale"
@@ -44,7 +44,7 @@
 						align: 'center'
 					}}
 					paint={{ palette: EmberPalette, opacity: 0.95 }}
-					transform={{ anchor: 'bottomCenter', offset: { y: 0.08 } }}
+					transform={{ anchor: 'bottomCenter', y: '8%', width: '50%', height: '50%' }}
 				/>
 			</Scene>
 		</div>

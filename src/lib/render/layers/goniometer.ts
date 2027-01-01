@@ -468,7 +468,8 @@ export const goniometerDefinition = defineLayer<
 		validate: validatePaint,
 		resolve: resolvePaint
 	},
-	anchors: ['center', 'fill'],
+	anchors: ['center'],
+	lockedDimensions: true,
 	cost: 'medium',
 	params: {
 		radius: { label: 'Radius', min: 0.05, max: 1.5, step: 0.01, default: 0.82 }

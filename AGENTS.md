@@ -27,10 +27,9 @@ and 3D visualizers. See
 - [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
   `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
   GitHub Pages deployment from the orphan `gh-pages` branch.
-- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
-  [layer manipulation and positioning](docs/specs/layer-manipulation-and-positioning.md) are active and not yet
-  implemented. A finished specification is promoted and deleted; there is no archive or completed folder and no
-  status list to maintain.
+- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) is
+  active and not yet implemented. A finished specification is promoted and deleted; there is no archive or completed
+  folder and no status list to maintain.
 - [README.md](README.md) is the human command reference and package overview.
 
 ## Current work
@@ -57,13 +56,17 @@ per-layer `outline` overlays driven by `Scene.getOutlines()`/`subscribeOutlines(
 anchors, a configurable 3D view (`Scene.view3D`/`setView3D`/`rotateView`/`zoomView`, default off, yaw `-20`/pitch `28`/zoom `1`,
 drag orbit + wheel zoom, `rotate`/`zoomControl`/`rotateButton` config) with outlines projected in 3D, engine hit-testing
 (`hitTest`/`hitTestAll`, topmost-first `hits`) and canvas pointer events (`subscribeLayerPointer`, `<Scene>` pointer callback
-props) in flat and 3D, and the debug panel's persisted 3D layers toggle (`.kymo-debug-layers`, `kymo.debug.layers3d`,
-`DebugOptions.layers3D`), tests and benchmarks. All completed specifications, including the type-surface compatibility decisions, the multi-signal
-reaction and `energy` refactor and layer ordering, have been promoted into the architecture, decisions, conventions
-and guides and deleted. The active specifications are
-[rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
-[layer manipulation and positioning](docs/specs/layer-manipulation-and-positioning.md), neither of which is
-implemented yet. The demo is also built as
+props) in flat and 3D, the debug panel's persisted 3D layers toggle (`.kymo-debug-layers`, `kymo.debug.layers3d`,
+`DebugOptions.layers3D`), the anchor-anchored box positioning model (nine point anchors, mixed px/% `Length`,
+inward-positive offsets, locked-dimension `size` on radial-spectrum/goniometer, unit-preserving unit-aware reaction
+targets), pure Node-safe manipulation helpers (hit regions/cursors, flat/3D move/resize proposals, scene-edge
+snapping, box helpers), opt-in outline `resizeCursor` hover cursors, rotate-button combo arrays with modifier
+matching/camera arbitration, high-level `layerMove`/`layerResize` event streams (`subscribeLayerMove`/
+`subscribeLayerResize`, `<Scene onlayermove onlayerresize>`) and the `/manipulation` demo, tests and benchmarks. All
+completed specifications, including this positioning/manipulation round, the type-surface compatibility decisions,
+the multi-signal reaction and `energy` refactor and layer ordering, have been promoted into the architecture,
+decisions, conventions and guides and deleted. The only active specification is
+[rotation reaction mode](docs/specs/rotation-reaction-mode.md), which is not implemented yet. The demo is also built as
 a static GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
@@ -178,13 +181,54 @@ peaks remain backlog extensions via the documented seams.
   pointer, focus or accessibility role). Never draw layer-specific outlines in individual layers or add icon-package
   imports to `src/lib/**`. `outline?: boolean | OutlineOptions` lives on `LayerConfig`, `LayerConfigPatch`, `<Layer>` and
   `WrapperLayerProps` (`false`/omitted off, `true` defaults `solid`/`2` px/`#f4f6ff`, object overrides
-  `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`, gradients sample midpoint; `undefined`
-  updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
+  `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`/`resizeCursor` default `false`, gradients
+  sample midpoint; `undefined` updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
   `getOutlines()`/`subscribeOutlines()` using resolved transform boxes/rotations and projected TL/TR/BR/BL `corners`
   (flat corners or orthographic 3D projection at the layer's depth; snapshot key includes corners), ignoring hidden
   layers; pure option/geometry helpers in `src/lib/core/outline.ts` (`outlineBoxCorners`, `outlineQuadPath`,
   `outlineQuadCornersPath`, `outlineDashArray`, `buildOutlinePrimitive(s)`) build absolute-coordinate SVG paths with
-  no transform attribute and export from `kymo`.
+  no transform attribute and export from `kymo`. `resizeCursor: true` only opts into hover resize regions/cursors
+  (8 CSS px edge bands, 12 CSS px corner zones, corners beat edges, tiny/degenerate/edge-on body; no drawn handles/DOM);
+  geometry carries the flag.
+- Positioning model: `src/lib/core/transform.ts` owns the nine point anchors (`ANCHORS`: `topLeft`, `topCenter`,
+  `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`, `bottomCenter`, `bottomRight`; default `center`;
+  `fill`/`top`/`bottom`/`left`/`right` removed, unknown runtime anchors -> `center`), mixed `Length` values (`number`
+  CSS px, `'N%'`, normalized `'Npx'`), inward-positive `x`/`y` offsets, free `width`/`height` (default `100%` each)
+  and locked square `size` (default `100%` of `min(sceneW,sceneH)`); percent bases are scene width for x/width, height
+  for y/height; derived percentages round to <=3 decimals; resolved dimensions clamp >=1 CSS px; no position clamp
+  so layers may sit off-canvas; rotation/mirror around the box centre. `DEFAULT_TRANSFORM` is centered full scene,
+  `DEFAULT_LOCKED_TRANSFORM` centered `size: 100%`; `resolveTransform(input, scene, { lockedDimensions?, scaleX?,
+scaleY? })` returns `ResolvedTransform` without `scaleX`/`scaleY`; `normalizeTransform`/`switchAnchor`/`anchorPoint`/
+  `anchorSigns`/`parseLength`/`formatLength`/`normalizeLength`/`resolveLength`/`convertLength` are exported from core
+  and root. `LayerDefinition.lockedDimensions?: boolean` (default false; `radial-spectrum` and `goniometer` true,
+  inspectable via `LayerRegistry.get`/`list`) selects `size` and drops `width`/`height` during normalization.
+  Reactions on `transform:x/y/width/height/size` preserve the stored field unit and operate numerically in it
+  (`'10%'` + add 5 -> `'15%'`; `100` px + add 10 -> `110`; replace sets numeric value in current unit);
+  `transform:scale`/`scale.x`/`scale.y` are transient multipliers; free layers ignore `size`; locked layers accept
+  only x/y/size plus total `scale` and ignore width/height/scale.x/scale.y without throwing.
+- Manipulation seam: pure Node-safe helpers in `src/lib/core/manipulation.ts` (exported from `kymo`, most also from
+  `kymo/svelte`) own `classifyHitRegion`/`hitRegionFromHit`, `hitRegionCursor`, `proposeMove`/`proposeResize`
+  (flat/3D inverse projected affine basis, local axes through rotation, fixed opposite edge/corner, anchor
+  compensation, unit-preserving writes, min 1px, locked square resize with opposite dragged edges fixed and
+  perpendicular growth from anchor growth origin), `snapProposedBox` (four scene edges only, ~8 CSS px screen
+  tolerance through 3D projection, move+resize, never clamps, no suspend modifier in built-in path; pure helpers take
+  `snap: false`/custom tolerance), `boxFromTransform`/`normalizeProposedBox`/`resolveProposedBox`/`applyProposedBox`,
+  and constants `LAYER_INTERACTION_SLOP` (5), `SCENE_SNAP_TOLERANCE` (8), `RESIZE_EDGE_BAND` (8), `RESIZE_CORNER_SIZE`
+  (12), `MIN_BOX_SIZE` (1). `Scene.subscribeLayerMove`/`subscribeLayerResize` and `<Scene onlayermove onlayerresize>`
+  arm tracking only while a handler is subscribed, apply 5 CSS px slop, single active pointer, capture during started
+  gesture, emit `LayerInteractionEvent` (`kind`, `phase: start|change|end|cancel`, `layerId`, `region`, `pointerId`,
+  `pointerType`, scene `x`/`y`, press `hit`, `start`/`box` free-or-locked `ProposedBox` union with snapping,
+  `locked`), cancel on pointercancel/lostpointercapture/Escape/layer removal/scene disposal, and never mutate/revert
+  transforms (no selection/editing/undo state). Camera arbitration: matching mouse rotate combos are claimed at press
+  before layer events; non-matching presses reach layers; touch/pen never start camera orbit.
+- 3D rotate/cursor policy: `view3d.ts` `View3DRotateButton` values are `left`/`middle`/`right` plus `shift_`/`ctrl_`/
+  `alt_` variants (`primary`/`secondary` renamed with no aliases); `View3DOptions.rotateButton` accepts one combo or
+  array, normalizes to non-empty array (invalid dropped, omitted/empty -> `['left']`), and matches DOM button plus
+  exact shift/ctrl/alt set (meta ignored). A change in array content ends active orbit drag in `setView3D`; cursor
+  precedence is active orbit `grabbing` > configured modifier/unmodified-left rotate grab > opt-in outline resize
+  cursor > existing 3D `zoom-in`/default. The `/level` demo uses the updated combo selector; `/manipulation`
+  demonstrates flat/3D move/resize, snapping, anchor switch, locked radial resize, rotate combos, modifier cursor and
+  Escape cancel restore.
 - `Scene.getStats()` (`SceneStats = FrameStats & { layerCount, width, height, pixelRatio, drawingBufferWidth,
 drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) reads draw-time-smoothed fps/frame
   time plus three renderer info; `frameStats` is unchanged. `debug?: boolean | DebugOptions` on `<Scene>` (default
@@ -211,10 +255,12 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   stay visible). Mode B (`debug` absent/false or `debug.layers3D: false`): no button; `view3d` prop `enabled` (default
   off) drives 3D manually, independent of panel mount/collapse and without storage. Engine config lives in
   `src/lib/render/view3d.ts` (default off, yaw `-20` left, pitch `28`, zoom `1` clamped `0.25..4`, pitch `-85..85`,
-  yaw wrapped `(-180,180]`, `rotate`/`zoomControl` default `true`, `rotateButton` `primary`/`middle`/`secondary`
-  mapping DOM 0/1/2) with `Scene.view3D`/`setView3D`/`rotateView`/`zoomView`; drag rotates (±0.3 deg/px) with pointer
-  capture, wheel zooms (`exp(-deltaY * 0.0015)`), cursors `grabbing`/`grab`/`zoom-in`/`default`, `touch-action` set to
-  `none` while enabled with controls; enabled 3D tilts/refits and offsets visible rigs plus effect composites in world
+  yaw wrapped `(-180,180]`, `rotate`/`zoomControl` default `true`, `rotateButton` normalized combo array default
+  `['left']` with base buttons `left`/`middle`/`right` -> DOM 0/1/2 and `shift_`/`ctrl_`/`alt_` variants matching exact
+  shift/ctrl/alt sets with meta ignored) with `Scene.view3D`/`setView3D`/`rotateView`/`zoomView`; mouse drag rotates
+  (±0.3 deg/px, touch/pen never orbit) with pointer capture, wheel zooms (`exp(-deltaY * 0.0015)`), cursor precedence
+  (orbit `grabbing` > rotate hover/modifier `grab` > outline resize cursor > 3D `zoom-in`/default), `touch-action` set
+  to `none` while enabled with controls; enabled 3D tilts/refits and offsets visible rigs plus effect composites in world
   z by sorted visible index while keeping strict draw order, off restores exact flat camera and `z = 0` pixel-identical.
   `Scene.hitTest`/`hitTestAll` hit-test projected visible layer boxes (`LayerHit`: `id`, `type`, `orderId`, projected
   `corners`, `localX`/`localY`, `u`/`v`, `width`/`height`; `hitTestAll` topmost-first reverse draw order, ties higher
@@ -306,7 +352,9 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `gain`, `smoothing`) and renders a horizontal/vertical meter with fill/track paint; `shape` is a data-free
   anti-aliased rectangle/ellipse primitive with `cornerRadius` and fill paint; `text` renders user-supplied text
   (with placeholder, wrapping, alignment and typography params) as a cached canvas-mask shader tinted by
-  `paint.foreground`. None of the four declares a view or spectral data request. Keep their wrapper prop docs aligned
+  `paint.foreground`. None of the four declares a view or spectral data request. `radial-spectrum` and `goniometer`
+  set `lockedDimensions: true` (`radial-spectrum` square default gives the same visible circle as the old full box;
+  both expose `size` placement). Keep their wrapper prop docs aligned
   with their layer schema types. The radial spectrum blends left/right channel levels and colour ramps across a
   smoothstep angular band at the top/bottom joins (shared 50/50 seam midpoint, stereo separation preserved away from
   the seam; pure `src/lib/render/layers/radial-helpers.ts` constants/formulas match the shader) while bars keep their

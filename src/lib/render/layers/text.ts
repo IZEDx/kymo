@@ -234,10 +234,9 @@ export const textDefinition = defineLayer<
 		resolve: resolvePaint
 	},
 	anchors: [
-		'fill',
 		'center',
-		'top',
-		'bottom',
+		'topCenter',
+		'bottomCenter',
 		'topLeft',
 		'topRight',
 		'bottomLeft',

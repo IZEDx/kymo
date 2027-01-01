@@ -286,13 +286,13 @@ describe('Scene view3D configuration and camera', () => {
 			zoom: 1,
 			rotate: true,
 			zoomControl: true,
-			rotateButton: 'primary'
+			rotateButton: ['left']
 		});
 		scene.addLayer({
 			type: 'shape',
 			id: 'a',
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5, rotation: 20 }
+			transform: { width: '25%', height: '25%', rotation: 20 }
 		});
 		scene.frame(1);
 		const flatCamera = lastCamera();
@@ -350,7 +350,7 @@ describe('Scene view3D configuration and camera', () => {
 			zoom: 2,
 			rotate: false,
 			zoomControl: true,
-			rotateButton: 'primary'
+			rotateButton: ['left']
 		});
 		scene.setView3D({
 			enabled: true,
@@ -358,7 +358,7 @@ describe('Scene view3D configuration and camera', () => {
 			zoom: 99,
 			rotate: false,
 			zoomControl: false,
-			rotateButton: 'secondary'
+			rotateButton: ['right']
 		});
 		expect(scene.view3D).toEqual({
 			enabled: true,
@@ -366,7 +366,7 @@ describe('Scene view3D configuration and camera', () => {
 			zoom: 4,
 			rotate: false,
 			zoomControl: false,
-			rotateButton: 'secondary'
+			rotateButton: ['right']
 		});
 		scene.setView3D({ rotate: false });
 		expect(scene.view3D.enabled).toBe(false);
@@ -389,7 +389,7 @@ describe('Scene view3D configuration and camera', () => {
 			type: 'shape',
 			id: 'a',
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		const snapshots: LayerOutlineGeometry[][] = [];
 		scene.subscribeOutlines((outlines) => snapshots.push(outlines));
@@ -427,7 +427,7 @@ describe('Scene view3D configuration and camera', () => {
 			type: 'shape',
 			id: 'a',
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		const snapshots: LayerOutlineGeometry[][] = [];
 		scene.subscribeOutlines((outlines) => snapshots.push(outlines));
@@ -460,13 +460,13 @@ describe('Scene hit testing', () => {
 			type: 'shape',
 			id: 'bottom',
 			orderId: 0,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		const top = scene.addLayer({
 			type: 'shape',
 			id: 'top',
 			orderId: 1,
-			transform: { anchor: 'center', scale: 0.25 }
+			transform: { width: '12.5%', height: '12.5%' }
 		});
 		return { bottom, top };
 	}
@@ -479,7 +479,7 @@ describe('Scene hit testing', () => {
 			id: 'hidden',
 			orderId: 99,
 			visible: false,
-			transform: { anchor: 'center', scale: 0.25 }
+			transform: { width: '12.5%', height: '12.5%' }
 		});
 		scene.frame(1);
 		const hits = scene.hitTestAll(160, 90);
@@ -519,13 +519,13 @@ describe('Scene hit testing', () => {
 			type: 'shape',
 			id: 'first',
 			orderId: 5,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.addLayer({
 			type: 'shape',
 			id: 'second',
 			orderId: 5,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.frame(1);
 		expect(scene.hitTestAll(160, 90).map((hit) => hit.id)).toEqual(['second', 'first']);
@@ -537,13 +537,13 @@ describe('Scene hit testing', () => {
 		scene.addLayer({
 			type: 'shape',
 			id: 'rot',
-			transform: { anchor: 'center', scale: 1, rotation: 90 }
+			transform: { width: '50%', height: '50%', rotation: 90 }
 		});
 		scene.addLayer({
 			type: 'shape',
 			id: 'mirror',
 			orderId: 5,
-			transform: { anchor: 'center', scale: 0.5, mirror: true }
+			transform: { width: '25%', height: '25%', mirror: true }
 		});
 		scene.frame(1);
 		// 90-degree rotated 160x90 box around center (160,90) spans x 115..205, y 10..170.
@@ -578,14 +578,14 @@ describe('Scene hit testing', () => {
 			id: 'bottom',
 			orderId: 0,
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.addLayer({
 			type: 'shape',
 			id: 'top',
 			orderId: 1,
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.frame(1);
 		scene.setView3D({ enabled: true, angle: { yaw: -20, pitch: 28 } });
@@ -625,7 +625,7 @@ describe('Scene outlines in 3D', () => {
 			type: 'shape',
 			id: 'a',
 			outline: { style: 'corners', thickness: 4, color: '#ff0000' },
-			transform: { anchor: 'center', scale: 0.5, rotation: 15 }
+			transform: { width: '25%', height: '25%', rotation: 15 }
 		});
 		scene.frame(1);
 		const initial = scene.getOutlines()[0];
@@ -671,13 +671,13 @@ describe('Scene layer pointer events and controls', () => {
 			type: 'shape',
 			id: 'bottom',
 			orderId: 0,
-			transform: { anchor: 'center', scale: 1 }
+			transform: { width: '50%', height: '50%' }
 		});
 		scene.addLayer({
 			type: 'shape',
 			id: 'top',
 			orderId: 1,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.frame(1);
 		const events: LayerPointerEvent[] = [];
@@ -785,7 +785,7 @@ describe('Scene layer pointer events and controls', () => {
 			id: 'temp',
 			orderId: 2,
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		scene.frame(2);
 		scene.setView3D({ enabled: true, angle: { yaw: -25, pitch: 30 } });
@@ -934,7 +934,8 @@ describe('Scene layer pointer events and controls', () => {
 			})
 		);
 		expect(canvas._captured.has(3)).toBe(false);
-		expect(canvas.style.cursor).toBe('grab');
+		// Config only includes middle; without left the base 3D cursor is zoom-in rather than grab.
+		expect(canvas.style.cursor).toBe('zoom-in');
 
 		// pointercancel ends the drag too.
 		canvas._emit(
@@ -947,7 +948,7 @@ describe('Scene layer pointer events and controls', () => {
 			pointer({ clientX: clientX(160), clientY: clientY(90), button: 1, pointerId: 4 })
 		);
 		expect(canvas._captured.has(4)).toBe(false);
-		expect(canvas.style.cursor).toBe('grab');
+		expect(canvas.style.cursor).toBe('zoom-in');
 
 		// rotate false disables drag; zoomControl-only leaves cursor zoom-in.
 		scene.setView3D({ enabled: true, rotate: false, zoomControl: true });

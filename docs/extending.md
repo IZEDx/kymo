@@ -133,7 +133,7 @@ const pulseBars = defineLayer<PulseParams, PulsePaint, PulseView, ResolvedPulseP
 		}
 	},
 	params: { gain: { label: 'Gain', min: 0, max: 3, step: 0.01, default: 1 } },
-	anchors: ['fill', 'bottom', 'center'],
+	anchors: ['center', 'bottomCenter'],
 	cost: 'low',
 	create(context) {
 		void context;
@@ -207,10 +207,14 @@ Or imperatively: `const scene = new Scene({ canvas, analyzer, registry }); scene
 `SceneOptions.registry` is required by the type and enforced at runtime (the constructor throws if omitted); the
 Svelte `<Scene>` component defaults its optional `registry` prop to `createDefaultRegistry()`.
 
-The optional `anchors` definition field is host/template metadata listing suggested `Anchor` presets (`fill`,
-`center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and edge-centre `topCenter`, `bottomCenter`,
-`leftCenter` and `rightCenter`); the engine accepts any `Anchor` on any layer. See `docs/architecture.md` for the
-exact canvas-fraction box of each preset.
+The optional `anchors` definition field is host/template metadata listing suggested point anchors from the nine
+canonical `ANCHORS` (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`,
+`bottomCenter`, `bottomRight`); the engine accepts any point anchor on any layer. Set
+`lockedDimensions: true` on a definition whose shape needs a square box (`radial-spectrum` and `goniometer` do):
+its transforms normalize to a single `size` length resolved against `min(sceneWidth, sceneHeight)` instead of
+`width`/`height`, defaulting to a centered `size: '100%'` square. Hosts can inspect the flag through
+`LayerRegistry.get(type)`/`list()`. See `docs/architecture.md` for the anchor/offset growth rules, inward-positive
+signs and mixed px/% `Length` semantics.
 
 ### Discover and drive the layer catalogue
 
@@ -394,12 +398,18 @@ bundle. Preset metadata records third-party source, URL, license and modificatio
 
 ## Add a reaction
 
-Reactions are data; they do not require layer code. Targets are numeric engine properties (`transform:scale`,
-`transform:x`, `transform:y`, `transform:rotation`, `transform:opacity`, `effects:blur`,
-`effects:hue`, `effects:brightness`, `effects:saturation`) or dot-separated numeric leaves in a layer's resolved paint
-or params (`paint:foreground.hue`, `paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a
-string path or an explicit `{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform
-blend modes are `normal`, `add`, `multiply` and `screen`; unknown runtime values fall back to `normal`.
+Reactions are data; they do not require layer code. Targets are numeric engine properties (`transform:x`,
+`transform:y`, `transform:width`, `transform:height`, `transform:size`, `transform:scale`, `transform:scale.x`,
+`transform:scale.y`, `transform:rotation`, `transform:opacity`, `effects:blur`, `effects:hue`,
+`effects:brightness`, `effects:saturation`) or dot-separated numeric leaves in a layer's resolved paint or params
+(`paint:foreground.hue`, `paint:grid.opacity`, `param:gain`). Targets accept a `ReactionTarget`: either a string path
+or an explicit `{ kind, property }` object (`kind`: `transform` | `effects` | `paint` | `param`). Transform length
+targets preserve the field's stored unit and operate numerically in that unit (`'10%'` + add 5 -> `'15%'`; `100`
+px + add 10 -> `110`; replace sets the numeric value in the current unit; derived `%` rounded to 3 decimals),
+`scale`/`scale.x`/`scale.y` remain transient multipliers, free layers ignore `size`, locked-dimension layers accept
+`x`/`y`/`size` and only total `scale` (ignoring `width`/`height`/`scale.x`/`scale.y` without throwing), and resolved
+dimensions clamp to at least 1 CSS px. Transform blend modes are `normal`, `add`, `multiply` and `screen`; unknown
+runtime values fall back to `normal`.
 `effects:*` reactions combine with the layer's base effect via `mode` and are then clamped by the final effect
 normalization (`blur` `0..100`, `brightness` `-1..1`, `saturation` `0..2`, `hue` finite/unbounded).
 
@@ -650,9 +660,12 @@ immediately instead of awaiting pre-analysis at top level.
 Every layer type gets per-layer outline support without touching its `create()` implementation. Set
 `outline?: boolean | OutlineOptions` on `Scene.addLayer`/`LayerHandle.setConfig` (`LayerConfig`/`LayerConfigPatch`),
 `<Layer>` or any typed wrapper (`WrapperLayerProps`): `false`/omitted draws nothing, `true` uses defaults, and
-`OutlineOptions` overrides `color?: ColorInput`, `thickness?: number` and `style?: 'solid' | 'dotted' | 'corners'`.
-Defaults are `style: 'solid'`, `thickness: 2` (CSS px, clamped `1..16`) and `color: '#f4f6ff'`; colors resolve
-through core `resolveColor` and gradients sample their midpoint as one stroke color. On updates, `undefined` leaves
+`OutlineOptions` overrides `color?: ColorInput`, `thickness?: number`, `style?: 'solid' | 'dotted' | 'corners'`
+and `resizeCursor?: boolean` (default `false`). Defaults are `style: 'solid'`, `thickness: 2` (CSS px, clamped
+`1..16`), `color: '#f4f6ff'` and `resizeCursor: false`; colors resolve through core `resolveColor` and gradients
+sample their midpoint as one stroke color. `resizeCursor: true` is opt-in hover feedback only (no handles or DOM):
+the topmost hovered layer with that flag exposes 8 CSS px edge bands and 12 CSS px corner zones and sets the
+corresponding resize cursor via `hitRegionCursor`; layers without it classify every hit as body. On updates, `undefined` leaves
 the outline unchanged, `false` clears it, and an object replaces it with omitted fields using defaults (`{}` resets
 to defaults). `normalizeOutline` and pure SVG geometry helpers (`outlineBoxCorners`, `outlineQuadPath`, `outlineQuadCornersPath`,
 `outlineDashArray`, `buildOutlinePrimitive`, `buildOutlinePrimitives`) live in `src/lib/core/outline.ts` and are
@@ -660,9 +673,10 @@ exported from `kymo`; they build absolute-coordinate paths from projected corner
 
 The render `Scene` exposes `getOutlines(): LayerOutlineGeometry[]` and
 `subscribeOutlines(listener): () => void`; geometry comes from each visible layer's resolved transform box and
-rotation (including anchors, scale, rotation, reactions and resize) and ignores hidden layers and layers without an
-outline. `corners` are the box's projected TL/TR/BR/BL points in scene CSS pixels (flat rotated corners when 3D is
-off, projected through the 3D camera at the layer's depth when on; snapshot updates on orbit/zoom/resize). `<Scene>`
+rotation (including anchors, locked size, transient scale, reactions and resize) and ignores hidden layers and layers
+without an outline. `corners` are the box's projected TL/TR/BR/BL points in scene CSS pixels (flat rotated corners
+when 3D is off, projected through the 3D camera at the layer's depth when on; snapshot updates on orbit/zoom/resize)
+and the geometry carries the normalized `resizeCursor` flag. `<Scene>`
 renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`) above the canvas and below the debug
 panel in both flat and 3D, so all twelve layer types behave identically and layers never draw their own outline.
 If a custom layer needs nothing extra, do not add outline handling to it.
@@ -671,7 +685,27 @@ Pointer picking and the 3D view are engine/Svelte-owned too: custom layers need 
 `Scene` exposes `hitTest(x,y)`/`hitTestAll(x,y)` against projected visible layer boxes (topmost-first `hits`) and
 `subscribeLayerPointer(listener)`; `<Scene>` forwards `onlayerpointerdown`/`move`/`up`/`enter`/`leave` callbacks in
 both flat and 3D. Configure 3D with `SceneOptions.view3D`/`setView3D` or `<Scene view3d>` (`enabled` defaults off;
-`angle`, `zoom`, `rotate`, `zoomControl`, `rotateButton`).
+`angle`, `zoom`, `rotate`, `zoomControl`, `rotateButton`). `rotateButton` accepts one combo or an array of combos from
+`left`/`middle`/`right` plus `shift_`/`ctrl_`/`alt_` variants (normalized array default `['left']`; matching uses the
+DOM button plus exact shift/ctrl/alt set, meta ignored; e.g. `['middle', 'shift_left']`); a matching mouse press is
+claimed by the camera before layer interaction.
+
+### Layer manipulation seams
+
+Custom layers need no manipulation code either. Pure Node-safe helpers in `src/lib/core/manipulation.ts` are exported
+from `kymo` (and helpers also from `kymo/svelte`): `boxFromTransform`, `normalizeProposedBox`, `resolveProposedBox`,
+`applyProposedBox`, `classifyHitRegion`/`hitRegionFromHit`, `hitRegionCursor`, `proposeMove`, `proposeResize`,
+`snapProposedBox`, plus constants `LAYER_INTERACTION_SLOP`, `SCENE_SNAP_TOLERANCE`, `RESIZE_EDGE_BAND`,
+`RESIZE_CORNER_SIZE` and `MIN_BOX_SIZE`. `Scene.subscribeLayerMove`/`subscribeLayerResize` and
+`<Scene onlayermove onlayerresize>` emit `LayerInteractionEvent` proposals for host-managed manipulation; engines only
+track/capture while a matching handler is subscribed, never mutate transforms, apply 5 CSS px slop and single-pointer
+capture, emit `start`/`change`/`end`/`cancel` (pointercancel, lostpointercapture, Escape, layer removal, disposal),
+suppress layer events for camera-claimed presses, and always apply soft scene-edge snapping (~8 CSS px, four scene
+edges only, flat and 3D, no clamp and no suspend modifier in the built-in path; call pure `proposeMove`/`proposeResize`
+with `snap: false` or feed `snapProposedBox` with a custom tolerance for host-specific control). Free layers get
+`anchor`/`x`/`y`/`width`/`height` boxes; locked layers get `anchor`/`x`/`y`/`size` with `locked: true`. Write boxes back
+with `applyProposedBox(transform, event.box, event.locked)` and restore the prior transform on `cancel`; hosts own
+selection filtering, document writes and undo.
 
 Custom layers also need no debug code: `Scene.getStats()` returns a `SceneStats` snapshot (`FrameStats` plus
 `layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`, `triangles`, `geometries`,
@@ -684,6 +718,8 @@ and `style`/`class`/CSS-variable styling hooks and defaults (including the more 
 
 ## Summary of built-in extension points
 
+- `LayerDefinition.lockedDimensions` for square-box layers, `Anchor`/`Length` placement and pure manipulation helpers
+  (`proposeMove`/`proposeResize`/`snapProposedBox`/hit regions/cursors) with `subscribeLayerMove`/`subscribeLayerResize`.
 - `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for
   layers with layer-owned params/paint/view schemas and optional spectral data requests.
 - `Reaction` objects or the `<Reaction>` component (with `signals` arrays and/or child `<Signal>` components) for

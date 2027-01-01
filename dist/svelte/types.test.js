@@ -4,13 +4,24 @@ import { ANCHORS } from '../core/transform.js';
 import { color, gradient, resolveColor } from '../core/paint.js';
 const snippet = (() => { });
 describe('Transform layer prop anchors', () => {
-    test('accepts every exported Anchor preset including the edge-centre anchors', () => {
+    test('accepts every exported point Anchor and length fields', () => {
         const transforms = ANCHORS.map((anchor) => ({ anchor }));
         const layerProps = {
-            transform: { anchor: 'topCenter', offset: { x: 0.1 } }
+            transform: {
+                anchor: 'topCenter',
+                x: '10%',
+                y: 20,
+                width: '50%',
+                height: '100px'
+            }
         };
+        const locked = { anchor: 'center', size: '50%' };
         expect(transforms).toHaveLength(ANCHORS.length);
         expect(layerProps.transform?.anchor).toBe('topCenter');
+        expect(locked.size).toBe('50%');
+        // @ts-expect-error -- removed legacy anchors are rejected by the type.
+        const legacyAnchor = { anchor: 'fill' };
+        void legacyAnchor;
     });
     test('rejects unknown anchors on the Transform prop type', () => {
         // @ts-expect-error -- unknown anchor names are rejected by the public Transform type.
@@ -436,13 +447,17 @@ describe('View3D and layer pointer types', () => {
             zoom: 1,
             rotate: true,
             zoomControl: true,
-            rotateButton: 'primary'
+            rotateButton: ['left']
         };
+        const comboOptions = { rotateButton: ['middle', 'shift_left'] };
+        const singleCombo = { rotateButton: 'shift_left' };
+        expect(comboOptions.rotateButton).toEqual(['middle', 'shift_left']);
+        expect(singleCombo.rotateButton).toBe('shift_left');
         expect(scene.view3d).toBe(options);
         expect(booleanView.view3d).toBe(false);
         expect(event.hits[0]?.u).toBe(0.5);
         expect(resolved.enabled).toBe(false);
-        // @ts-expect-error -- rotateButton is restricted to the supported DOM button names.
+        // @ts-expect-error -- rotateButton is restricted to the supported combo names.
         const badButton = { rotateButton: 'back' };
         const badCallback = {
             analyzer: {},
@@ -450,5 +465,61 @@ describe('View3D and layer pointer types', () => {
             onlayerpointerdown: (value) => value
         };
         expect([badButton, badCallback]).toHaveLength(2);
+    });
+    test('accepts onlayermove/onlayerresize, interaction payload and outline resizeCursor', () => {
+        const hit = {
+            id: 'shape-1',
+            type: 'shape',
+            orderId: 0,
+            corners: [
+                { x: 0, y: 0 },
+                { x: 10, y: 0 },
+                { x: 10, y: 10 },
+                { x: 0, y: 10 }
+            ],
+            localX: 5,
+            localY: 5,
+            u: 0.5,
+            v: 0.5,
+            width: 10,
+            height: 10
+        };
+        const event = {
+            kind: 'resize',
+            phase: 'change',
+            layerId: 'shape-1',
+            region: 'se',
+            pointerId: 1,
+            pointerType: 'mouse',
+            x: 12,
+            y: 13,
+            hit,
+            start: { anchor: 'topLeft', x: 0, y: 0, width: 10, height: 10 },
+            box: { anchor: 'topLeft', x: 0, y: 0, width: 12, height: 12 },
+            locked: false
+        };
+        const lockedEvent = {
+            ...event,
+            layerId: 'radial',
+            start: { anchor: 'center', x: 0, y: 0, size: '50%' },
+            box: { anchor: 'center', x: '2%', y: 0, size: '55%' },
+            locked: true
+        };
+        const scene = {
+            analyzer: {},
+            onlayermove: (payload) => void payload.box,
+            onlayerresize: (payload) => void payload.region
+        };
+        const outline = { resizeCursor: true };
+        const layer = { outline };
+        expect(event.region).toBe('se');
+        expect(lockedEvent.locked).toBe(true);
+        expect(scene.onlayermove).toBeTypeOf('function');
+        expect(layer.outline).toEqual({ resizeCursor: true });
+        // @ts-expect-error -- resizeCursor must be boolean.
+        const badResizeCursor = { resizeCursor: 'yes' };
+        // @ts-expect-error -- event phase is constrained.
+        const badPhase = { ...event, phase: 'done' };
+        expect([badResizeCursor, badPhase]).toHaveLength(2);
     });
 });

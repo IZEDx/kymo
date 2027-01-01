@@ -16,10 +16,123 @@ export const VIEW3D_ZOOM_MAX = 4;
 export const VIEW3D_PITCH_MIN = -85;
 /** Maximum accepted camera pitch in degrees (`85`). */
 export const VIEW3D_PITCH_MAX = 85;
-/** Supported rotate-drag mouse button names, ordered to match DOM `MouseEvent.button` 0/1/2. */
-export const VIEW3D_ROTATE_BUTTONS = ['primary', 'middle', 'secondary'];
-/** Default rotate-drag button (`'primary'`, DOM button `0`). */
-export const VIEW3D_DEFAULT_ROTATE_BUTTON = 'primary';
+/** Base rotate-drag mouse button names, ordered to match DOM `MouseEvent.button` 0/1/2. */
+export const VIEW3D_ROTATE_BASE_BUTTONS = ['left', 'middle', 'right'];
+/** Supported rotate-drag modifier prefixes (`shift`, `ctrl`, `alt`; meta is intentionally ignored). */
+export const VIEW3D_ROTATE_MODIFIERS = ['shift', 'ctrl', 'alt'];
+/**
+ * Supported rotate-drag combos: bare buttons `left`/`middle`/`right` plus modifier variants
+ * `shift_left`/`ctrl_left`/`alt_left`, `shift_middle`/`ctrl_middle`/`alt_middle` and
+ * `shift_right`/`ctrl_right`/`alt_right`. Modifier sets match exactly on shift/ctrl/alt; meta is ignored.
+ */
+export const VIEW3D_ROTATE_BUTTONS = [
+    'left',
+    'middle',
+    'right',
+    'shift_left',
+    'ctrl_left',
+    'alt_left',
+    'shift_middle',
+    'ctrl_middle',
+    'alt_middle',
+    'shift_right',
+    'ctrl_right',
+    'alt_right'
+];
+/** Default rotate-drag combo (`'left'`, DOM button `0`, no modifiers); normalized default is `['left']`. */
+export const VIEW3D_DEFAULT_ROTATE_BUTTON = 'left';
+/** Default normalized rotate-drag combo list (`['left']`). */
+export const VIEW3D_DEFAULT_ROTATE_BUTTONS = ['left'];
+function buildComboInfo() {
+    const entries = {};
+    for (const button of VIEW3D_ROTATE_BASE_BUTTONS) {
+        entries[button] = { button, shift: false, ctrl: false, alt: false };
+        for (const modifier of VIEW3D_ROTATE_MODIFIERS) {
+            entries[`${modifier}_${button}`] = {
+                button,
+                shift: modifier === 'shift',
+                ctrl: modifier === 'ctrl',
+                alt: modifier === 'alt'
+            };
+        }
+    }
+    return entries;
+}
+const COMBO_INFO = buildComboInfo();
+/** Parse a rotate combo string into its base button and modifier set, or `null` when invalid. */
+export function parseView3DRotateButton(value) {
+    if (typeof value !== 'string')
+        return null;
+    const info = COMBO_INFO[value];
+    return info ? { ...info } : null;
+}
+/** Normalize a rotateButton option (single combo or array) to a non-empty array: invalid entries are dropped and omitted/empty/all-invalid falls back to `['left']`. */
+export function normalizeRotateButtons(input) {
+    const source = Array.isArray(input)
+        ? input
+        : input === undefined || input === null
+            ? []
+            : [input];
+    const result = [];
+    for (const entry of source) {
+        if (typeof entry === 'string' && COMBO_INFO[entry]) {
+            result.push(entry);
+        }
+    }
+    return result.length > 0 ? result : [...VIEW3D_DEFAULT_ROTATE_BUTTONS];
+}
+/** True when two rotate-button arrays contain the same combos in the same order. */
+export function rotateButtonListsEqual(a, b) {
+    if (a.length !== b.length)
+        return false;
+    for (let index = 0; index < a.length; index += 1) {
+        if (a[index] !== b[index])
+            return false;
+    }
+    return true;
+}
+/**
+ * Match a rotate combo against a pointer/mouse press: the DOM button must match and the pressed shift/ctrl/alt
+ * set must equal the combo's modifier set exactly (`shift_left` requires Shift held and Ctrl/Alt not held). Meta is
+ * ignored rather than blocking a match.
+ */
+export function rotateButtonMatchesEvent(combo, event) {
+    const info = COMBO_INFO[combo];
+    if (!info)
+        return false;
+    const button = VIEW3D_ROTATE_BASE_BUTTONS.indexOf(info.button);
+    if (event.button !== button)
+        return false;
+    return (Boolean(event.shiftKey) === info.shift &&
+        Boolean(event.ctrlKey) === info.ctrl &&
+        Boolean(event.altKey) === info.alt);
+}
+/**
+ * True when any configured rotate combo matches a press (single combo or array accepted; invalid entries ignored,
+ * omitted/all-invalid falls back to `['left']`).
+ */
+export function view3DMatchesRotateButton(rotateButton, event) {
+    return normalizeRotateButtons(rotateButton).some((combo) => rotateButtonMatchesEvent(combo, event));
+}
+/**
+ * True when the currently held shift/ctrl/alt modifier set matches a configured rotate combo that requires at
+ * least one modifier (used for grabby hover cursor feedback while a modifier is held over the scene).
+ */
+export function rotateModifiersActive(rotateButton, modifiers) {
+    const shift = Boolean(modifiers.shiftKey);
+    const ctrl = Boolean(modifiers.ctrlKey);
+    const alt = Boolean(modifiers.altKey);
+    for (const combo of rotateButton) {
+        const info = COMBO_INFO[combo];
+        if (!info)
+            continue;
+        if (!info.shift && !info.ctrl && !info.alt)
+            continue;
+        if (info.shift === shift && info.ctrl === ctrl && info.alt === alt)
+            return true;
+    }
+    return false;
+}
 function finiteNumber(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
@@ -37,9 +150,10 @@ export function clampView3DPitch(pitch) {
 export function clampView3DZoom(zoom) {
     return Math.min(VIEW3D_ZOOM_MAX, Math.max(VIEW3D_ZOOM_MIN, zoom));
 }
-/** Map a rotate button name to its DOM `MouseEvent.button` index (`primary` 0, `middle` 1, `secondary` 2). */
+/** Map a rotate combo name to its base DOM `MouseEvent.button` index (`left` 0, `middle` 1, `right` 2; unknown `-1`). */
 export function rotateButtonToDomButton(button) {
-    return VIEW3D_ROTATE_BUTTONS.indexOf(button);
+    const info = COMBO_INFO[button];
+    return info ? VIEW3D_ROTATE_BASE_BUTTONS.indexOf(info.button) : -1;
 }
 /** Alias of {@link rotateButtonToDomButton} with explicit `view3D` naming. */
 export function view3DRotateButtonToDomButton(button) {
@@ -48,7 +162,8 @@ export function view3DRotateButtonToDomButton(button) {
 /**
  * Normalize 3D view input: `false` disables; `true` enables; an object uses its boolean `enabled` when present and
  * otherwise `fallbackEnabled`; `null`/`undefined` use `fallbackEnabled` (default `false`). Angles/zoom clamp or wrap
- * with finite fallbacks, non-boolean toggles fall back to `true`, and invalid rotate buttons fall back to `'primary'`.
+ * with finite fallbacks, non-boolean toggles fall back to `true`, and rotate buttons normalize to a non-empty array
+ * (single values accepted, invalid entries dropped, empty/all-invalid/omitted -> `['left']`).
  */
 export function normalizeView3DOptions(input, fallbackEnabled = VIEW3D_DEFAULT_ENABLED) {
     const fallback = typeof fallbackEnabled === 'boolean' ? fallbackEnabled : VIEW3D_DEFAULT_ENABLED;
@@ -70,9 +185,7 @@ export function normalizeView3DOptions(input, fallbackEnabled = VIEW3D_DEFAULT_E
     const zoom = clampView3DZoom(finiteNumber(options.zoom, VIEW3D_DEFAULT_ZOOM));
     const rotate = typeof options.rotate === 'boolean' ? options.rotate : true;
     const zoomControl = typeof options.zoomControl === 'boolean' ? options.zoomControl : true;
-    const rotateButton = VIEW3D_ROTATE_BUTTONS.includes(options.rotateButton)
-        ? options.rotateButton
-        : VIEW3D_DEFAULT_ROTATE_BUTTON;
+    const rotateButton = normalizeRotateButtons(options.rotateButton);
     return {
         enabled,
         angle: { yaw, pitch },

@@ -76,12 +76,11 @@ export const shapeDefinition = defineLayer({
         resolve: resolvePaint
     },
     anchors: [
-        'fill',
         'center',
-        'top',
-        'bottom',
-        'left',
-        'right',
+        'topCenter',
+        'bottomCenter',
+        'leftCenter',
+        'rightCenter',
         'topLeft',
         'topRight',
         'bottomLeft',

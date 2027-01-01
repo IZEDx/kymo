@@ -230,7 +230,8 @@ describe('text layer schema and catalogue', () => {
         expect(textDefinition.description).toBeTypeOf('string');
         expect(textDefinition.view).toBeUndefined();
         expect(textDefinition.data).toBeUndefined();
-        expect(textDefinition.anchors).toContain('fill');
+        expect(textDefinition.anchors).toContain('topCenter');
+        expect(textDefinition.anchors).not.toContain('fill');
         expect(textDefinition.anchors).toContain('center');
         expect(textDefinition.params?.text).toEqual({ label: 'Text', default: '' });
         expect(textDefinition.params?.placeholder).toEqual({

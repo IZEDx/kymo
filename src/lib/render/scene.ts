@@ -42,7 +42,28 @@ import {
 	type ReactionSignal,
 	type ReactionSignalState
 } from '../core/reactions.js';
-import { resolveTransform, type ResolvedTransform, type Transform } from '../core/transform.js';
+import {
+	formatLength,
+	normalizeTransform,
+	parseLength,
+	resolveTransform,
+	type Length,
+	type ResolvedTransform,
+	type Transform
+} from '../core/transform.js';
+import {
+	boxFromTransform,
+	classifyHitRegion,
+	hitRegionCursor,
+	proposeMove,
+	proposeResize,
+	LAYER_INTERACTION_SLOP,
+	type HitRegion,
+	type LayerInteractionKind,
+	type LayerInteractionPhase,
+	type ProposedBox,
+	type ProposalGeometry
+} from '../core/manipulation.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
 import { applyLayerRenderOrder, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
@@ -54,9 +75,12 @@ import {
 	normalizeView3DYaw,
 	pointInConvexQuad,
 	quadLocalCoordinates,
-	rotateButtonToDomButton,
+	rotateButtonListsEqual,
+	rotateModifiersActive,
 	view3DCameraDirection,
+	view3DMatchesRotateButton,
 	type LayerHit,
+	type LayerInteractionEvent,
 	type LayerPoint,
 	type LayerPointerEvent,
 	type LayerPointerEventType,
@@ -283,6 +307,23 @@ type LiveReaction = {
 	rawValues: Float64Array;
 };
 
+type InteractionGesture = {
+	kind: LayerInteractionKind;
+	pointerId: number;
+	pointerType: string;
+	layerId: string;
+	region: HitRegion;
+	startBox: ProposedBox;
+	box: ProposedBox;
+	hit: LayerHit;
+	pointerStart: LayerPoint;
+	geometry: ProposalGeometry;
+	locked: boolean;
+	started: boolean;
+	lastX: number;
+	lastY: number;
+};
+
 function cloneReactionSignal(entry: ReactionSignal): ReactionSignal {
 	const cloned: ReactionSignal = { ...entry };
 	if (Array.isArray(entry.range)) cloned.range = [entry.range[0], entry.range[1]];
@@ -307,6 +348,8 @@ type LiveLayer = {
 	object: THREE.Object3D;
 	rig: THREE.Group;
 	config: LayerConfig;
+	/** Whether this layer uses locked-dimension square sizing (`size` instead of `width`/`height`). */
+	lockedDimensions: boolean;
 	/** Validated effective numeric draw-order key (explicit value or registration-sequence default). */
 	orderId: OrderId;
 	/** Scene-local monotonically increasing registration sequence; fixed tie-break for equal orderIds. */
@@ -417,25 +460,21 @@ function effectsActive(effects: Effects): boolean {
 	);
 }
 
-function cloneTransform(t: Transform | undefined): Transform {
-	return {
-		anchor: t?.anchor ?? 'fill',
-		offset: { x: finiteOr(t?.offset?.x, 0), y: finiteOr(t?.offset?.y, 0) },
-		scale:
-			typeof t?.scale === 'number'
-				? { x: finiteOr(t.scale, 1), y: finiteOr(t.scale, 1) }
-				: {
-						x: finiteOr(t?.scale?.x, 1),
-						y: finiteOr(t?.scale?.y, finiteOr(t?.scale?.x, 1))
-					},
-		rotation: finiteOr(t?.rotation, 0),
-		mirror:
-			typeof t?.mirror === 'boolean'
-				? { x: t.mirror, y: t.mirror }
-				: { x: Boolean(t?.mirror?.x), y: Boolean(t?.mirror?.y) },
-		opacity: Math.min(1, Math.max(0, finiteOr(t?.opacity, 1))),
-		blend: t?.blend ?? 'normal'
-	};
+function cloneTransform(t: Transform | undefined, lockedDimensions = false): Transform {
+	return normalizeTransform(t, lockedDimensions);
+}
+
+/** Apply a numeric reaction to a Length field in the field's stored unit (px stays px, % stays %). */
+function applyReactionToLength(
+	length: Length | undefined,
+	mapped: number,
+	mode: Parameters<typeof applyReactionMode>[2],
+	fallback: Length
+): Length {
+	const parsed = parseLength(length) ??
+		parseLength(fallback) ?? { value: 0, unit: 'px' as const };
+	const next = applyReactionMode(parsed.value, mapped, mode);
+	return formatLength(Number.isFinite(next) ? next : 0, parsed.unit);
 }
 
 function clipAlpha(value: number): number {
@@ -505,7 +544,13 @@ export class Scene {
 	#lastOutlineKey = '';
 	#activeOutlineCount = 0;
 	#pointerListeners = new Set<(event: LayerPointerEvent) => void>();
+	#moveListeners = new Set<(event: LayerInteractionEvent) => void>();
+	#resizeListeners = new Set<(event: LayerInteractionEvent) => void>();
 	#hoveredLayerId: string | null = null;
+	#interaction: InteractionGesture | null = null;
+	#modifiers = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+	#pointerOver = false;
+	#cursorPoint: LayerPoint | null = null;
 	#dragState: {
 		pointerId: number;
 		lastClientX: number;
@@ -564,7 +609,12 @@ export class Scene {
 		this.#canvas.addEventListener('pointerup', this.#handlePointerUp);
 		this.#canvas.addEventListener('pointercancel', this.#handlePointerCancel);
 		this.#canvas.addEventListener('pointerleave', this.#handlePointerLeave);
+		this.#canvas.addEventListener('lostpointercapture', this.#handleLostPointerCapture);
 		this.#canvas.addEventListener('wheel', this.#handleWheel, { passive: false });
+		if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+			window.addEventListener('keydown', this.#handleKeyDown);
+			window.addEventListener('keyup', this.#handleKeyUp);
+		}
 		this.#updateView3DChrome();
 		this.resize();
 		this.#startedAt = nowSeconds();
@@ -596,7 +646,7 @@ export class Scene {
 			zoom: this.#view3D.zoom,
 			rotate: this.#view3D.rotate,
 			zoomControl: this.#view3D.zoomControl,
-			rotateButton: this.#view3D.rotateButton
+			rotateButton: [...this.#view3D.rotateButton]
 		};
 	}
 
@@ -667,7 +717,8 @@ export class Scene {
 				corners: this.#projectLayerCorners(live, index, total),
 				style: live.outline.style,
 				thickness: live.outline.thickness,
-				color: live.outline.stroke
+				color: live.outline.stroke,
+				resizeCursor: live.outline.resizeCursor
 			});
 		}
 		return outlines;
@@ -732,6 +783,40 @@ export class Scene {
 		this.#pointerListeners.add(listener);
 		return () => {
 			this.#pointerListeners.delete(listener);
+		};
+	}
+
+	/**
+	 * Subscribe to high-level layer move gestures (`body` drags on layers after the 5 CSS px slop). Triggered only
+	 * when a listener is subscribed; the engine never mutates or reverts transforms. Emits `start` when travel crosses
+	 * `LAYER_INTERACTION_SLOP`, `change` on subsequent moves, `end` on pointerup and `cancel` on
+	 * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene-edge
+	 * snapping and preserve stored units; presses matching a 3D rotate button combo are claimed by the camera and
+	 * emit no layer events. Returns an idempotent unsubscribe.
+	 */
+	subscribeLayerMove(listener: (event: LayerInteractionEvent) => void): () => void {
+		this.#moveListeners.add(listener);
+		return () => {
+			this.#moveListeners.delete(listener);
+			if (this.#interaction?.kind === 'move' && this.#moveListeners.size === 0) {
+				this.#cancelInteraction();
+			}
+		};
+	}
+
+	/**
+	 * Subscribe to high-level layer resize gestures (edge/corner drags on the topmost hovered layer whose outline has
+	 * `resizeCursor: true`; layers without it classify every hit as `body`). Same phase/slop/single-pointer/capture/
+	 * cancel rules and no-mutation guarantee as {@link subscribeLayerMove}; locked-dimension layers propose a square
+	 * `size` box. Returns an idempotent unsubscribe.
+	 */
+	subscribeLayerResize(listener: (event: LayerInteractionEvent) => void): () => void {
+		this.#resizeListeners.add(listener);
+		return () => {
+			this.#resizeListeners.delete(listener);
+			if (this.#interaction?.kind === 'resize' && this.#resizeListeners.size === 0) {
+				this.#cancelInteraction();
+			}
 		};
 	}
 
@@ -867,6 +952,7 @@ export class Scene {
 			this.#applyCamera(this.#visibleLayerCount());
 			this.#refreshLayerRenderState();
 			this.#emitOutlines();
+			this.#updateView3DChrome();
 		}
 		// three.js resets the canvas drawing buffer when its size/pixel ratio changes. Redraw synchronously with the
 		// last frame timestamp so ResizeObserver/repaint order cannot present a blank frame, and stopped scenes keep
@@ -894,11 +980,13 @@ export class Scene {
 		if (this.#disposed) return;
 		const next = normalizeView3DOptions(input);
 		if (sameView3D(this.#view3D, next)) return;
-		const previousButton = this.#view3D.rotateButton;
+		const previousButtons = this.#view3D.rotateButton;
 		this.#view3D = next;
 		if (
 			this.#dragState &&
-			(!next.enabled || !next.rotate || next.rotateButton !== previousButton)
+			(!next.enabled ||
+				!next.rotate ||
+				!rotateButtonListsEqual(next.rotateButton, previousButtons))
 		) {
 			this.#endDrag();
 		}
@@ -1019,6 +1107,7 @@ export class Scene {
 			}
 		}
 
+		const lockedDimensions = definition.lockedDimensions === true;
 		const liveConfig: LayerConfig = { ...config, id, type: config.type, orderId };
 		delete (liveConfig as unknown as Record<string, unknown>).role;
 		const context: LayerCreateContext = {
@@ -1064,6 +1153,7 @@ export class Scene {
 			object,
 			rig,
 			config: liveConfig,
+			lockedDimensions,
 			orderId,
 			registrationSequence,
 			orderErrorLogged,
@@ -1071,15 +1161,19 @@ export class Scene {
 			rawPaint,
 			rawView,
 			spectrum,
-			transform: cloneTransform(liveConfig.transform),
+			transform: cloneTransform(liveConfig.transform, lockedDimensions),
 			effects: normalizeEffects(liveConfig.effects),
 			outline: normalizeOutline(liveConfig.outline),
 			visible: liveConfig.visible ?? true,
 			errorLogged: false,
-			resolvedTransform: resolveTransform(liveConfig.transform, {
-				width: this.#width,
-				height: this.#height
-			}),
+			resolvedTransform: resolveTransform(
+				liveConfig.transform,
+				{
+					width: this.#width,
+					height: this.#height
+				},
+				{ lockedDimensions }
+			),
 			resolvedEffects: normalizeEffects(liveConfig.effects),
 			effectRuntime: null,
 			effectActive: false
@@ -1089,6 +1183,7 @@ export class Scene {
 		this.#refreshLayerRenderState();
 		this.#refreshOutlineCount();
 		if (live.outline) this.#emitOutlines();
+		this.#updateView3DChrome();
 
 		if (liveConfig.reactions) {
 			const handle = this.#makeHandle(live);
@@ -1107,6 +1202,7 @@ export class Scene {
 	removeLayer(id: string): void {
 		const live = this.#layers.get(id);
 		if (!live) return;
+		if (this.#interaction?.layerId === id) this.#cancelInteraction();
 		for (const [reactionId, reaction] of [...this.#reactions.entries()]) {
 			if (reaction.layerId === id) this.#reactions.delete(reactionId);
 		}
@@ -1127,6 +1223,7 @@ export class Scene {
 		this.#refreshLayerRenderState();
 		this.#refreshOutlineCount();
 		if (live.outline) this.#emitOutlines();
+		this.#updateView3DChrome();
 	}
 
 	/**
@@ -1221,7 +1318,7 @@ export class Scene {
 			live.rawPaint = resolveLayerPaint(live.definition.paint, patch.paint);
 		}
 		if (patch.transform !== undefined) {
-			live.transform = cloneTransform(patch.transform);
+			live.transform = cloneTransform(patch.transform, live.lockedDimensions);
 			live.config.transform = patch.transform;
 		}
 		if (patch.effects !== undefined) {
@@ -1243,6 +1340,7 @@ export class Scene {
 		if (outlineDirty) {
 			this.#refreshOutlineCount();
 			this.#emitOutlines();
+			this.#updateView3DChrome();
 		}
 		if (patch.view !== undefined) {
 			live.config.view = patch.view;
@@ -1534,28 +1632,39 @@ export class Scene {
 		time: number,
 		dt: number
 	): { live: LiveLayer; frame: LayerFrame<Record<string, unknown>> } {
-		const baseTransform = live.transform;
-		const mirror =
+		const locked = live.lockedDimensions;
+		const baseTransform = normalizeTransform(live.transform, locked);
+		const baseMirror =
 			typeof baseTransform.mirror === 'boolean'
 				? { x: baseTransform.mirror, y: baseTransform.mirror }
 				: { x: Boolean(baseTransform.mirror?.x), y: Boolean(baseTransform.mirror?.y) };
-		const baseScale =
-			typeof baseTransform.scale === 'number'
-				? { x: baseTransform.scale, y: baseTransform.scale }
-				: {
-						x: finiteOr(baseTransform.scale?.x, 1),
-						y: finiteOr(baseTransform.scale?.y, finiteOr(baseTransform.scale?.x, 1))
-					};
-		const transformState = {
-			offsetX: finiteOr(baseTransform.offset?.x, 0),
-			offsetY: finiteOr(baseTransform.offset?.y, 0),
-			scaleX: finiteOr(baseScale.x, 1),
-			scaleY: finiteOr(baseScale.y, 1),
+		const transformState: {
+			anchor: NonNullable<Transform['anchor']>;
+			x: Length;
+			y: Length;
+			width: Length;
+			height: Length;
+			size: Length;
+			scaleX: number;
+			scaleY: number;
+			rotation: number;
+			opacity: number;
+			mirrorX: boolean;
+			mirrorY: boolean;
+			blend: NonNullable<Transform['blend']>;
+		} = {
+			anchor: baseTransform.anchor ?? 'center',
+			x: baseTransform.x ?? 0,
+			y: baseTransform.y ?? 0,
+			width: baseTransform.width ?? '100%',
+			height: baseTransform.height ?? '100%',
+			size: baseTransform.size ?? '100%',
+			scaleX: 1,
+			scaleY: 1,
 			rotation: finiteOr(baseTransform.rotation, 0),
 			opacity: Math.min(1, Math.max(0, finiteOr(baseTransform.opacity, 1))),
-			mirrorX: mirror.x,
-			mirrorY: mirror.y,
-			anchor: baseTransform.anchor ?? 'fill',
+			mirrorX: baseMirror.x,
+			mirrorY: baseMirror.y,
 			blend: baseTransform.blend ?? 'normal'
 		};
 		const effectsState = { ...live.effects };
@@ -1577,45 +1686,73 @@ export class Scene {
 			const mode = snapshot.mode;
 			if (target.kind === 'transform') {
 				switch (target.property) {
-					case 'scale':
-						transformState.scaleX = applyReactionMode(
-							transformState.scaleX,
-							mapped,
-							mode
-						);
-						transformState.scaleY = applyReactionMode(
-							transformState.scaleY,
-							mapped,
-							mode
-						);
+					case 'scale': {
+						const next = applyReactionMode(transformState.scaleX, mapped, mode);
+						transformState.scaleX = next;
+						if (locked) {
+							transformState.scaleY = next;
+						} else {
+							transformState.scaleY = applyReactionMode(
+								transformState.scaleY,
+								mapped,
+								mode
+							);
+						}
 						break;
+					}
 					case 'scale.x':
-						transformState.scaleX = applyReactionMode(
-							transformState.scaleX,
-							mapped,
-							mode
-						);
+						if (!locked) {
+							transformState.scaleX = applyReactionMode(
+								transformState.scaleX,
+								mapped,
+								mode
+							);
+						}
 						break;
 					case 'scale.y':
-						transformState.scaleY = applyReactionMode(
-							transformState.scaleY,
-							mapped,
-							mode
-						);
+						if (!locked) {
+							transformState.scaleY = applyReactionMode(
+								transformState.scaleY,
+								mapped,
+								mode
+							);
+						}
 						break;
 					case 'x':
-						transformState.offsetX = applyReactionMode(
-							transformState.offsetX,
-							mapped,
-							mode
-						);
+						transformState.x = applyReactionToLength(transformState.x, mapped, mode, 0);
 						break;
 					case 'y':
-						transformState.offsetY = applyReactionMode(
-							transformState.offsetY,
-							mapped,
-							mode
-						);
+						transformState.y = applyReactionToLength(transformState.y, mapped, mode, 0);
+						break;
+					case 'width':
+						if (!locked) {
+							transformState.width = applyReactionToLength(
+								transformState.width,
+								mapped,
+								mode,
+								'100%'
+							);
+						}
+						break;
+					case 'height':
+						if (!locked) {
+							transformState.height = applyReactionToLength(
+								transformState.height,
+								mapped,
+								mode,
+								'100%'
+							);
+						}
+						break;
+					case 'size':
+						if (locked) {
+							transformState.size = applyReactionToLength(
+								transformState.size,
+								mapped,
+								mode,
+								'100%'
+							);
+						}
 						break;
 					case 'rotation':
 						transformState.rotation = applyReactionMode(
@@ -1665,19 +1802,40 @@ export class Scene {
 		}
 		if (paintTouched) refreshResolvedColors(paintState);
 
-		const transformInput: Transform = {
-			anchor: transformState.anchor,
-			offset: { x: transformState.offsetX, y: transformState.offsetY },
-			scale: { x: transformState.scaleX, y: transformState.scaleY },
-			rotation: transformState.rotation,
-			mirror: { x: transformState.mirrorX, y: transformState.mirrorY },
-			opacity: transformState.opacity,
-			blend: transformState.blend
-		};
-		const resolved = resolveTransform(transformInput, {
-			width: this.#width,
-			height: this.#height
-		});
+		const transformInput: Transform = locked
+			? {
+					anchor: transformState.anchor,
+					x: transformState.x,
+					y: transformState.y,
+					size: transformState.size,
+					rotation: transformState.rotation,
+					mirror: { x: transformState.mirrorX, y: transformState.mirrorY },
+					opacity: transformState.opacity,
+					blend: transformState.blend
+				}
+			: {
+					anchor: transformState.anchor,
+					x: transformState.x,
+					y: transformState.y,
+					width: transformState.width,
+					height: transformState.height,
+					rotation: transformState.rotation,
+					mirror: { x: transformState.mirrorX, y: transformState.mirrorY },
+					opacity: transformState.opacity,
+					blend: transformState.blend
+				};
+		const resolved = resolveTransform(
+			transformInput,
+			{
+				width: this.#width,
+				height: this.#height
+			},
+			{
+				lockedDimensions: locked,
+				scaleX: transformState.scaleX,
+				scaleY: transformState.scaleY
+			}
+		);
 		const resolvedEffects = normalizeEffects(effectsState);
 		const effectActive = effectsActive(resolvedEffects);
 
@@ -1795,19 +1953,166 @@ export class Scene {
 		live.effectRuntime = null;
 	}
 
+	#syncModifiers(event: {
+		shiftKey?: boolean;
+		ctrlKey?: boolean;
+		altKey?: boolean;
+		metaKey?: boolean;
+	}): void {
+		this.#modifiers = {
+			shiftKey: Boolean(event.shiftKey),
+			ctrlKey: Boolean(event.ctrlKey),
+			altKey: Boolean(event.altKey),
+			metaKey: Boolean(event.metaKey)
+		};
+	}
+
+	#hitRegionForLive(live: LiveLayer, hit: LayerHit, point: LayerPoint): HitRegion {
+		if (live.outline?.resizeCursor !== true) return 'body';
+		return classifyHitRegion(hit.corners, point);
+	}
+
+	#resizeCursorAt(point: LayerPoint | null): string | null {
+		if (!point || !this.#pointerOver) return null;
+		const hit = this.hitTestAll(point.x, point.y)[0];
+		if (!hit) return null;
+		const live = this.#layers.get(hit.id);
+		if (!live || live.outline?.resizeCursor !== true) return null;
+		const region = classifyHitRegion(hit.corners, point);
+		if (region === 'body') return null;
+		return hitRegionCursor(region, hit.corners);
+	}
+
+	#capturePointer(pointerId: number): void {
+		try {
+			const canvas = this.#canvas as HTMLCanvasElement & {
+				setPointerCapture?: (id: number) => void;
+			};
+			if (typeof canvas.setPointerCapture === 'function') {
+				canvas.setPointerCapture(pointerId);
+			}
+		} catch {
+			// Pointer capture is best-effort (synthetic events and detached canvases may reject it).
+		}
+	}
+
+	#releasePointer(pointerId: number): void {
+		try {
+			const canvas = this.#canvas as HTMLCanvasElement & {
+				releasePointerCapture?: (id: number) => void;
+			};
+			if (typeof canvas.releasePointerCapture === 'function') {
+				canvas.releasePointerCapture(pointerId);
+			}
+		} catch {
+			// Pointer capture may already be released (for example after pointercancel).
+		}
+	}
+
+	#makeInteractionEvent(
+		gesture: InteractionGesture,
+		phase: LayerInteractionPhase,
+		x: number,
+		y: number,
+		box: ProposedBox
+	): LayerInteractionEvent {
+		return {
+			kind: gesture.kind,
+			phase,
+			layerId: gesture.layerId,
+			region: gesture.region,
+			pointerId: gesture.pointerId,
+			pointerType: gesture.pointerType,
+			x,
+			y,
+			hit: gesture.hit,
+			start: { ...gesture.startBox },
+			box: { ...box },
+			locked: gesture.locked
+		};
+	}
+
+	#emitInteraction(kind: LayerInteractionKind, event: LayerInteractionEvent): void {
+		const listeners = kind === 'move' ? this.#moveListeners : this.#resizeListeners;
+		for (const listener of [...listeners]) listener(event);
+	}
+
+	#proposeInteraction(gesture: InteractionGesture, x: number, y: number): ProposedBox {
+		const geometry: ProposalGeometry = {
+			...gesture.geometry,
+			scene: { width: this.#width, height: this.#height },
+			locked: gesture.locked
+		};
+		const from = gesture.pointerStart;
+		const to = { x, y };
+		if (gesture.kind === 'move') {
+			return proposeMove({
+				box: gesture.startBox,
+				geometry,
+				from,
+				to,
+				locked: gesture.locked
+			});
+		}
+		return proposeResize({
+			box: gesture.startBox,
+			geometry,
+			region: gesture.region,
+			from,
+			to,
+			locked: gesture.locked
+		});
+	}
+
+	#cancelInteraction(): void {
+		const gesture = this.#interaction;
+		if (!gesture) return;
+		this.#interaction = null;
+		if (gesture.started) {
+			this.#emitInteraction(
+				gesture.kind,
+				this.#makeInteractionEvent(
+					gesture,
+					'cancel',
+					gesture.lastX,
+					gesture.lastY,
+					gesture.box
+				)
+			);
+			this.#releasePointer(gesture.pointerId);
+		}
+		this.#updateView3DChrome();
+	}
+
 	#updateView3DChrome(): void {
 		const style = this.#canvas.style as CSSStyleDeclaration | undefined;
 		if (!style) return;
 		const view = this.#view3D;
-		const cursor = this.#dragState
-			? 'grabbing'
-			: !view.enabled
-				? 'default'
-				: view.rotate
-					? 'grab'
-					: view.zoomControl
-						? 'zoom-in'
-						: 'default';
+		let cursor: string;
+		if (this.#dragState) {
+			cursor = 'grabbing';
+		} else {
+			const rotateActive = view.enabled && view.rotate;
+			const hoverGrab =
+				rotateActive &&
+				(view.rotateButton.includes('left') ||
+					(this.#pointerOver &&
+						rotateModifiersActive(view.rotateButton, this.#modifiers)));
+			if (hoverGrab) {
+				cursor = 'grab';
+			} else {
+				const resizeCursor = this.#resizeCursorAt(this.#cursorPoint);
+				if (resizeCursor) {
+					cursor = resizeCursor;
+				} else if (!view.enabled) {
+					cursor = 'default';
+				} else if (view.zoomControl) {
+					cursor = 'zoom-in';
+				} else {
+					cursor = 'default';
+				}
+			}
+		}
 		if (style.cursor !== cursor) style.cursor = cursor;
 		const touchAction = view.enabled && (view.rotate || view.zoomControl) ? 'none' : '';
 		if (style.touchAction !== touchAction) style.touchAction = touchAction;
@@ -1904,35 +2209,102 @@ export class Scene {
 
 	#handlePointerDown = (event: PointerEvent): void => {
 		if (this.#disposed) return;
+		this.#syncModifiers(event);
 		const { x, y } = this.#pointerCoords(event);
+		this.#pointerOver = true;
+		this.#cursorPoint = { x, y };
 		const hits = this.hitTestAll(x, y);
 		this.#emitPointer(this.#makePointerEvent('pointerdown', event, hits, x, y));
+		const pointerId =
+			typeof event.pointerId === 'number' && Number.isFinite(event.pointerId)
+				? event.pointerId
+				: 0;
+		if (this.#interaction && this.#interaction.pointerId !== pointerId) {
+			this.#updateView3DChrome();
+			return;
+		}
+		if (this.#dragState && this.#dragState.pointerId !== pointerId) {
+			this.#updateView3DChrome();
+			return;
+		}
 		const view = this.#view3D;
-		const matchesButton = event.button === rotateButtonToDomButton(view.rotateButton);
-		if (view.enabled && view.rotate && !this.#dragState && matchesButton) {
+		const pointerType = typeof event.pointerType === 'string' ? event.pointerType : '';
+		const button =
+			typeof event.button === 'number' && Number.isFinite(event.button) ? event.button : 0;
+		const cameraPress =
+			view.enabled &&
+			view.rotate &&
+			!this.#dragState &&
+			!this.#interaction &&
+			pointerType === 'mouse' &&
+			view3DMatchesRotateButton(view.rotateButton, {
+				button,
+				shiftKey: Boolean(event.shiftKey),
+				ctrlKey: Boolean(event.ctrlKey),
+				altKey: Boolean(event.altKey)
+			});
+		if (cameraPress) {
 			this.#dragState = {
-				pointerId: event.pointerId,
+				pointerId,
 				lastClientX: event.clientX,
 				lastClientY: event.clientY
 			};
-			try {
-				const canvas = this.#canvas as HTMLCanvasElement & {
-					setPointerCapture?: (pointerId: number) => void;
-				};
-				if (typeof canvas.setPointerCapture === 'function') {
-					canvas.setPointerCapture(event.pointerId);
-				}
-			} catch {
-				// Pointer capture is best-effort (synthetic events and detached canvases may reject it).
-			}
+			this.#capturePointer(pointerId);
 			if (typeof event.preventDefault === 'function') event.preventDefault();
 			this.#updateView3DChrome();
+			return;
 		}
+		if (!this.#interaction && !this.#dragState && button === 0) {
+			const hit = hits[0];
+			if (hit) {
+				const live = this.#layers.get(hit.id);
+				if (live && live.visible) {
+					const locked = live.lockedDimensions;
+					const region = this.#hitRegionForLive(live, hit, { x, y });
+					const kind: LayerInteractionKind | null =
+						region !== 'body' && this.#resizeListeners.size > 0
+							? 'resize'
+							: this.#moveListeners.size > 0
+								? 'move'
+								: null;
+					if (kind) {
+						const startBox = boxFromTransform(live.transform, locked);
+						this.#interaction = {
+							kind,
+							pointerId,
+							pointerType,
+							layerId: live.id,
+							region,
+							startBox,
+							box: startBox,
+							hit,
+							pointerStart: { x, y },
+							geometry: {
+								corners: hit.corners,
+								width: hit.width,
+								height: hit.height,
+								rotation: live.resolvedTransform.rotation,
+								scene: { width: this.#width, height: this.#height },
+								locked
+							},
+							locked,
+							started: false,
+							lastX: x,
+							lastY: y
+						};
+					}
+				}
+			}
+		}
+		this.#updateView3DChrome();
 	};
 
 	#handlePointerMove = (event: PointerEvent): void => {
 		if (this.#disposed) return;
+		this.#syncModifiers(event);
 		const { x, y } = this.#pointerCoords(event);
+		this.#pointerOver = true;
+		this.#cursorPoint = { x, y };
 		const hits = this.hitTestAll(x, y);
 		this.#updateHover(event, hits, x, y);
 		this.#emitPointer(this.#makePointerEvent('pointermove', event, hits, x, y));
@@ -1947,34 +2319,121 @@ export class Scene {
 				this.rotateView(dx * 0.3, dy * 0.3);
 			}
 		}
+		const gesture = this.#interaction;
+		if (gesture && event.pointerId === gesture.pointerId) {
+			gesture.lastX = x;
+			gesture.lastY = y;
+			if (!gesture.started) {
+				const travelled = Math.hypot(
+					x - gesture.pointerStart.x,
+					y - gesture.pointerStart.y
+				);
+				if (travelled > LAYER_INTERACTION_SLOP) {
+					gesture.started = true;
+					const box = this.#proposeInteraction(gesture, x, y);
+					gesture.box = box;
+					this.#capturePointer(gesture.pointerId);
+					this.#emitInteraction(
+						gesture.kind,
+						this.#makeInteractionEvent(gesture, 'start', x, y, box)
+					);
+				}
+			} else {
+				const box = this.#proposeInteraction(gesture, x, y);
+				gesture.box = box;
+				this.#emitInteraction(
+					gesture.kind,
+					this.#makeInteractionEvent(gesture, 'change', x, y, box)
+				);
+			}
+		}
+		this.#updateView3DChrome();
 	};
 
-	#finishPointer(event: PointerEvent, type: 'pointerup'): void {
+	#finishPointer(event: PointerEvent, type: 'pointerup', phase: 'end' | 'cancel'): void {
 		if (this.#disposed) return;
+		this.#syncModifiers(event);
 		const { x, y } = this.#pointerCoords(event);
+		this.#cursorPoint = { x, y };
 		const hits = this.hitTestAll(x, y);
 		this.#emitPointer(this.#makePointerEvent(type, event, hits, x, y));
 		if (this.#dragState && event.pointerId === this.#dragState.pointerId) {
 			this.#endDrag();
 		}
+		const gesture = this.#interaction;
+		if (gesture && event.pointerId === gesture.pointerId) {
+			gesture.lastX = x;
+			gesture.lastY = y;
+			if (gesture.started) {
+				const box = this.#proposeInteraction(gesture, x, y);
+				gesture.box = box;
+			}
+			const box = gesture.box;
+			const started = gesture.started;
+			this.#interaction = null;
+			if (started) {
+				this.#emitInteraction(
+					gesture.kind,
+					this.#makeInteractionEvent(gesture, phase, x, y, box)
+				);
+				this.#releasePointer(gesture.pointerId);
+			}
+			this.#updateView3DChrome();
+		}
 	}
 
 	#handlePointerUp = (event: PointerEvent): void => {
-		this.#finishPointer(event, 'pointerup');
+		this.#finishPointer(event, 'pointerup', 'end');
 	};
 
 	#handlePointerCancel = (event: PointerEvent): void => {
-		this.#finishPointer(event, 'pointerup');
+		this.#finishPointer(event, 'pointerup', 'cancel');
+	};
+
+	#handleLostPointerCapture = (event: PointerEvent): void => {
+		if (this.#disposed) return;
+		const pointerId =
+			typeof event.pointerId === 'number' && Number.isFinite(event.pointerId)
+				? event.pointerId
+				: 0;
+		const gesture = this.#interaction;
+		if (!gesture || !gesture.started || gesture.pointerId !== pointerId) return;
+		this.#interaction = null;
+		this.#emitInteraction(
+			gesture.kind,
+			this.#makeInteractionEvent(gesture, 'cancel', gesture.lastX, gesture.lastY, gesture.box)
+		);
+		this.#releasePointer(gesture.pointerId);
+		this.#updateView3DChrome();
+	};
+
+	#handleKeyDown = (event: KeyboardEvent): void => {
+		if (this.#disposed) return;
+		this.#syncModifiers(event);
+		if (event.key === 'Escape' && this.#interaction) {
+			this.#cancelInteraction();
+			return;
+		}
+		this.#updateView3DChrome();
+	};
+
+	#handleKeyUp = (event: KeyboardEvent): void => {
+		if (this.#disposed) return;
+		this.#syncModifiers(event);
+		this.#updateView3DChrome();
 	};
 
 	#handlePointerLeave = (event: PointerEvent): void => {
 		if (this.#disposed) return;
 		const { x, y } = this.#pointerCoords(event);
+		this.#pointerOver = false;
+		this.#cursorPoint = null;
 		const previous = this.#hoveredLayerId;
 		this.#hoveredLayerId = null;
 		if (previous !== null) {
 			this.#emitPointer(this.#makePointerEvent('pointerleave', event, [], x, y));
 		}
+		this.#updateView3DChrome();
 	};
 
 	#handleWheel = (event: WheelEvent): void => {
@@ -2030,10 +2489,20 @@ export class Scene {
 		this.#canvas.removeEventListener('pointerup', this.#handlePointerUp);
 		this.#canvas.removeEventListener('pointercancel', this.#handlePointerCancel);
 		this.#canvas.removeEventListener('pointerleave', this.#handlePointerLeave);
+		this.#canvas.removeEventListener('lostpointercapture', this.#handleLostPointerCapture);
 		this.#canvas.removeEventListener('wheel', this.#handleWheel);
+		if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+			window.removeEventListener('keydown', this.#handleKeyDown);
+			window.removeEventListener('keyup', this.#handleKeyUp);
+		}
+		this.#cancelInteraction();
 		this.#endDrag();
 		this.#hoveredLayerId = null;
+		this.#pointerOver = false;
+		this.#cursorPoint = null;
 		this.#pointerListeners.clear();
+		this.#moveListeners.clear();
+		this.#resizeListeners.clear();
 		const style = this.#canvas.style as CSSStyleDeclaration | undefined;
 		if (style) {
 			style.touchAction = '';
@@ -2060,7 +2529,9 @@ function outlineSnapshotKey(outlines: readonly LayerOutlineGeometry[]): string {
 			(outline) =>
 				`${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.corners
 					.map((corner) => `${corner.x.toFixed(3)},${corner.y.toFixed(3)}`)
-					.join(';')}:${outline.style}:${outline.thickness}:${outline.color}`
+					.join(
+						';'
+					)}:${outline.style}:${outline.thickness}:${outline.color}:${outline.resizeCursor ? '1' : '0'}`
 		)
 		.join('|');
 }
@@ -2073,7 +2544,7 @@ function sameView3D(a: ResolvedView3D, b: ResolvedView3D): boolean {
 		a.zoom === b.zoom &&
 		a.rotate === b.rotate &&
 		a.zoomControl === b.zoomControl &&
-		a.rotateButton === b.rotateButton
+		rotateButtonListsEqual(a.rotateButton, b.rotateButton)
 	);
 }
 

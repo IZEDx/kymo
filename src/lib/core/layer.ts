@@ -149,9 +149,9 @@ export type LayerFrame<
 	transform: ResolvedTransform;
 	/** Resolved per-layer pixel effects for this frame after `effects:*` reactions: `blur` `0..100`, `hue` degrees, `brightness` `-1..1`, `saturation` `0..2`. The composite shader applies hue rotation, saturation, additive brightness and blur; non-identity effects route the layer through the offscreen composite. */
 	effects: Effects;
-	/** Layer box width in CSS pixels after anchor/scale; equal to `transform.width`. */
+	/** Layer box width in CSS pixels after resolved placement and transient reaction scale; equal to `transform.width` and at least `1`. */
 	width: number;
-	/** Layer box height in CSS pixels after anchor/scale; equal to `transform.height`. Always positive; mirroring is folded into transform scale signs, not this size. */
+	/** Layer box height in CSS pixels after resolved placement and transient reaction scale; equal to `transform.height` and at least `1`. Mirroring is represented by `transform.mirrorX`/`mirrorY`, not this positive size. */
 	height: number;
 	/** Width divided by height, with height floored at `1`; useful for aspect-correct shader and geometry math. */
 	aspect: number;
@@ -235,8 +235,16 @@ export type LayerDefinition<
 	 * defaults mark toggles.
 	 */
 	params?: Record<string, LayerParamMeta>;
-	/** Transform anchors the layer is designed to support (metadata for hosts/templates); the engine allows any `Anchor` transform. */
+	/** Transform anchors the layer is designed to support (metadata for hosts/templates); the engine allows any point `Anchor` transform. */
 	anchors?: readonly Anchor[];
+	/**
+	 * Whether the layer's shape requires a square box (`lockedDimensions: true`): transform placement then uses a
+	 * single `size` length instead of `width`/`height`, resolved against `min(sceneWidth, sceneHeight)`, and free
+	 * transforms drop `size`. Default `false` (free `width`/`height`). Inspect a registered definition through
+	 * `LayerRegistry.get(type)` or `LayerRegistry.list()`; built-ins with this flag true are `radial-spectrum` and
+	 * `goniometer`.
+	 */
+	lockedDimensions?: boolean;
 	/** Relative cost hint (`low`/`medium`/`high`) for hosts/UI; not enforced by the engine. */
 	cost?: LayerCost;
 	/** Create the layer's runtime instance; called once when the layer is added to a scene. */
@@ -259,7 +267,7 @@ export type LayerConfig = {
 	view?: Record<string, unknown>;
 	/** Paint input resolved through the definition's paint schema (`defaults` + `validate` + optional `resolve`). */
 	paint?: Record<string, unknown>;
-	/** Transform input; omitted fields use `DEFAULT_TRANSFORM` (`fill`, offset 0, scale 1, rotation 0, no mirror, opacity 1, blend `'normal'`). */
+	/** Transform input; omitted fields use `DEFAULT_TRANSFORM` (`center` anchor, x/y `0`, full-scene width/height, rotation 0, no mirror, opacity 1, blend `'normal'`) or the locked square default (`size: '100%'`) for locked-dimension layers. Inputs are normalized with the definition's lock flag. */
 	transform?: Transform;
 	/** Per-layer pixel effects input; normalized to `blur` `0..100` px (default `0`), `hue` degrees (default `0`), `brightness` `-1..1` (default `0`) and `saturation` `0..2` (default `1`). */
 	effects?: EffectInput;

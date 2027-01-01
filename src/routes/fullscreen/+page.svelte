@@ -37,7 +37,7 @@
 				params={{ ripple: 0, speed: 1, strength: 2 }}
 				paint={{ tint: RainbowGradient }}
 				effects={{ blur: 0, brightness: 0, saturation: 1 }}
-				transform={{ anchor: 'fill', opacity: 0.3 }}
+				transform={{ opacity: 0.3 }}
 			>
 				<Reaction
 					target="effects:brightness"
@@ -127,9 +127,9 @@
 				}}
 				transform={{
 					mirror: { x: false },
-					anchor: 'left',
-					scale: { x: 1, y: 0.2 },
-					offset: { x: 0, y: 0 }
+					anchor: 'leftCenter',
+					width: '50%',
+					height: '20%'
 				}}
 			></Oscilloscope>
 			<Oscilloscope
@@ -149,9 +149,9 @@
 				}}
 				transform={{
 					mirror: { x: true },
-					anchor: 'right',
-					scale: { x: 1, y: 0.2 },
-					offset: { x: 0, y: 0 }
+					anchor: 'rightCenter',
+					width: '50%',
+					height: '20%'
 				}}
 			></Oscilloscope>
 
@@ -172,7 +172,7 @@
 					palette: RainbowPalette,
 					thickness: 6
 				}}
-				transform={{ anchor: 'center', scale: 1.7 }}
+				transform={{ width: '85%', height: '85%' }}
 			>
 				<Reaction target="transform:scale" mode="add" compose="multiply">
 					<Signal signal="beat" to={[0, -0.1]} release={1} />
@@ -215,7 +215,7 @@
 					palette: RainbowPalette,
 					thickness: 4
 				}}
-				transform={{ anchor: 'center', scale: 1.5 }}
+				transform={{ width: '75%', height: '75%' }}
 			>
 				<Reaction target="transform:scale" mode="add" compose="multiply">
 					<Signal signal="beat" to={[0, -0.3]} release={0.7} />

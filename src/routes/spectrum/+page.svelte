@@ -70,7 +70,7 @@
 					}}
 					params={{ gain: 1 }}
 					{paint}
-					transform={{ anchor: 'fill' }}
+					transform={{}}
 				/>
 			</Scene>
 		</div>

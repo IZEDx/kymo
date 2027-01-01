@@ -10,6 +10,7 @@
 		type OutlineStyle,
 		type ResolvedView3D,
 		type Scene as KymoScene,
+		type Transform,
 		type View3DRotateButton
 	} from '#lib/index.js';
 	import { Level, Reaction, Scene, Shape, Signal, useMediaAnalyzer } from '#lib/svelte/index.js';
@@ -31,7 +32,13 @@
 	let orderAFirst = $state(true);
 	let rotateEnabled = $state(true);
 	let zoomControlEnabled = $state(true);
-	let rotateButton = $state<View3DRotateButton>('primary');
+	type RotatePresetKey = 'left' | 'middle' | 'right' | 'shift_left' | 'middle+shift_left';
+	let rotateButtonKey = $state<RotatePresetKey>('left');
+	const rotateButtons = $derived<View3DRotateButton[]>(
+		rotateButtonKey === 'middle+shift_left'
+			? ['middle', 'shift_left']
+			: [rotateButtonKey as View3DRotateButton]
+	);
 	let levelScene = $state<KymoScene | null>(null);
 	let view3DState = $state<ResolvedView3D | null>(null);
 	let pointerState = $state<{
@@ -48,7 +55,7 @@
 	const view3dOptions = $derived({
 		rotate: rotateEnabled,
 		zoomControl: zoomControlEnabled,
-		rotateButton
+		rotateButton: rotateButtons
 	});
 
 	function swapLayerOrder(): void {
@@ -61,7 +68,7 @@
 	}
 
 	function handleRotateButton(event: Event): void {
-		rotateButton = (event.currentTarget as HTMLSelectElement).value as View3DRotateButton;
+		rotateButtonKey = (event.currentTarget as HTMLSelectElement).value as RotatePresetKey;
 	}
 
 	function resetView(): void {
@@ -103,7 +110,7 @@
 		return () => clearInterval(timer);
 	});
 
-	const orderShapes = $derived(
+	const orderShapes: Array<{ id: string; fill: string; transform: Transform }> = $derived(
 		orderAFirst
 			? [
 					{
@@ -111,8 +118,10 @@
 						fill: '#ff5d73',
 						transform: {
 							anchor: 'center' as const,
-							offset: { x: -0.3, y: 0.24 },
-							scale: 0.13
+							x: '-30%',
+							y: '-24%',
+							width: '6.5%',
+							height: '6.5%'
 						}
 					},
 					{
@@ -120,8 +129,10 @@
 						fill: '#4f8cff',
 						transform: {
 							anchor: 'center' as const,
-							offset: { x: -0.25, y: 0.24 },
-							scale: 0.13
+							x: '-25%',
+							y: '-24%',
+							width: '6.5%',
+							height: '6.5%'
 						}
 					}
 				]
@@ -131,8 +142,10 @@
 						fill: '#4f8cff',
 						transform: {
 							anchor: 'center' as const,
-							offset: { x: -0.25, y: 0.24 },
-							scale: 0.13
+							x: '-25%',
+							y: '-24%',
+							width: '6.5%',
+							height: '6.5%'
 						}
 					},
 					{
@@ -140,8 +153,10 @@
 						fill: '#ff5d73',
 						transform: {
 							anchor: 'center' as const,
-							offset: { x: -0.3, y: 0.24 },
-							scale: 0.13
+							x: '-30%',
+							y: '-24%',
+							width: '6.5%',
+							height: '6.5%'
 						}
 					}
 				]
@@ -254,12 +269,14 @@
 			<select
 				data-testid="rotate-button"
 				aria-label="Rotate mouse button"
-				value={rotateButton}
+				value={rotateButtonKey}
 				onchange={handleRotateButton}
 			>
-				<option value="primary">Primary</option>
+				<option value="left">Left</option>
 				<option value="middle">Middle</option>
-				<option value="secondary">Secondary</option>
+				<option value="right">Right</option>
+				<option value="shift_left">Shift + Left</option>
+				<option value="middle+shift_left">Middle or Shift + Left</option>
 			</select>
 		</label>
 		<button type="button" data-testid="reset-view" onclick={resetView}>Reset view</button>
@@ -277,7 +294,7 @@
 			<span data-testid="view3d-zoom-control"
 				>zoomControl {view3DState?.zoomControl ? 'on' : 'off'}</span
 			>
-			<span data-testid="view3d-button">{view3DState?.rotateButton ?? 'primary'}</span>
+			<span data-testid="view3d-button">{view3DState?.rotateButton.join('+') ?? 'left'}</span>
 		</div>
 		<div class="readout" data-testid="pointer-readout">
 			<span class="readout-label">Pointer</span>
@@ -317,13 +334,13 @@
 					id="level-backdrop"
 					params={{ cornerRadius: 28 }}
 					paint={{ shape: 'rect', fill: 'rgba(10, 12, 26, 0.72)' }}
-					transform={{ anchor: 'fill', scale: 0.94 }}
+					transform={{ width: '94%', height: '94%' }}
 				/>
 				<Shape
 					id="outline-solid"
 					paint={{ shape: 'ellipse', fill: RainbowGradient }}
 					outline={{ style: 'solid', color: '#f4f6ff', thickness: 3 }}
-					transform={{ anchor: 'center', scale: 0.2 }}
+					transform={{ width: '10%', height: '10%' }}
 				>
 					<Reaction target="transform:scale" mode="multiply" compose="add">
 						<Signal
@@ -347,9 +364,10 @@
 					}}
 					outline={{ style: 'dotted', color: '#ffd166', thickness: 2 }}
 					transform={{
-						anchor: 'bottom',
-						scale: { x: 0.82, y: 0.14 },
-						offset: { x: 0, y: 0.07 }
+						anchor: 'bottomCenter',
+						y: '28.5%',
+						width: '82%',
+						height: '7%'
 					}}
 				/>
 				{#each orderShapes as shape (shape.id)}
@@ -370,9 +388,11 @@
 					outline={liveOutline}
 					visible={levelVisible}
 					transform={{
-						anchor: 'right',
-						scale: { x: 0.12, y: 0.66 },
-						offset: { x: -0.04, y: 0.02 }
+						anchor: 'rightCenter',
+						x: '26%',
+						y: '-2%',
+						width: '6%',
+						height: '66%'
 					}}
 				/>
 			</Scene>

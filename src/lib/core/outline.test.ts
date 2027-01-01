@@ -34,17 +34,21 @@ describe('normalizeOutline', () => {
 		expect(outline?.thickness).toBe(2);
 		expect(outline?.color.color).toBe('#f4f6ff');
 		expect(outline?.stroke).toMatch(/^rgba\(/);
+		expect(outline?.resizeCursor).toBe(false);
 	});
 
 	test('object overrides fields with tolerant fallbacks and clamps thickness', () => {
 		const outline = normalizeOutline({
 			style: 'corners',
 			thickness: 99,
-			color: '#ff0000'
+			color: '#ff0000',
+			resizeCursor: true
 		});
 		expect(outline?.style).toBe('corners');
 		expect(outline?.thickness).toBe(OUTLINE_THICKNESS_MAX);
 		expect(outline?.stroke).toBe('rgba(255, 0, 0, 1.000)');
+		expect(outline?.resizeCursor).toBe(true);
+		expect(normalizeOutline({ resizeCursor: 'yes' as never })?.resizeCursor).toBe(false);
 
 		const low = normalizeOutline({ thickness: -4 });
 		expect(low?.thickness).toBe(OUTLINE_THICKNESS_MIN);
@@ -176,7 +180,8 @@ describe('outline geometry helpers', () => {
 			],
 			style: 'dotted',
 			thickness: 2,
-			color: 'rgba(255, 209, 102, 1.000)'
+			color: 'rgba(255, 209, 102, 1.000)',
+			resizeCursor: false
 		};
 		const primitive = buildOutlinePrimitive(geometry);
 		expect(primitive).toMatchObject({

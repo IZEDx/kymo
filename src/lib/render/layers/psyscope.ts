@@ -465,7 +465,7 @@ export const psyscopeDefinition = defineLayer<
 		validate: validatePaint,
 		resolve: resolvePaint
 	},
-	anchors: ['center', 'fill', 'bottom'],
+	anchors: ['center', 'bottomCenter'],
 	cost: 'low',
 	params: {
 		gain: { label: 'Gain', min: 0, max: 3, step: 0.01, default: 1 }

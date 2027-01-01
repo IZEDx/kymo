@@ -1,36 +1,189 @@
-// Shared layer placement: anchors resolve to a box, offsets move it, scale changes its size, rotation/mirror/opacity
-// and blend are generic layer properties. No layer implements placement itself.
+// Shared layer placement: nine point anchors select a scene reference point, layer anchor point and growth
+// direction. Placement is an absolute box in mixed px/% lengths with inward-positive offsets; rotation/mirror/
+// opacity and blend are generic layer properties. No layer implements placement itself.
 
 /**
- * Placement presets for `Transform.anchor`. Each preset is a fractional canvas box independent of layer content,
- * with overlapping boxes rather than a partition:
- * - `fill`: the whole canvas (`0..1` on both axes).
- * - `top`/`bottom`: the full-width top/bottom row (whole width, top/bottom half height).
- * - `left`/`right`: the full-height left/right column (left/right half width, whole height).
- * - `topLeft`/`topRight`/`bottomLeft`/`bottomRight`: the corresponding canvas quarter.
- * - `center`: the middle half in both axes (`0.25..0.75`).
- * - `topCenter`/`bottomCenter`: the center column (middle half width, `0.25..0.75`) of the top/bottom row.
- * - `leftCenter`/`rightCenter`: the center row (middle half height, `0.25..0.75`) of the left/right column.
+ * Canonical 3x3 point anchors. Each anchor selects the scene reference point, the matching layer anchor point and
+ * the direction width/height grow from it. `fill` and the old full-row/full-column names (`top`, `bottom`, `left`,
+ * `right`) are removed; use a point anchor with the desired size/offsets.
  */
 export const ANCHORS = [
-	'fill',
 	'topLeft',
-	'top',
 	'topCenter',
 	'topRight',
-	'left',
 	'leftCenter',
 	'center',
 	'rightCenter',
-	'right',
 	'bottomLeft',
-	'bottom',
 	'bottomCenter',
 	'bottomRight'
 ] as const;
 
-/** Placement preset name from `ANCHORS`; invalid runtime values fall back to `'fill'`. */
+/** Canonical point anchor name from `ANCHORS`; unknown runtime values fall back to `'center'`. */
 export type Anchor = (typeof ANCHORS)[number];
+
+/** Alias for `Anchor` naming the nine point anchors explicitly. */
+export type PointAnchor = Anchor;
+
+/** Fractional position (`0`, `0.5` or `1`) of an anchor's column/row in the scene. */
+export type AnchorPoint = {
+	/** Horizontal reference fraction: `0` left, `0.5` centre, `1` right. */
+	x: 0 | 0.5 | 1;
+	/** Vertical reference fraction: `0` top, `0.5` middle, `1` bottom. */
+	y: 0 | 0.5 | 1;
+};
+
+/** Inward-positive offset signs for an anchor: `+1` moves right/down, `-1` moves left/up. */
+export type AnchorSigns = {
+	/** Horizontal inward offset sign (`+1` for left/centre columns, `-1` for the right column). */
+	x: 1 | -1;
+	/** Vertical inward offset sign (`+1` for top/middle rows, `-1` for the bottom row). */
+	y: 1 | -1;
+};
+
+const ANCHOR_POINTS: Record<Anchor, AnchorPoint> = {
+	topLeft: { x: 0, y: 0 },
+	topCenter: { x: 0.5, y: 0 },
+	topRight: { x: 1, y: 0 },
+	leftCenter: { x: 0, y: 0.5 },
+	center: { x: 0.5, y: 0.5 },
+	rightCenter: { x: 1, y: 0.5 },
+	bottomLeft: { x: 0, y: 1 },
+	bottomCenter: { x: 0.5, y: 1 },
+	bottomRight: { x: 1, y: 1 }
+};
+
+/** Return true when `value` is one of the nine canonical `ANCHORS`. */
+export function isAnchor(value: unknown): value is Anchor {
+	return typeof value === 'string' && (ANCHORS as readonly string[]).includes(value);
+}
+
+/** Normalize an anchor input, falling back to `'center'` for missing/unknown runtime values. */
+export function normalizeAnchor(value: unknown): Anchor {
+	return isAnchor(value) ? value : 'center';
+}
+
+/** Fractional reference point of an anchor (`{ x, y }` each in `0`, `0.5`, `1`); unknown/undefined -> centre. */
+export function anchorPoint(anchor: Anchor | undefined | null): AnchorPoint {
+	const point = ANCHOR_POINTS[normalizeAnchor(anchor)];
+	return { x: point.x, y: point.y };
+}
+
+/**
+ * Inward-positive offset signs for an anchor: left and centre columns use `+x` right; the right column uses `+x`
+ * left. Top and middle rows use `+y` down; the bottom row uses `+y` up. Unknown/undefined -> centre (`+1, +1`).
+ */
+export function anchorSigns(anchor: Anchor | undefined | null): AnchorSigns {
+	const point = anchorPoint(anchor);
+	return {
+		x: point.x === 1 ? -1 : 1,
+		y: point.y === 1 ? -1 : 1
+	};
+}
+
+/**
+ * A placement length: a finite number in CSS pixels, a `'N%'` percentage string, or a `'Npx'` pixel string
+ * (normalized to a number on input). Percent bases are scene width for `x`/`width`, scene height for `y`/`height`,
+ * and `min(sceneWidth, sceneHeight)` for locked-dimension `size`.
+ */
+export type Length = number | `${number}%` | `${number}px`;
+
+/** Unit of a parsed `Length`: CSS pixels or percent of the field's scene-axis basis. */
+export type LengthUnit = 'px' | '%';
+
+/** Parsed `Length` value and unit. */
+export type ParsedLength = {
+	/** Finite numeric magnitude in `unit`. */
+	value: number;
+	/** Unit: CSS pixels (`px`) or percent (`%`). */
+	unit: LengthUnit;
+};
+
+const LENGTH_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(%|px)?$/;
+
+/** Round a finite value to at most three decimal places and normalize `-0` to `0`. */
+function roundLength(value: number): number {
+	if (!Number.isFinite(value)) return 0;
+	const rounded = Math.round(value * 1000) / 1000;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Parse a length input: finite numbers (CSS px), `'N%'` strings, `'Npx'` strings and bare numeric strings (treated
+ * as px). Returns `null` for empty, non-finite or unparseable input.
+ */
+export function parseLength(input: unknown): ParsedLength | null {
+	if (typeof input === 'number') {
+		return Number.isFinite(input) ? { value: input, unit: 'px' } : null;
+	}
+	if (typeof input !== 'string') return null;
+	const match = LENGTH_PATTERN.exec(input.trim());
+	if (!match) return null;
+	const value = Number(match[1]);
+	if (!Number.isFinite(value)) return null;
+	return { value, unit: match[2] === '%' ? '%' : 'px' };
+}
+
+/** Format a numeric magnitude in a unit: px returns a rounded number, `%` returns a rounded `'N%'` string. */
+export function formatLength(value: number, unit: LengthUnit = 'px'): Length {
+	const rounded = roundLength(value);
+	if (unit === '%') return `${rounded}%`;
+	return rounded;
+}
+
+/**
+ * Normalize an arbitrary length input to a `Length` in its stored unit: px and px strings become numbers, percent
+ * strings are kept as rounded `'N%'` strings, and missing/invalid input returns `fallback` (normalized).
+ */
+export function normalizeLength(input: unknown, fallback: Length = 0): Length {
+	const parsed = parseLength(input);
+	if (parsed) return formatLength(parsed.value, parsed.unit);
+	const fallbackParsed = parseLength(fallback);
+	if (!fallbackParsed) return 0;
+	return formatLength(fallbackParsed.value, fallbackParsed.unit);
+}
+
+/** Unit of a length input (normalized first); invalid/undefined input uses the fallback's unit (px if invalid). */
+export function lengthUnit(length: Length | undefined | null, fallback: Length = 0): LengthUnit {
+	const parsed = parseLength(length) ?? parseLength(fallback);
+	return parsed?.unit ?? 'px';
+}
+
+/**
+ * Resolve a length input to CSS pixels against a basis (scene width, height or minimum dimension). Missing/invalid
+ * input uses `fallback`; non-finite bases resolve percent lengths to `0` and are treated as non-finite fallbacks.
+ */
+export function resolveLength(
+	length: Length | undefined | null,
+	basis: number,
+	fallback: Length = 0
+): number {
+	const parsed = parseLength(length) ??
+		parseLength(fallback) ?? { value: 0, unit: 'px' as const };
+	const safeBasis = Number.isFinite(basis) ? basis : 0;
+	if (parsed.unit === '%') {
+		const resolved = (parsed.value / 100) * safeBasis;
+		return Number.isFinite(resolved) ? resolved : 0;
+	}
+	return Number.isFinite(parsed.value) ? parsed.value : 0;
+}
+
+/**
+ * Convert a length to a target unit (`px` or `%`) using the given basis, returning a normalized `Length` with
+ * derived values rounded to at most three decimals. Missing/invalid input uses `fallback` first.
+ */
+export function convertLength(
+	length: Length | undefined | null,
+	basis: number,
+	unit: LengthUnit,
+	fallback: Length = 0
+): Length {
+	const px = resolveLength(length, basis, fallback);
+	if (unit === 'px') return formatLength(px, 'px');
+	const safeBasis = Number.isFinite(basis) && basis !== 0 ? basis : 0;
+	if (safeBasis === 0) return formatLength(0, '%');
+	return formatLength((px / safeBasis) * 100, '%');
+}
 
 /**
  * Supported layer blend modes; `normal` is the default and unknown runtime values (including the unsupported
@@ -42,28 +195,23 @@ export type BlendMode = (typeof BLEND_MODES)[number];
 
 /**
  * Declarative layer placement and compositing input consumed by `resolveTransform`. All fields are optional and
- * tolerant of invalid values; the engine resolves them into pixel geometry plus rig state each frame.
+ * tolerant of invalid values; the engine resolves them into pixel geometry plus rig state each frame. Free layers
+ * use `width`/`height`; locked-dimension layers use a single square `size` and ignore `width`/`height`.
  */
 export type Transform = {
-	/** Base placement box preset from `ANCHORS` (fractional canvas box independent of layer content; see `ANCHORS` for each preset's box). Default `'fill'`; unknown values fall back to `'fill'`. */
+	/** Point anchor from `ANCHORS` selecting the scene reference point, layer anchor point and growth direction. Default `'center'`; unknown values fall back to `'center'`. */
 	anchor?: Anchor;
-	/** Offset of the box centre in canvas fractions; positive `x` is right and positive `y` is up (canvas y counts down). Each component clamps to `-1..1`, non-finite values default to `0`, and the resulting centre is clamped inside the canvas. */
-	offset?: {
-		/** Horizontal offset fraction; positive is right. Clamped `-1..1`, same bounds as `OFFSET_LIMIT`. */
-		x?: number;
-		/** Vertical offset fraction; positive is up (canvas y counts down). Clamped `-1..1`, same bounds as `OFFSET_LIMIT`. */
-		y?: number;
-	};
-	/** Scale factor relative to the anchor's box: one number applies to both axes; `{ x, y }` scales per axis with missing/invalid `y` falling back to `x`. Default `1`; clamped to `0.05..8`. */
-	scale?:
-		| number
-		| {
-				/** Horizontal scale factor; defaults to `1`, clamped `SCALE_MIN..SCALE_MAX`. */
-				x?: number;
-				/** Vertical scale factor; defaults to `x` when omitted/non-finite, clamped `SCALE_MIN..SCALE_MAX`. */
-				y?: number;
-		  };
-	/** Rotation in degrees; positive is clockwise like CSS, applied around the box centre. Default `0`; non-finite falls back to `0`. */
+	/** Inward-positive horizontal offset of the layer anchor point from the scene reference point (CSS px or `%` of scene width). Default `0`. Percent basis: scene width. */
+	x?: Length;
+	/** Inward-positive vertical offset of the layer anchor point from the scene reference point (CSS px or `%` of scene height). Default `0`. Percent basis: scene height. */
+	y?: Length;
+	/** Free-layer box width (CSS px or `%` of scene width). Default `'100%'`. Ignored/dropped on locked-dimension layers. */
+	width?: Length;
+	/** Free-layer box height (CSS px or `%` of scene height). Default `'100%'`. Ignored/dropped on locked-dimension layers. */
+	height?: Length;
+	/** Locked-dimension square side (CSS px or `%` of `min(sceneWidth, sceneHeight)`). Default `'100%'`. Ignored/dropped on free layers. */
+	size?: Length;
+	/** Rotation in degrees; positive is clockwise like CSS, always around the box centre. Default `0`; non-finite falls back to `0`. */
 	rotation?: number;
 	/** Mirror horizontally/vertically around the box centre. Boolean applies to both axes; object defaults omitted axes to `false`. Default no mirror. */
 	mirror?:
@@ -81,84 +229,48 @@ export type Transform = {
 };
 
 /**
- * Resolved pixel-space placement and rig state produced by `resolveTransform` for a canvas size. Widths/heights are
- * unsigned pixels; `x`/`y` are the unrotated, unmirrored top-left box in canvas coordinates (y down).
+ * Resolved pixel-space placement and rig state produced by `resolveTransform` for a scene size. Widths/heights are
+ * positive pixels; `x`/`y` are the unrotated, unmirrored top-left box in scene coordinates (y down). Rotation and
+ * mirror are applied around `(centerX, centerY)` by the renderer.
  */
 export type ResolvedTransform = {
-	/** Resolved anchor preset (always a valid `Anchor`; defaults to `'fill'`). */
+	/** Resolved anchor (always a valid `Anchor`; defaults to `'center'`). */
 	anchor: Anchor;
-	/** Left edge x of the unrotated, unmirrored pixel box in canvas coordinates (y down); matches the box's resolved top-left corner. */
+	/** Left edge x of the unrotated, unmirrored pixel box in scene coordinates (y down). */
 	x: number;
-	/** Top edge y of the unrotated, unmirrored pixel box in canvas coordinates (y down), matching the convention of `x`. */
+	/** Top edge y of the unrotated, unmirrored pixel box in scene coordinates (y down). */
 	y: number;
-	/** Scaled box width in pixels (always positive, after clamp `0.05..8`; mirror is represented separately, not here). */
+	/** Resolved box width in CSS pixels (always at least `1`). For locked layers this equals `height`. */
 	width: number;
-	/** Scaled box height in pixels (always positive, after clamp `0.05..8`; mirror is represented separately, not here). */
+	/** Resolved box height in CSS pixels (always at least `1`). For locked layers this equals `width`. */
 	height: number;
-	/** Box centre x in canvas pixels (y-down coordinates), clamped to the canvas. */
+	/** Box centre x in scene pixels (`left + width / 2`); never clamped to the scene. */
 	centerX: number;
-	/** Box centre y in canvas pixels (y-down coordinates), clamped to the canvas. */
+	/** Box centre y in scene pixels (`top + height / 2`); never clamped to the scene. */
 	centerY: number;
 	/** Rotation in degrees, positive clockwise like CSS; non-finite input resolves to `0`. */
 	rotation: number;
-	/** Whether horizontal mirroring is applied (`mirror: { x }` or boolean `mirror`); reflected in the sign of `scaleX`. */
+	/** Whether horizontal mirroring is applied (`mirror: { x }` or boolean `mirror`). */
 	mirrorX: boolean;
-	/** Whether vertical mirroring is applied (`mirror: { y }` or boolean `mirror`); reflected in the sign of `scaleY`. */
+	/** Whether vertical mirroring is applied (`mirror: { y }` or boolean `mirror`). */
 	mirrorY: boolean;
-	/** Signed horizontal scale in `0.05..8`, negated when `mirrorX` is true (mirroring is folded into the scale sign). */
-	scaleX: number;
-	/** Signed vertical scale in `0.05..8`, negated when `mirrorY` is true (mirroring is folded into the scale sign). */
-	scaleY: number;
 	/** Opacity clamped `0..1`; default `1`. */
 	opacity: number;
 	/** Resolved blend mode (always a `BLEND_MODES` value; unknown/unsupported input defaults to `'normal'`). */
 	blend: BlendMode;
 };
 
-type PresetBox = {
-	/** Left edge of the anchor box as a fraction of canvas width (`0..1`). */
-	x: number;
-	/** Top edge of the anchor box as a fraction of canvas height (`0..1`). */
-	y: number;
-	/** Width of the anchor box as a fraction of canvas width (`0..1`). */
-	width: number;
-	/** Height of the anchor box as a fraction of canvas height (`0..1`). */
-	height: number;
+/** Optional resolution inputs: locked-dimension mode and transient reaction scale multipliers. */
+export type ResolveTransformOptions = {
+	/** Use the locked-dimension square `size` field instead of `width`/`height`; default `false`. */
+	lockedDimensions?: boolean;
+	/** Transient horizontal scale multiplier (default `1`); locked layers use it for both square sides. */
+	scaleX?: number;
+	/** Transient vertical scale multiplier (default `1`); ignored for locked layers (use total `scale`). */
+	scaleY?: number;
 };
 
-const PRESETS: Record<Anchor, PresetBox> = {
-	fill: { x: 0, y: 0, width: 1, height: 1 },
-	topLeft: { x: 0, y: 0, width: 0.5, height: 0.5 },
-	top: { x: 0, y: 0, width: 1, height: 0.5 },
-	topCenter: { x: 0.25, y: 0, width: 0.5, height: 0.5 },
-	topRight: { x: 0.5, y: 0, width: 0.5, height: 0.5 },
-	left: { x: 0, y: 0, width: 0.5, height: 1 },
-	leftCenter: { x: 0, y: 0.25, width: 0.5, height: 0.5 },
-	center: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
-	rightCenter: { x: 0.5, y: 0.25, width: 0.5, height: 0.5 },
-	right: { x: 0.5, y: 0, width: 0.5, height: 1 },
-	bottomLeft: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
-	bottom: { x: 0, y: 0.5, width: 1, height: 0.5 },
-	bottomCenter: { x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
-	bottomRight: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }
-};
-
-/** Maximum absolute `Transform.offset` component in canvas fractions (`1`); offsets clamp to `-OFFSET_LIMIT..OFFSET_LIMIT`. */
-export const OFFSET_LIMIT = 1;
-/** Minimum resolved per-axis scale factor (`0.05`); scales below clamp to this value. */
-export const SCALE_MIN = 0.05;
-/** Maximum resolved per-axis scale factor (`8`); scales above clamp to this value. */
-export const SCALE_MAX = 8;
-
-/** Per-axis default scale factors stored in `DEFAULT_TRANSFORM.scale`: both axes default to `1` (100%). */
-type DefaultTransformScale = {
-	/** Default horizontal scale factor (`1`). */
-	x: number;
-	/** Default vertical scale factor (`1`). */
-	y: number;
-};
-
-/** Per-axis default mirror flags stored in `DEFAULT_TRANSFORM.mirror`: both axes default to `false` (no mirroring). */
+/** Per-axis default mirror flags stored in `DEFAULT_TRANSFORM.mirror`: both axes default to `false`. */
 type DefaultTransformMirror = {
 	/** Default horizontal mirror flag (`false`). */
 	x: boolean;
@@ -166,20 +278,44 @@ type DefaultTransformMirror = {
 	y: boolean;
 };
 
-/** Axis-shaped overrides on `DEFAULT_TRANSFORM`: documents the per-axis `scale` and `mirror` members in declaration emit. */
-type DefaultTransformAxes = {
-	/** Default per-axis scale factors (`{ x: 1, y: 1 }`), equivalent to an unscaled anchor box. */
-	scale: DefaultTransformScale;
-	/** Default per-axis mirror flags (`{ x: false, y: false }`), meaning no horizontal or vertical mirroring. */
+/** Fully resolved default free `Transform`: `center` anchor, zero offsets, full-scene size, screen rotation, no mirror, opacity `1`, blend `'normal'`. */
+export const DEFAULT_TRANSFORM: {
+	anchor: Anchor;
+	x: Length;
+	y: Length;
+	width: Length;
+	height: Length;
+	rotation: number;
 	mirror: DefaultTransformMirror;
+	opacity: number;
+	blend: BlendMode;
+} = {
+	anchor: 'center',
+	x: 0,
+	y: 0,
+	width: '100%',
+	height: '100%',
+	rotation: 0,
+	mirror: { x: false, y: false },
+	opacity: 1,
+	blend: 'normal'
 };
 
-/** Fully resolved default `Transform` input: `fill` anchor, zero offset, scale `{ x: 1, y: 1 }`, rotation `0`, no mirror, opacity `1`, blend `'normal'`. */
-export const DEFAULT_TRANSFORM: Required<Omit<Transform, 'scale' | 'mirror'>> &
-	DefaultTransformAxes = {
-	anchor: 'fill',
-	offset: { x: 0, y: 0 },
-	scale: { x: 1, y: 1 },
+/** Fully resolved default locked-dimension square placement: `center` anchor, zero offsets, `size: '100%'` of the scene's minimum dimension. */
+export const DEFAULT_LOCKED_TRANSFORM: {
+	anchor: Anchor;
+	x: Length;
+	y: Length;
+	size: Length;
+	rotation: number;
+	mirror: DefaultTransformMirror;
+	opacity: number;
+	blend: BlendMode;
+} = {
+	anchor: 'center',
+	x: 0,
+	y: 0,
+	size: '100%',
 	rotation: 0,
 	mirror: { x: false, y: false },
 	opacity: 1,
@@ -194,72 +330,148 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
 }
 
-/** Fractional `{ x, y, width, height }` box preset (all values in `0..1` canvas fractions) for an anchor; invalid/undefined anchors fall back to `fill`. */
-export function presetBox(anchor: Anchor | undefined): PresetBox {
-	return PRESETS[anchor as Anchor] ?? PRESETS.fill;
+/**
+ * Normalize transform input into a canonical `Transform`: valid anchor (default `'center'`), lengths normalized in
+ * their stored units, non-finite values falling back to defaults, `mirror` expanded to `{ x, y }`, opacity clamped
+ * `0..1`, and blend validated. Free layers keep `width`/`height` (dropping `size`); locked-dimension layers keep
+ * `size` (dropping `width`/`height`). Never mutates the input.
+ */
+export function normalizeTransform(
+	transform: Transform | undefined | null,
+	lockedDimensions = false
+): Transform {
+	const t = transform && typeof transform === 'object' ? transform : {};
+	const anchor = normalizeAnchor(t.anchor);
+	const x = normalizeLength(t.x, 0);
+	const y = normalizeLength(t.y, 0);
+	const rotation = finiteOr(t.rotation, 0);
+	const mirror =
+		typeof t.mirror === 'boolean'
+			? { x: t.mirror, y: t.mirror }
+			: { x: Boolean(t.mirror?.x), y: Boolean(t.mirror?.y) };
+	const opacity = clamp(finiteOr(t.opacity, 1), 0, 1);
+	const blend = BLEND_MODES.includes(t.blend as BlendMode) ? (t.blend as BlendMode) : 'normal';
+	if (lockedDimensions) {
+		return {
+			anchor,
+			x,
+			y,
+			size: normalizeLength(t.size, '100%'),
+			rotation,
+			mirror,
+			opacity,
+			blend
+		};
+	}
+	return {
+		anchor,
+		x,
+		y,
+		width: normalizeLength(t.width, '100%'),
+		height: normalizeLength(t.height, '100%'),
+		rotation,
+		mirror,
+		opacity,
+		blend
+	};
 }
 
 /**
- * Resolve a `Transform` input against a canvas size (finite sizes clamped to at least `1` pixel) into pixel-space
+ * Switch an anchor while keeping the current width/height (free) or size (locked) and resetting `x`/`y` to `0`,
+ * snapping the box to the new anchor's scene reference point. Preserves rotation, mirror, opacity and blend.
+ * Detects locked transforms from the presence of `size` without `width`/`height` unless `lockedDimensions` is
+ * passed explicitly.
+ */
+export function switchAnchor(
+	transform: Transform | undefined | null,
+	anchor: Anchor,
+	lockedDimensions?: boolean
+): Transform {
+	const t = transform && typeof transform === 'object' ? transform : {};
+	const locked =
+		typeof lockedDimensions === 'boolean'
+			? lockedDimensions
+			: t.size !== undefined && t.width === undefined && t.height === undefined;
+	const normalized = normalizeTransform(t, locked);
+	return {
+		...normalized,
+		anchor: normalizeAnchor(anchor),
+		x: 0,
+		y: 0
+	};
+}
+
+/**
+ * Resolve a `Transform` input against a scene size (finite sizes clamped to at least `1` pixel) into pixel-space
  * placement and rig state. Applies defaults and tolerant fallbacks for unknown anchors/blends and non-finite
- * numbers, clamps scale to `0.05..8`, offsets to `-1..1`, keeps the box centre inside the canvas (converting API
- * up-positive `y` to canvas down-positive coordinates) and folds mirror flags into signed `scaleX`/`scaleY`. Pure
- * and shared by every layer; the scene applies the result to its transform rig.
+ * numbers, resolves px/percent lengths against scene width/height (or minimum dimension for locked `size`),
+ * clamps box dimensions to at least `1` CSS px (after optional transient scale multipliers), applies the
+ * inward-positive anchor offset signs and growth direction, and never clamps position to the canvas. Rotation and
+ * mirror are around the box centre. Pure and shared by every layer; the scene applies the result to its rig.
  */
 export function resolveTransform(
 	transform: Transform | undefined | null,
 	canvas: {
-		/** Canvas/backing width in CSS pixels; finite values clamp to at least `1` and non-finite values fall back to `1`. */
+		/** Scene width in CSS pixels; finite values clamp to at least `1` and non-finite values fall back to `1`. */
 		width: number;
-		/** Canvas/backing height in CSS pixels; finite values clamp to at least `1` and non-finite values fall back to `1`. */
+		/** Scene height in CSS pixels; finite values clamp to at least `1` and non-finite values fall back to `1`. */
 		height: number;
-	}
+	},
+	options?: ResolveTransformOptions
 ): ResolvedTransform {
-	const t = transform ?? {};
-	const anchor = ANCHORS.includes(t.anchor as Anchor) ? (t.anchor as Anchor) : 'fill';
-	const box = presetBox(anchor);
+	const locked = options?.lockedDimensions === true;
+	const normalized = normalizeTransform(transform, locked);
 	const width = Math.max(1, finiteOr(canvas.width, 1));
 	const height = Math.max(1, finiteOr(canvas.height, 1));
+	const minDim = Math.min(width, height);
+	const scaleX = finiteOr(options?.scaleX, 1);
+	const scaleY = finiteOr(options?.scaleY, 1);
 
-	let scaleX = 1;
-	let scaleY = 1;
-	if (typeof t.scale === 'number') {
-		scaleX = finiteOr(t.scale, 1);
-		scaleY = scaleX;
-	} else if (t.scale && typeof t.scale === 'object') {
-		scaleX = finiteOr(t.scale.x, 1);
-		scaleY = finiteOr(t.scale.y, scaleX);
+	let boxWidth: number;
+	let boxHeight: number;
+	if (locked) {
+		const resolvedSize = resolveLength(normalized.size, minDim, '100%');
+		boxWidth = Math.max(1, resolvedSize * scaleX);
+		boxHeight = boxWidth;
+	} else {
+		const resolvedWidth = resolveLength(normalized.width, width, '100%');
+		const resolvedHeight = resolveLength(normalized.height, height, '100%');
+		boxWidth = Math.max(1, resolvedWidth * scaleX);
+		boxHeight = Math.max(1, resolvedHeight * scaleY);
 	}
-	scaleX = clamp(scaleX, SCALE_MIN, SCALE_MAX);
-	scaleY = clamp(scaleY, SCALE_MIN, SCALE_MAX);
 
-	const scaledWidth = box.width * scaleX;
-	const scaledHeight = box.height * scaleY;
-	const offsetX = clamp(finiteOr(t.offset?.x, 0), -OFFSET_LIMIT, OFFSET_LIMIT);
-	const offsetY = clamp(finiteOr(t.offset?.y, 0), -OFFSET_LIMIT, OFFSET_LIMIT);
-	const centerXFrac = clamp(box.x + box.width / 2 + offsetX, 0, 1);
-	// Positive Y is up in the transform API; canvas coordinates count down.
-	const centerYFrac = clamp(box.y + box.height / 2 - offsetY, 0, 1);
+	const anchor = normalized.anchor ?? 'center';
+	const point = anchorPoint(anchor);
+	const signs = anchorSigns(anchor);
+	const dx = resolveLength(normalized.x, width, 0);
+	const dy = resolveLength(normalized.y, height, 0);
+	const anchorX = point.x * width + signs.x * dx;
+	const anchorY = point.y * height + signs.y * dy;
 
-	const mirrorX = typeof t.mirror === 'boolean' ? t.mirror : Boolean(t.mirror?.x);
-	const mirrorY = typeof t.mirror === 'boolean' ? t.mirror : Boolean(t.mirror?.y);
+	const left =
+		point.x === 0 ? anchorX : point.x === 0.5 ? anchorX - boxWidth / 2 : anchorX - boxWidth;
+	const top =
+		point.y === 0 ? anchorY : point.y === 0.5 ? anchorY - boxHeight / 2 : anchorY - boxHeight;
 
-	const blend = BLEND_MODES.includes(t.blend as BlendMode) ? (t.blend as BlendMode) : 'normal';
+	const mirror = normalized.mirror;
+	const mirrorX = typeof mirror === 'boolean' ? mirror : Boolean(mirror?.x);
+	const mirrorY = typeof mirror === 'boolean' ? mirror : Boolean(mirror?.y);
+	const blend = BLEND_MODES.includes(normalized.blend as BlendMode)
+		? (normalized.blend as BlendMode)
+		: 'normal';
 
 	return {
 		anchor,
-		x: (centerXFrac - scaledWidth / 2) * width,
-		y: (centerYFrac - scaledHeight / 2) * height,
-		width: scaledWidth * width,
-		height: scaledHeight * height,
-		centerX: centerXFrac * width,
-		centerY: centerYFrac * height,
-		rotation: finiteOr(t.rotation, 0),
+		x: left,
+		y: top,
+		width: boxWidth,
+		height: boxHeight,
+		centerX: left + boxWidth / 2,
+		centerY: top + boxHeight / 2,
+		rotation: finiteOr(normalized.rotation, 0),
 		mirrorX,
 		mirrorY,
-		scaleX: scaleX * (mirrorX ? -1 : 1),
-		scaleY: scaleY * (mirrorY ? -1 : 1),
-		opacity: clamp(finiteOr(t.opacity, 1), 0, 1),
+		opacity: clamp(finiteOr(normalized.opacity, 1), 0, 1),
 		blend
 	};
 }

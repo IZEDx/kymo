@@ -96,7 +96,7 @@
 	{#if analyzer}
 		<div class="panel">
 			<Scene {analyzer}>
-				<Oscilloscope {view} {params} {paint} transform={{ anchor: 'fill' }} />
+				<Oscilloscope {view} {params} {paint} transform={{}} />
 			</Scene>
 		</div>
 	{/if}

@@ -141,8 +141,8 @@ test.describe('3D view and pointer interactions on /level', () => {
 		const rotateButtonSelect = page.getByTestId('rotate-button');
 		await rotateButtonSelect.selectOption('middle');
 		await expect(page.getByTestId('view3d-button')).toHaveText('middle');
-		await rotateButtonSelect.selectOption('primary');
-		await expect(page.getByTestId('view3d-button')).toHaveText('primary');
+		await rotateButtonSelect.selectOption('left');
+		await expect(page.getByTestId('view3d-button')).toHaveText('left');
 
 		// Toggling debug off unmounts the panel and disables 3D in button mode; outlines remain visible.
 		const debugToggle = page.getByTestId('debug-toggle');

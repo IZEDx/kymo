@@ -423,7 +423,8 @@ export const radialDefinition = defineLayer<
 		validate: validatePaint,
 		resolve: resolvePaint
 	},
-	anchors: ['center', 'fill'],
+	anchors: ['center'],
+	lockedDimensions: true,
 	cost: 'low',
 	params: {
 		radius: { label: 'Radius', min: 0.08, max: 0.46, step: 0.01, default: 0.32 },

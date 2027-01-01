@@ -114,7 +114,7 @@ export const levelDefinition = defineLayer({
         validate: validatePaint,
         resolve: resolvePaint
     },
-    anchors: ['fill', 'bottom', 'top', 'left', 'right', 'center'],
+    anchors: ['center', 'bottomCenter', 'topCenter', 'leftCenter', 'rightCenter'],
     cost: 'low',
     params: {
         gain: { label: 'Gain', min: 0, max: 4, step: 0.01, default: 1 },

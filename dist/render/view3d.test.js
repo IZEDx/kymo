@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { VIEW3D_DEFAULT_ENABLED, VIEW3D_DEFAULT_PITCH, VIEW3D_DEFAULT_ROTATE_BUTTON, VIEW3D_DEFAULT_YAW, VIEW3D_DEFAULT_ZOOM, VIEW3D_PITCH_MAX, VIEW3D_PITCH_MIN, VIEW3D_ROTATE_BUTTONS, VIEW3D_ZOOM_MAX, VIEW3D_ZOOM_MIN, clampView3DPitch, clampView3DZoom, normalizeView3DOptions, normalizeView3DYaw, pointInConvexQuad, quadLocalCoordinates, rotateButtonToDomButton, view3DCameraDirection, view3DRotateButtonToDomButton } from './view3d.js';
+import { VIEW3D_DEFAULT_ENABLED, VIEW3D_DEFAULT_PITCH, VIEW3D_DEFAULT_ROTATE_BUTTON, VIEW3D_DEFAULT_ROTATE_BUTTONS, VIEW3D_DEFAULT_YAW, VIEW3D_DEFAULT_ZOOM, VIEW3D_PITCH_MAX, VIEW3D_PITCH_MIN, VIEW3D_ROTATE_BASE_BUTTONS, VIEW3D_ROTATE_BUTTONS, VIEW3D_ROTATE_MODIFIERS, VIEW3D_ZOOM_MAX, VIEW3D_ZOOM_MIN, clampView3DPitch, clampView3DZoom, normalizeRotateButtons, normalizeView3DOptions, normalizeView3DYaw, parseView3DRotateButton, pointInConvexQuad, quadLocalCoordinates, rotateButtonListsEqual, rotateButtonMatchesEvent, rotateButtonToDomButton, rotateModifiersActive, view3DCameraDirection, view3DMatchesRotateButton, view3DRotateButtonToDomButton } from './view3d.js';
 describe('view3d normalization', () => {
     test('defaults are flat, camera on the left, zoom 1 and controls enabled', () => {
         expect(VIEW3D_DEFAULT_ENABLED).toBe(false);
@@ -10,15 +10,31 @@ describe('view3d normalization', () => {
         expect(VIEW3D_ZOOM_MAX).toBe(4);
         expect(VIEW3D_PITCH_MIN).toBe(-85);
         expect(VIEW3D_PITCH_MAX).toBe(85);
-        expect(VIEW3D_ROTATE_BUTTONS).toEqual(['primary', 'middle', 'secondary']);
-        expect(VIEW3D_DEFAULT_ROTATE_BUTTON).toBe('primary');
+        expect(VIEW3D_ROTATE_BASE_BUTTONS).toEqual(['left', 'middle', 'right']);
+        expect(VIEW3D_ROTATE_MODIFIERS).toEqual(['shift', 'ctrl', 'alt']);
+        expect(VIEW3D_ROTATE_BUTTONS).toEqual([
+            'left',
+            'middle',
+            'right',
+            'shift_left',
+            'ctrl_left',
+            'alt_left',
+            'shift_middle',
+            'ctrl_middle',
+            'alt_middle',
+            'shift_right',
+            'ctrl_right',
+            'alt_right'
+        ]);
+        expect(VIEW3D_DEFAULT_ROTATE_BUTTON).toBe('left');
+        expect(VIEW3D_DEFAULT_ROTATE_BUTTONS).toEqual(['left']);
         expect(normalizeView3DOptions()).toEqual({
             enabled: false,
             angle: { yaw: -20, pitch: 28 },
             zoom: 1,
             rotate: true,
             zoomControl: true,
-            rotateButton: 'primary'
+            rotateButton: ['left']
         });
         expect(normalizeView3DOptions(null)).toMatchObject({ enabled: false });
         expect(normalizeView3DOptions(undefined, true)).toMatchObject({ enabled: true });
@@ -42,7 +58,7 @@ describe('view3d normalization', () => {
             zoom: 99,
             rotate: false,
             zoomControl: false,
-            rotateButton: 'secondary'
+            rotateButton: ['middle', 'shift_left']
         });
         expect(resolved).toEqual({
             enabled: true,
@@ -50,7 +66,7 @@ describe('view3d normalization', () => {
             zoom: 4,
             rotate: false,
             zoomControl: false,
-            rotateButton: 'secondary'
+            rotateButton: ['middle', 'shift_left']
         });
         const invalid = normalizeView3DOptions({
             enabled: true,
@@ -66,7 +82,7 @@ describe('view3d normalization', () => {
             zoom: 1,
             rotate: true,
             zoomControl: true,
-            rotateButton: 'primary'
+            rotateButton: ['left']
         });
         const low = normalizeView3DOptions({ enabled: true, zoom: -3, angle: { pitch: -120 } });
         expect(low.zoom).toBe(0.25);
@@ -86,9 +102,11 @@ describe('view3d normalization', () => {
         expect(clampView3DZoom(10)).toBe(4);
     });
     test('rotate button maps to DOM button indices and camera yaw places negative yaw on the left', () => {
-        expect(rotateButtonToDomButton('primary')).toBe(0);
+        expect(rotateButtonToDomButton('left')).toBe(0);
         expect(rotateButtonToDomButton('middle')).toBe(1);
-        expect(rotateButtonToDomButton('secondary')).toBe(2);
+        expect(rotateButtonToDomButton('right')).toBe(2);
+        expect(rotateButtonToDomButton('shift_left')).toBe(0);
+        expect(rotateButtonToDomButton('alt_right')).toBe(2);
         expect(view3DRotateButtonToDomButton('middle')).toBe(1);
         const left = view3DCameraDirection(-20, 28);
         const right = view3DCameraDirection(20, 28);
@@ -97,6 +115,70 @@ describe('view3d normalization', () => {
         expect(left.y).toBeGreaterThan(0);
         expect(left.z).toBeGreaterThan(0);
         expect(Math.hypot(left.x, left.y, left.z)).toBeCloseTo(1, 6);
+    });
+});
+describe('rotate button combos and modifier matching', () => {
+    test('normalizes single values, arrays, invalid entries and empty defaults', () => {
+        expect(normalizeRotateButtons(undefined)).toEqual(['left']);
+        expect(normalizeRotateButtons(null)).toEqual(['left']);
+        expect(normalizeRotateButtons([])).toEqual(['left']);
+        expect(normalizeRotateButtons('right')).toEqual(['right']);
+        expect(normalizeRotateButtons(['shift_left', 'middle'])).toEqual(['shift_left', 'middle']);
+        expect(normalizeRotateButtons(['bogus', 'middle', 'primary', 7])).toEqual(['middle']);
+        expect(normalizeRotateButtons(['bogus'])).toEqual(['left']);
+        expect(normalizeView3DOptions({ rotateButton: 'shift_left' }).rotateButton).toEqual([
+            'shift_left'
+        ]);
+        expect(normalizeView3DOptions({ rotateButton: ['middle', 'shift_left'] }).rotateButton).toEqual(['middle', 'shift_left']);
+    });
+    test('parses combos and matches exact modifier sets with meta ignored', () => {
+        expect(parseView3DRotateButton('shift_left')).toEqual({
+            button: 'left',
+            shift: true,
+            ctrl: false,
+            alt: false
+        });
+        expect(parseView3DRotateButton('ctrl_right')).toEqual({
+            button: 'right',
+            shift: false,
+            ctrl: true,
+            alt: false
+        });
+        expect(parseView3DRotateButton('primary')).toBeNull();
+        expect(rotateButtonMatchesEvent('left', {
+            button: 0,
+            shiftKey: false,
+            ctrlKey: false,
+            altKey: false
+        })).toBe(true);
+        expect(rotateButtonMatchesEvent('left', { button: 0, shiftKey: true })).toBe(false);
+        expect(rotateButtonMatchesEvent('shift_left', { button: 0, shiftKey: true })).toBe(true);
+        expect(rotateButtonMatchesEvent('shift_left', {
+            button: 0,
+            shiftKey: true,
+            ctrlKey: true
+        })).toBe(false);
+        expect(rotateButtonMatchesEvent('shift_left', { button: 1, shiftKey: true })).toBe(false);
+        expect(rotateButtonMatchesEvent('alt_right', {
+            button: 2,
+            shiftKey: false,
+            ctrlKey: false,
+            altKey: true
+        })).toBe(true);
+        expect(view3DMatchesRotateButton(['middle', 'shift_left'], { button: 1 })).toBe(true);
+        expect(view3DMatchesRotateButton(['middle', 'shift_left'], { button: 0, shiftKey: true })).toBe(true);
+        expect(view3DMatchesRotateButton(['middle', 'shift_left'], { button: 0 })).toBe(false);
+        expect(view3DMatchesRotateButton(undefined, { button: 0 })).toBe(true);
+    });
+    test('modifier-active detection ignores unmodified combos and compares arrays', () => {
+        expect(rotateModifiersActive(['middle', 'shift_left'], { shiftKey: true })).toBe(true);
+        expect(rotateModifiersActive(['middle', 'shift_left'], {})).toBe(false);
+        expect(rotateModifiersActive(['left'], { shiftKey: true })).toBe(false);
+        expect(rotateModifiersActive(['shift_left'], { shiftKey: true, ctrlKey: true })).toBe(false);
+        expect(rotateModifiersActive(['alt_middle'], { altKey: true })).toBe(true);
+        expect(rotateButtonListsEqual(['left', 'middle'], ['left', 'middle'])).toBe(true);
+        expect(rotateButtonListsEqual(['left', 'middle'], ['middle', 'left'])).toBe(false);
+        expect(rotateButtonListsEqual(['left'], ['left', 'middle'])).toBe(false);
     });
 });
 describe('view3d pointer geometry helpers', () => {

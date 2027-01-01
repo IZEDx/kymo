@@ -5,6 +5,7 @@ export type { LfoRate, LfoShape, LfoSignalParams } from './lfo.js';
 export * from './beat-lock.js';
 export * from './reactions.js';
 export * from './transform.js';
+export * from './manipulation.js';
 export * from './paint.js';
 export * from './outline.js';
 export * from './presets.js';

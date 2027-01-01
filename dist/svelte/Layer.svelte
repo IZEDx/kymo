@@ -62,14 +62,15 @@
 		 */
 		paint?: Record<string, unknown>;
 		/**
-		 * Engine-owned placement resolved per frame: anchor preset (fractional canvas box from `ANCHORS`: `fill`,
-		 * `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and edge-centre
-		 * `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y is up),
-		 * scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
+		 * Engine-owned placement resolved per frame with the new anchor-anchored box model: `anchor` is one of the
+		 * nine point anchors (`topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`,
+		 * `bottomLeft`, `bottomCenter`, `bottomRight`; default `center`), `x`/`y` are inward-positive offsets
+		 * (CSS px or `%` of scene width/height), `width`/`height` are px/percent lengths (default `100%` each) and
+		 * locked-dimension layers use square `size` instead (default `100%` of `min(sceneWidth, sceneHeight)`),
+		 * plus `rotation` degrees clockwise around the box centre, `mirror`, `opacity` and `blend`.
 		 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on updates; a
-		 * provided object replaces the transform in place with missing fields using defaults (`anchor: 'fill'`,
-		 * scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions can target
-		 * `transform:<property>`.
+		 * provided object replaces the transform in place (missing fields use defaults; `{}` resets), normalized
+		 * with the layer definition's locked-dimension flag. Reactions can target `transform:<property>`.
 		 */
 		transform?: Transform;
 		/**
@@ -88,9 +89,10 @@
 		 * and rotation (never inside the WebGL canvas, so it is identical for all layer types and follows transforms,
 		 * reactions, visibility and resize without affecting rendering or pointer events). `false`/omitted draws no
 		 * outline; `true` uses defaults (`solid`, `2` CSS px, `#f4f6ff`); an object overrides `color` (`ColorInput`,
-		 * gradients sampled at their midpoint), `thickness` (clamped `1..16` CSS px) and `style` (`solid`/`dotted`/
-		 * `corners`). On updates, `undefined` leaves the current outline unchanged, `false` clears it, and an object
-		 * replaces it with omitted fields using defaults (`{}` resets to defaults).
+		 * gradients sampled at their midpoint), `thickness` (clamped `1..16` CSS px), `style` (`solid`/`dotted`/
+		 * `corners`) and `resizeCursor` (boolean opt-in resize hover regions/cursor, default `false`). On updates,
+		 * `undefined` leaves the current outline unchanged, `false` clears it, and an object replaces it with omitted
+		 * fields using defaults (`{}` resets to defaults).
 		 */
 		outline?: OutlineInput;
 		/**

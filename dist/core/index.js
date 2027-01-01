@@ -4,6 +4,7 @@ export { DEFAULT_LFO_RATE, DEFAULT_LFO_SHAPE, LFO_RATES, LFO_SHAPES } from './lf
 export * from './beat-lock.js';
 export * from './reactions.js';
 export * from './transform.js';
+export * from './manipulation.js';
 export * from './paint.js';
 export * from './outline.js';
 export * from './presets.js';

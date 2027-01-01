@@ -22,7 +22,7 @@ import type {
 import type { Transform } from '../core/transform.js';
 import type { Analyzer, PlaybackClock } from '../core/analyzer.js';
 import type { Scene } from '../render/scene.js';
-import type { LayerPointerEvent, View3DOptions } from '../render/view3d.js';
+import type { LayerInteractionEvent, LayerPointerEvent, View3DOptions } from '../render/view3d.js';
 import type { MaybeGetter } from './getter.js';
 
 export type { MaybeGetter };
@@ -87,14 +87,16 @@ export type LayerProps = {
 	 */
 	paint?: Record<string, unknown>;
 	/**
-	 * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
-	 * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
-	 * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
-	 * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
-	 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
-	 * updates; a provided object replaces the current transform in place, with missing fields using defaults
-	 * (`anchor: 'fill'`, scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions
-	 * can target `transform:<property>`.
+	 * Engine-owned placement resolved per frame with the anchor-anchored box model: `anchor` is one of the nine
+	 * point anchors (`ANCHORS`: `topLeft`, `topCenter`, `topRight`, `leftCenter`, `center`, `rightCenter`,
+	 * `bottomLeft`, `bottomCenter`, `bottomRight`, default `center`), `x`/`y` are inward-positive offsets (CSS px
+	 * or `%` of scene width/height), free layers use `width`/`height` (px/`%`, default `100%`) and locked-dimension
+	 * layers use square `size` (px/`%` of `min(sceneWidth, sceneHeight)`, default `100%`), plus `rotation` degrees
+	 * clockwise around the box centre, `mirror`, `opacity` 0..1 and `blend`. Omitted/`undefined` uses defaults on
+	 * creation and leaves the current transform unchanged on updates; a provided object replaces the transform in
+	 * place (missing fields use defaults, normalized with the layer's locked flag), and `{}` resets to defaults.
+	 * Reactions can target `transform:x/y/width/height/size/scale/scale.x/scale.y/rotation/opacity`; length targets
+	 * preserve the field's stored unit.
 	 */
 	transform?: Transform;
 	/**
@@ -189,14 +191,14 @@ export type WrapperLayerProps = {
 	 */
 	paint?: Record<string, unknown>;
 	/**
-	 * Engine-owned placement resolved per frame before the layer updates: anchor preset (fractional canvas box
-	 * from `ANCHORS`: `fill`, `center`, corners, full-row `top`/`bottom`, full-column `left`/`right`, and
-	 * edge-centre `topCenter`/`bottomCenter`/`leftCenter`/`rightCenter`), offsets in canvas fractions (positive y
-	 * is up), scale, rotation in degrees (clockwise), mirror, opacity 0..1 and blend mode.
-	 * Omitted/`undefined` uses defaults on creation and leaves the current transform unchanged on
-	 * updates; a provided object replaces the transform in place with missing fields using defaults
-	 * (`anchor: 'fill'`, scale 1, opacity 1, blend `'normal'`), and `{}` resets to those defaults. Reactions
-	 * can target `transform:<property>`.
+	 * Engine-owned placement resolved per frame with the anchor-anchored box model: nine point `anchor` names
+	 * (`ANCHORS`, default `center`), inward-positive `x`/`y` offsets in CSS px or scene-axis `%`, free-layer
+	 * `width`/`height` (default `100%`) or locked-dimension square `size` (px or `%` of `min(sceneWidth,
+	 * sceneHeight)`), clockwise `rotation` around the box centre, `mirror`, `opacity` and `blend`. Omitted/
+	 * `undefined` uses defaults on creation and leaves the current transform unchanged on updates; a provided
+	 * object replaces the transform in place (missing fields use defaults, normalized with the layer's lock flag),
+	 * and `{}` resets to defaults. Reactions can target `transform:x/y/width/height/size/scale/scale.x/scale.y/
+	 * rotation/opacity`; length targets preserve the field's stored unit.
 	 */
 	transform?: Transform;
 	/**
@@ -318,7 +320,9 @@ export type SceneProps = {
 	/**
 	 * 3D view configuration (`false`/omitted = flat by default; `true` or `{ enabled: true }` enables 3D;
 	 * `View3DOptions` overrides `enabled` default `false`, `angle` yaw `-20` (camera left) / pitch `28`, `zoom`
-	 * clamped `0.25..4` default `1`, `rotate`/`zoomControl` default `true`, `rotateButton` `'primary'` default).
+	 * clamped `0.25..4` default `1`, `rotate`/`zoomControl` default `true`, `rotateButton` accepting a combo or
+	 * array of combos (e.g. `['middle', 'shift_left']`; normalized array default `['left']`; combos match DOM
+	 * button plus exact shift/ctrl/alt set, meta ignored)).
 	 * In debug-button mode A (`debug` set with `layers3D: true`) an explicit boolean `enabled` seeds/updates the
 	 * button state while the debug button and menu-open govern runtime 3D; otherwise (`debug` absent/false or
 	 * `layers3D: false`) this prop's `enabled` state directly drives 3D independent of the panel using no stored
@@ -339,6 +343,18 @@ export type SceneProps = {
 	onlayerpointerenter?: (event: LayerPointerEvent) => void;
 	/** Called when the topmost hovered layer changes away or the pointer leaves the canvas. */
 	onlayerpointerleave?: (event: LayerPointerEvent) => void;
+	/**
+	 * High-level layer move gesture callback (body drags; subscribes the engine move stream only while provided).
+	 * Receives `LayerInteractionEvent` with start/change/end/cancel phases, 5 CSS px slop, press hit snapshot,
+	 * start placement and proposed box including soft scene-edge snapping, plus `locked`. Kymo never mutates.
+	 */
+	onlayermove?: (event: LayerInteractionEvent) => void;
+	/**
+	 * High-level layer resize gesture callback (edge/corner drags on the topmost hovered layer whose outline has
+	 * `resizeCursor: true`; subscribes the engine resize stream only while provided). Same payload/cancel rules as
+	 * `onlayermove`; locked-dimension layers propose square `size` boxes.
+	 */
+	onlayerresize?: (event: LayerInteractionEvent) => void;
 	/**
 	 * Additional CSS class string appended to the wrapper `div`'s base `kymo-scene` class. Defaults to empty.
 	 */
@@ -385,8 +401,10 @@ export type ReactionProps = {
 	layer?: string;
 	/**
 	 * Numeric target as a `ReactionTarget`: either a string path or an explicit `{ kind, property }` object
-	 * (`kind`: `'transform' | 'effects' | 'paint' | 'param'`). String paths are `transform:<property>` (`scale`,
-	 * `scale.x`, `scale.y`, `x`, `y`, `rotation`, `opacity`), `effects:blur`/`effects:hue`/
+	 * (`kind`: `'transform' | 'effects' | 'paint' | 'param'`). String paths are `transform:<property>` (`x`, `y`,
+	 * `width`, `height`, `size`, `scale`, `scale.x`, `scale.y`, `rotation`, `opacity`; length fields interoperate
+	 * numerically in their stored px/% unit and unsupported targets for a layer's lock mode are ignored),
+	 * `effects:blur`/`effects:hue`/
 	 * `effects:brightness`/`effects:saturation`, `paint:<dot.path>` (numeric leaf in resolved paint, for example
 	 * `paint:foreground.hue`), or
 	 * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized
@@ -714,13 +732,17 @@ export type {
 } from '../core/outline.js';
 export type {
 	LayerHit,
+	LayerInteractionEvent,
 	LayerPoint,
 	LayerPointerEvent,
 	LayerPointerEventType,
 	ResolvedView3D,
 	View3DAngle,
 	View3DOptions,
-	View3DRotateButton
+	View3DRotateBaseButton,
+	View3DRotateButton,
+	View3DRotateModifier,
+	ParsedView3DRotateButton
 } from '../render/view3d.js';
 
 export type {

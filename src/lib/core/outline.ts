@@ -22,6 +22,13 @@ export type OutlineOptions = {
 	thickness?: number;
 	/** Outline treatment; default `'solid'`. Unknown runtime values fall back to `'solid'`. */
 	style?: OutlineStyle;
+	/**
+	 * Opt-in pointer-resize feedback for this layer's outline; default `false`. When true, hovering near the projected
+	 * box edges/corners exposes resize hit regions and sets the canvas resize cursor (no handles or DOM are drawn).
+	 * Only the topmost hovered layer's outline controls resize regions/cursors; layers without it classify every hit
+	 * as body.
+	 */
+	resizeCursor?: boolean;
 };
 
 /** Layer/config outline input: `false`/omitted disables the outline, `true` enables defaults, an object overrides fields. */
@@ -55,6 +62,8 @@ export type ResolvedOutline = {
 	color: ResolvedColor;
 	/** CSS `rgba(r, g, b, a)` stroke color sampled from `color` at `t = 0.5`. */
 	stroke: string;
+	/** Whether pointer-resize feedback (`OutlineOptions.resizeCursor`) is enabled; default `false`. */
+	resizeCursor: boolean;
 };
 
 /**
@@ -73,11 +82,13 @@ export function normalizeOutline(input: OutlineInput | null | undefined): Resolv
 			? Math.min(OUTLINE_THICKNESS_MAX, Math.max(OUTLINE_THICKNESS_MIN, options.thickness))
 			: DEFAULT_OUTLINE_THICKNESS;
 	const color = resolveColor(options.color ?? DEFAULT_OUTLINE_COLOR, DEFAULT_OUTLINE_COLOR);
+	const resizeCursor = options.resizeCursor === true;
 	return {
 		style,
 		thickness,
 		color,
-		stroke: colorCss(color, 0.5)
+		stroke: colorCss(color, 0.5),
+		resizeCursor
 	};
 }
 
@@ -105,9 +116,9 @@ export type LayerOutlineGeometry = {
 	centerX: number;
 	/** Layer box center y in CSS pixels (y down; resolved 2D box). */
 	centerY: number;
-	/** Layer box width in CSS pixels (positive, after transform/anchor/scale; resolved 2D box). */
+	/** Layer box width in CSS pixels (positive, after resolved transform/scale; resolved 2D box). */
 	width: number;
-	/** Layer box height in CSS pixels (positive, after transform/anchor/scale; resolved 2D box). */
+	/** Layer box height in CSS pixels (positive, after resolved transform/scale; resolved 2D box). */
 	height: number;
 	/** Resolved rotation in degrees, positive clockwise (resolved 2D box). */
 	rotation: number;
@@ -119,6 +130,8 @@ export type LayerOutlineGeometry = {
 	thickness: number;
 	/** CSS stroke color (sampled from the outline color input). */
 	color: string;
+	/** Whether resize cursor/region feedback is enabled for this outline (`resizeCursor: true`). */
+	resizeCursor: boolean;
 };
 
 /** SVG primitive rendered in the scene wrapper's outline overlay for one outlined layer. */

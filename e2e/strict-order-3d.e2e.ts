@@ -187,6 +187,105 @@ async function resetQddPreset(page: Page): Promise<void> {
 							return copy;
 						})
 				}));
+		const WIDTH = 320;
+		const HEIGHT = 240;
+		const oldPresets: Record<string, [number, number, number, number]> = {
+			fill: [0, 0, 1, 1],
+			topLeft: [0, 0, 0.5, 0.5],
+			top: [0, 0, 1, 0.5],
+			topCenter: [0.25, 0, 0.5, 0.5],
+			topRight: [0.5, 0, 0.5, 0.5],
+			left: [0, 0, 0.5, 1],
+			leftCenter: [0, 0.25, 0.5, 0.5],
+			center: [0.25, 0.25, 0.5, 0.5],
+			rightCenter: [0.5, 0.25, 0.5, 0.5],
+			right: [0.5, 0, 0.5, 1],
+			bottomLeft: [0, 0.5, 0.5, 0.5],
+			bottom: [0, 0.5, 1, 0.5],
+			bottomCenter: [0.25, 0.5, 0.5, 0.5],
+			bottomRight: [0.5, 0.5, 0.5, 0.5]
+		};
+		const pointAnchors: Record<string, { col: number; row: number }> = {
+			topLeft: { col: 0, row: 0 },
+			topCenter: { col: 0.5, row: 0 },
+			topRight: { col: 1, row: 0 },
+			leftCenter: { col: 0, row: 0.5 },
+			center: { col: 0.5, row: 0.5 },
+			rightCenter: { col: 1, row: 0.5 },
+			bottomLeft: { col: 0, row: 1 },
+			bottomCenter: { col: 0.5, row: 1 },
+			bottomRight: { col: 1, row: 1 }
+		};
+		const oldToPoint: Record<string, string> = {
+			fill: 'center',
+			top: 'topCenter',
+			bottom: 'bottomCenter',
+			left: 'leftCenter',
+			right: 'rightCenter'
+		};
+		const migrateTransform = (layer: Record<string, unknown>) => {
+			const raw = (layer.transform ?? {}) as Record<string, unknown>;
+			const oldAnchor =
+				typeof raw.anchor === 'string' && oldPresets[raw.anchor] ? raw.anchor : 'fill';
+			const [x0, y0, w0, h0] = oldPresets[oldAnchor];
+			const rawScale = raw.scale;
+			const scale =
+				typeof rawScale === 'number'
+					? { x: rawScale, y: rawScale }
+					: {
+							x:
+								typeof (rawScale as Record<string, unknown> | undefined)?.x ===
+								'number'
+									? ((rawScale as Record<string, unknown>).x as number)
+									: 1,
+							y:
+								typeof (rawScale as Record<string, unknown> | undefined)?.y ===
+								'number'
+									? ((rawScale as Record<string, unknown>).y as number)
+									: 1
+						};
+			const rawOffset = (raw.offset ?? {}) as Record<string, unknown>;
+			const ox = typeof rawOffset.x === 'number' ? rawOffset.x : 0;
+			const oy = typeof rawOffset.y === 'number' ? rawOffset.y : 0;
+			const wFrac = w0 * scale.x;
+			const hFrac = h0 * scale.y;
+			const centerX = (x0 + w0 / 2 + ox) * WIDTH;
+			const centerY = (y0 + h0 / 2 - oy) * HEIGHT;
+			let leftPx = centerX - (wFrac * WIDTH) / 2;
+			let topPx = centerY - (hFrac * HEIGHT) / 2;
+			let widthPx = wFrac * WIDTH;
+			let heightPx = hFrac * HEIGHT;
+			const locked = layer.type === 'radial-spectrum' || layer.type === 'goniometer';
+			let sizePx: number | null = null;
+			if (locked) {
+				sizePx = Math.min(widthPx, heightPx);
+				leftPx = centerX - sizePx / 2;
+				topPx = centerY - sizePx / 2;
+				widthPx = sizePx;
+				heightPx = sizePx;
+			}
+			const anchor = oldToPoint[oldAnchor] ?? oldAnchor;
+			const point = pointAnchors[anchor] ?? pointAnchors.center;
+			const signX = point.col === 1 ? -1 : 1;
+			const signY = point.row === 1 ? -1 : 1;
+			const x = signX * (leftPx + point.col * widthPx - point.col * WIDTH);
+			const y = signY * (topPx + point.row * heightPx - point.row * HEIGHT);
+			const out: Record<string, unknown> = {
+				anchor,
+				x,
+				y,
+				rotation: typeof raw.rotation === 'number' ? raw.rotation : 0,
+				mirror: raw.mirror ?? false,
+				opacity: typeof raw.opacity === 'number' ? raw.opacity : 1,
+				blend: raw.blend ?? 'normal'
+			};
+			if (locked) out.size = sizePx;
+			else {
+				out.width = widthPx;
+				out.height = heightPx;
+			}
+			return out;
+		};
 		const layers = rawLayers.map((layer) => ({
 			id: layer.id,
 			type: layer.type,
@@ -194,7 +293,7 @@ async function resetQddPreset(page: Page): Promise<void> {
 			params: layer.params ?? {},
 			paint: resolvePaintValue(layer.paint ?? {}),
 			view: layer.view ?? {},
-			transform: layer.transform ?? {},
+			transform: migrateTransform(layer),
 			effects: layer.effects ?? {},
 			reactions: toKymoReactions((layer.reactions ?? []) as Array<Record<string, unknown>>)
 		}));
@@ -268,7 +367,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 				foreground,
 				restingRing: { show: false }
 			},
-			transform: { anchor: 'fill' }
+			transform: {}
 		});
 		await resetLayers(page, [radial('radial-a', '#ff0000'), radial('radial-b', '#0000ff')]);
 		// Momentarily frame once so the renderer has rendered before exercising reorders.
@@ -296,7 +395,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 				view: { minHz: 20, maxHz: 1500, bands: 64 },
 				params: { radius: 0.2, gain: 1, mirror: false },
 				paint: { style: 'fill', foreground: '#ff0000', restingRing: { show: false } },
-				transform: { anchor: 'fill' }
+				transform: {}
 			});
 		});
 		expect(await idsAt(page)).toEqual(['radial-b', 'radial-a']);
@@ -320,7 +419,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			type: 'shape',
 			id,
 			paint: { shape: 'rect', fill },
-			transform: { anchor: 'center', scale: 0.6 },
+			transform: { width: '30%', height: '30%' },
 			...extra
 		});
 
@@ -338,7 +437,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			shape('blend-base', '#808080'),
 			{
 				...shape('blend-add', '#808080'),
-				transform: { anchor: 'center', scale: 0.6, blend: 'add' }
+				transform: { width: '30%', height: '30%', blend: 'add' }
 			}
 		]);
 		const added = await pixelAt(page, 160, 120);
@@ -351,7 +450,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			shape('blend-base', '#808080'),
 			{
 				...shape('blend-screen', '#808080'),
-				transform: { anchor: 'center', scale: 0.6, blend: 'screen' }
+				transform: { width: '30%', height: '30%', blend: 'screen' }
 			}
 		]);
 		const screened = await pixelAt(page, 160, 120);
@@ -366,7 +465,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			shape('blend-base', '#ff8000'),
 			{
 				...shape('blend-mult', '#808080'),
-				transform: { anchor: 'center', scale: 0.6, blend: 'multiply' }
+				transform: { width: '30%', height: '30%', blend: 'multiply' }
 			}
 		]);
 		const multiplied = await pixelAt(page, 160, 120);
@@ -398,14 +497,14 @@ test.describe('Strict render order and debug 3D layers', () => {
 		// Video is an ordinary ordered layer: added last it covers the shape.
 		await resetLayers(page, [
 			shape('video-under', '#ff0000', {
-				transform: { anchor: 'center', scale: 0.8 }
+				transform: { width: '40%', height: '40%' }
 			}),
 			{
 				type: 'video',
 				id: 'video-ripple',
 				params: { ripple: 2, speed: 1, strength: 2 },
 				paint: { gradient: '#00ff00', tint: '#0000ff' },
-				transform: { anchor: 'fill' }
+				transform: {}
 			}
 		]);
 		const videoTop = await pixelAt(page, 160, 120);
@@ -434,13 +533,13 @@ test.describe('Strict render order and debug 3D layers', () => {
 			role: 'backdrop',
 			params: { ripple: 0, speed: 1, strength: 0, src: '' },
 			paint: { gradient, tint: '#000000' },
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		});
 		const shape = {
 			type: 'shape',
 			id: 'video-middle-shape',
 			paint: { shape: 'rect', fill: '#0000ff' },
-			transform: { anchor: 'center', scale: 0.5 }
+			transform: { width: '25%', height: '25%' }
 		};
 		await resetLayers(page, [video('video-a', '#ff0000'), shape, video('video-b', '#00ff00')]);
 		// No implicit backdrop replacement: both role-tagged Videos remain alongside the shape.
@@ -593,7 +692,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			waitUntil: 'domcontentloaded'
 		});
 		await waitForOrderHarness(page);
-		const fill = { anchor: 'center', scale: { x: 1.6, y: 1.6 } };
+		const fill = { width: '80%', height: '80%' };
 		const redShape = {
 			type: 'shape',
 			id: 'red',
@@ -612,7 +711,7 @@ test.describe('Strict render order and debug 3D layers', () => {
 			id: 'green-video-effect',
 			params: { ripple: 0, speed: 1, strength: 0, src: '' },
 			paint: { gradient: '#00ff00', tint: '#000000' },
-			transform: { anchor: 'fill', opacity: 1 },
+			transform: { opacity: 1 },
 			effects: { brightness: 0.2 }
 		};
 		const center = (): Promise<Rgba> => pixelAt(page, 160, 120);
@@ -661,14 +760,14 @@ test.describe('Strict render order and debug 3D layers', () => {
 				type: 'shape',
 				id: 'plain',
 				paint: { shape: 'rect', fill: '#ff5d73' },
-				transform: { anchor: 'center', scale: 0.55 }
+				transform: { width: '27.5%', height: '27.5%' }
 			},
 			{
 				type: 'shape',
 				id: 'effected',
 				paint: { shape: 'rect', fill: '#4f8cff' },
 				effects: { brightness: 0.15 },
-				transform: { anchor: 'center', offset: { x: 0.18, y: 0 }, scale: 0.55 }
+				transform: { x: '18%', width: '27.5%', height: '27.5%' }
 			}
 		]);
 		const snapshot = () =>

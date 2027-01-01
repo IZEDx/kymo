@@ -161,7 +161,7 @@ export const imageDefinition = defineLayer({
         validate: validatePaint,
         resolve: resolvePaint
     },
-    anchors: ['fill', 'center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'],
+    anchors: ['center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'],
     cost: 'low',
     params: {
         src: { label: 'Image URL', default: '' },

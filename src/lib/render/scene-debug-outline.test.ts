@@ -298,7 +298,7 @@ describe('Scene outline geometry exposure', () => {
 			type: 'shape',
 			id: 'outlined',
 			outline: true,
-			transform: { anchor: 'center', scale: 0.5, rotation: 20 }
+			transform: { width: '25%', height: '25%', rotation: 20 }
 		});
 		expect(snapshots).toHaveLength(2);
 		const initial = snapshots[1]?.[0];
@@ -325,7 +325,7 @@ describe('Scene outline geometry exposure', () => {
 			id: 'hidden',
 			outline: true,
 			visible: false,
-			transform: { anchor: 'center', scale: 0.2 }
+			transform: { width: '10%', height: '10%' }
 		});
 		expect(scene.getOutlines().map((entry) => entry.layerId)).toEqual(['outlined']);
 
@@ -345,7 +345,7 @@ describe('Scene outline geometry exposure', () => {
 			type: 'shape',
 			id: 'live',
 			outline: { style: 'corners', color: '#ff0000', thickness: 40 },
-			transform: { anchor: 'center', scale: 0.25, rotation: 45 }
+			transform: { width: '12.5%', height: '12.5%', rotation: 45 }
 		});
 		scene.frame(3);
 		const liveEntry = scene.getOutlines().find((entry) => entry.layerId === 'live');

@@ -452,7 +452,7 @@ export const spatialMetersDefinition = defineLayer<
 		validate: validatePaint,
 		resolve: resolvePaint
 	},
-	anchors: ['center', 'fill'],
+	anchors: ['center'],
 	cost: 'low',
 	params: {
 		showCorrelation: { label: 'Show correlation', default: true },

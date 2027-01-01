@@ -1,3 +1,4 @@
+import type { HitRegion, LayerInteractionKind, LayerInteractionPhase, ProposedBox } from '../core/manipulation.js';
 /** Default 3D view enabled state (`false`: flat 2D rendering unless enabled by config or the debug 3D button). */
 export declare const VIEW3D_DEFAULT_ENABLED = false;
 /** Default camera yaw in degrees (`-20`; negative places the camera on the LEFT/negative-x side). */
@@ -14,12 +15,74 @@ export declare const VIEW3D_ZOOM_MAX = 4;
 export declare const VIEW3D_PITCH_MIN = -85;
 /** Maximum accepted camera pitch in degrees (`85`). */
 export declare const VIEW3D_PITCH_MAX = 85;
-/** Supported rotate-drag mouse button names, ordered to match DOM `MouseEvent.button` 0/1/2. */
-export declare const VIEW3D_ROTATE_BUTTONS: readonly ["primary", "middle", "secondary"];
-/** Rotate-drag button name from `VIEW3D_ROTATE_BUTTONS`; defaults to `'primary'` (DOM button `0`). */
+/** Base rotate-drag mouse button names, ordered to match DOM `MouseEvent.button` 0/1/2. */
+export declare const VIEW3D_ROTATE_BASE_BUTTONS: readonly ["left", "middle", "right"];
+/** Base rotate-drag mouse button (`left` DOM 0, `middle` DOM 1, `right` DOM 2). */
+export type View3DRotateBaseButton = (typeof VIEW3D_ROTATE_BASE_BUTTONS)[number];
+/** Supported rotate-drag modifier prefixes (`shift`, `ctrl`, `alt`; meta is intentionally ignored). */
+export declare const VIEW3D_ROTATE_MODIFIERS: readonly ["shift", "ctrl", "alt"];
+/** Rotate-drag modifier prefix name. */
+export type View3DRotateModifier = (typeof VIEW3D_ROTATE_MODIFIERS)[number];
+/**
+ * Supported rotate-drag combos: bare buttons `left`/`middle`/`right` plus modifier variants
+ * `shift_left`/`ctrl_left`/`alt_left`, `shift_middle`/`ctrl_middle`/`alt_middle` and
+ * `shift_right`/`ctrl_right`/`alt_right`. Modifier sets match exactly on shift/ctrl/alt; meta is ignored.
+ */
+export declare const VIEW3D_ROTATE_BUTTONS: readonly ["left", "middle", "right", "shift_left", "ctrl_left", "alt_left", "shift_middle", "ctrl_middle", "alt_middle", "shift_right", "ctrl_right", "alt_right"];
+/** Rotate-drag combo name from `VIEW3D_ROTATE_BUTTONS`. */
 export type View3DRotateButton = (typeof VIEW3D_ROTATE_BUTTONS)[number];
-/** Default rotate-drag button (`'primary'`, DOM button `0`). */
+/** Default rotate-drag combo (`'left'`, DOM button `0`, no modifiers); normalized default is `['left']`. */
 export declare const VIEW3D_DEFAULT_ROTATE_BUTTON: View3DRotateButton;
+/** Default normalized rotate-drag combo list (`['left']`). */
+export declare const VIEW3D_DEFAULT_ROTATE_BUTTONS: readonly View3DRotateButton[];
+/** Parsed rotate combo: base DOM button plus its exact required modifier set. */
+export type ParsedView3DRotateButton = {
+    /** Base DOM button name (`left`/`middle`/`right`). */
+    button: View3DRotateBaseButton;
+    /** Whether Shift is part of the combo. */
+    shift: boolean;
+    /** Whether Control is part of the combo. */
+    ctrl: boolean;
+    /** Whether Alt is part of the combo. */
+    alt: boolean;
+};
+/** Parse a rotate combo string into its base button and modifier set, or `null` when invalid. */
+export declare function parseView3DRotateButton(value: unknown): ParsedView3DRotateButton | null;
+/** Normalize a rotateButton option (single combo or array) to a non-empty array: invalid entries are dropped and omitted/empty/all-invalid falls back to `['left']`. */
+export declare function normalizeRotateButtons(input: unknown): View3DRotateButton[];
+/** True when two rotate-button arrays contain the same combos in the same order. */
+export declare function rotateButtonListsEqual(a: readonly View3DRotateButton[], b: readonly View3DRotateButton[]): boolean;
+/** Mouse/pointer event fields used to match a rotate combo. */
+export type View3DRotateEventInput = {
+    /** DOM `MouseEvent.button` number (`0` left, `1` middle, `2` right). */
+    button: number;
+    /** Shift modifier state. */
+    shiftKey?: boolean;
+    /** Control modifier state. */
+    ctrlKey?: boolean;
+    /** Alt modifier state. */
+    altKey?: boolean;
+};
+/**
+ * Match a rotate combo against a pointer/mouse press: the DOM button must match and the pressed shift/ctrl/alt
+ * set must equal the combo's modifier set exactly (`shift_left` requires Shift held and Ctrl/Alt not held). Meta is
+ * ignored rather than blocking a match.
+ */
+export declare function rotateButtonMatchesEvent(combo: View3DRotateButton, event: View3DRotateEventInput): boolean;
+/**
+ * True when any configured rotate combo matches a press (single combo or array accepted; invalid entries ignored,
+ * omitted/all-invalid falls back to `['left']`).
+ */
+export declare function view3DMatchesRotateButton(rotateButton: View3DRotateButton | readonly View3DRotateButton[] | undefined, event: View3DRotateEventInput): boolean;
+/**
+ * True when the currently held shift/ctrl/alt modifier set matches a configured rotate combo that requires at
+ * least one modifier (used for grabby hover cursor feedback while a modifier is held over the scene).
+ */
+export declare function rotateModifiersActive(rotateButton: readonly View3DRotateButton[], modifiers: {
+    shiftKey?: boolean;
+    ctrlKey?: boolean;
+    altKey?: boolean;
+}): boolean;
 /** Camera orbit angles in degrees: yaw wraps to `(-180, 180]`, pitch clamps to `-85..85`. */
 export type View3DAngle = {
     /** Horizontal orbit angle in degrees; negative puts the camera on the negative-x (left) side. */
@@ -42,8 +105,13 @@ export type View3DOptions = {
     rotate?: boolean;
     /** Whether wheel zooming is active; defaults to `true`. */
     zoomControl?: boolean;
-    /** Mouse button used for drag rotation (`primary`/`middle`/`secondary`); defaults to `'primary'`. */
-    rotateButton?: View3DRotateButton;
+    /**
+     * Mouse button combo(s) used for drag rotation: a single `View3DRotateButton` or an array (for example
+     * `['middle', 'shift_left']`). A single value is normalized to a one-element array; invalid entries are dropped;
+     * omitted/all-invalid/empty becomes `['left']`. Combos match DOM button plus exact shift/ctrl/alt modifier set
+     * (`meta` ignored). Default `['left']`.
+     */
+    rotateButton?: View3DRotateButton | readonly View3DRotateButton[];
 };
 /** Normalized, fully resolved 3D view state exposed by `Scene.view3D`. */
 export type ResolvedView3D = {
@@ -60,8 +128,8 @@ export type ResolvedView3D = {
     rotate: boolean;
     /** Whether wheel zooming is active. */
     zoomControl: boolean;
-    /** Mouse button used for drag rotation. */
-    rotateButton: View3DRotateButton;
+    /** Normalized non-empty rotate-drag combo array (default `['left']`). */
+    rotateButton: View3DRotateButton[];
 };
 /** A 2D point in scene CSS pixel coordinates (origin top-left, y down). */
 export type LayerPoint = {
@@ -136,20 +204,53 @@ export type LayerPointerEvent = {
     /** The native `PointerEvent` that produced this event. */
     originalEvent: PointerEvent;
 };
+/**
+ * High-level layer manipulation event payload emitted by `Scene.subscribeLayerMove`/`subscribeLayerResize` and
+ * forwarded by `<Scene onlayermove onlayerresize>`. `hit` is the press hit snapshot; `start` is the pre-gesture
+ * placement snapshot; `box` is the current proposed placement including soft scene-edge snapping. `locked` is true
+ * for locked-dimension layers (`box` then carries `size` instead of `width`/`height`). Kymo never mutates transforms.
+ */
+export type LayerInteractionEvent = {
+    /** Which event stream produced this payload: body drag `move` or edge/corner drag `resize`. */
+    kind: LayerInteractionKind;
+    /** Gesture phase: `start` on first crossing the 5 CSS px slop, `change` on later moves, `end` on release, `cancel` on cancellation. */
+    phase: LayerInteractionPhase;
+    /** Layer id being manipulated. */
+    layerId: string;
+    /** Hit region at press (`body` for layers without `outline.resizeCursor: true`, otherwise edge/corner regions). */
+    region: HitRegion;
+    /** Active pointer id (second pointers are ignored). */
+    pointerId: number;
+    /** Native pointer type (`mouse`, `touch`, `pen`, ...). */
+    pointerType: string;
+    /** Current pointer scene CSS x coordinate. */
+    x: number;
+    /** Current pointer scene CSS y coordinate. */
+    y: number;
+    /** Hit geometry snapshot at press (projected corners, u/v, width/height). */
+    hit: LayerHit;
+    /** Placement snapshot before the gesture started. */
+    start: ProposedBox;
+    /** Proposed placement for the current pointer including snapping. */
+    box: ProposedBox;
+    /** True when the layer uses locked-dimension square sizing (`size` box). */
+    locked: boolean;
+};
 /** Wrap a finite yaw angle in degrees to `(-180, 180]`. */
 export declare function normalizeView3DYaw(yaw: number): number;
 /** Clamp a finite pitch angle in degrees to `-85..85`. */
 export declare function clampView3DPitch(pitch: number): number;
 /** Clamp a finite zoom factor to `0.25..4`. */
 export declare function clampView3DZoom(zoom: number): number;
-/** Map a rotate button name to its DOM `MouseEvent.button` index (`primary` 0, `middle` 1, `secondary` 2). */
+/** Map a rotate combo name to its base DOM `MouseEvent.button` index (`left` 0, `middle` 1, `right` 2; unknown `-1`). */
 export declare function rotateButtonToDomButton(button: View3DRotateButton): number;
 /** Alias of {@link rotateButtonToDomButton} with explicit `view3D` naming. */
 export declare function view3DRotateButtonToDomButton(button: View3DRotateButton): number;
 /**
  * Normalize 3D view input: `false` disables; `true` enables; an object uses its boolean `enabled` when present and
  * otherwise `fallbackEnabled`; `null`/`undefined` use `fallbackEnabled` (default `false`). Angles/zoom clamp or wrap
- * with finite fallbacks, non-boolean toggles fall back to `true`, and invalid rotate buttons fall back to `'primary'`.
+ * with finite fallbacks, non-boolean toggles fall back to `true`, and rotate buttons normalize to a non-empty array
+ * (single values accepted, invalid entries dropped, empty/all-invalid/omitted -> `['left']`).
  */
 export declare function normalizeView3DOptions(input?: boolean | View3DOptions | null, fallbackEnabled?: boolean): ResolvedView3D;
 /**

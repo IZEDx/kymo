@@ -78,7 +78,7 @@
 					{view}
 					params={{ radius: 0.28, gain: 1, mirror: true }}
 					{paint}
-					transform={{ anchor: 'fill' }}
+					transform={{}}
 				/>
 			</Scene>
 		</div>

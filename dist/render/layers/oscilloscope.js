@@ -165,7 +165,7 @@ export const oscilloscopeDefinition = defineLayer({
         validate: validatePaint,
         resolve: resolvePaint
     },
-    anchors: ['fill', 'bottom', 'center'],
+    anchors: ['center', 'bottomCenter'],
     cost: 'low',
     params: {
         gain: { label: 'Gain', min: 0, max: 3, step: 0.01, default: 1 },
