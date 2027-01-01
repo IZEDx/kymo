@@ -139,6 +139,14 @@ for (const { route, label } of demoRoutes) {
 		await expect(player.getByRole('button', { name: 'Next track' })).toBeVisible();
 		await expect(player.getByRole('button', { name: 'Mute' })).toBeVisible();
 
+		await expect(page.getByRole('link', { name: /back to demos/i })).toHaveCount(0);
+		if (route === '/curve') {
+			await expect(page.locator('.kymo-curve-editor')).toBeVisible();
+			await expect(page.locator('.kymo-curve-surface')).toBeVisible();
+			await page.waitForTimeout(200);
+			expect(errors).toEqual([]);
+			return;
+		}
 		const canvas = page.locator('canvas.kymo-canvas');
 		const canvasTimeout = route === '/waveform' || route === '/psyscope' ? 120_000 : 45_000;
 		await expect(canvas).toBeVisible({ timeout: canvasTimeout });
@@ -154,7 +162,6 @@ for (const { route, label } of demoRoutes) {
 				{ timeout: 120_000 }
 			);
 		}
-		await expect(page.getByRole('link', { name: /back to demos/i })).toHaveCount(0);
 		// Let a few frames render so shader compile/link errors surface.
 		await page.waitForTimeout(800);
 		await expect(canvas).toHaveAttribute('width', /\d+/);
