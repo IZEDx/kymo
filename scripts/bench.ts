@@ -13,6 +13,7 @@ import {
 	type Reaction,
 	type ReactionSignalState
 } from '../src/lib/core/reactions.js';
+import { evaluateSignalCurve, normalizeSignalCurve } from '../src/lib/core/signal-curve.js';
 import { WaveformRing } from '../src/lib/core/waveform.js';
 
 const sampleRate = 44100;
@@ -38,7 +39,7 @@ const reaction: Reaction = {
 	signals: [
 		{
 			signal: 'energy',
-			to: [1, 1.15],
+			output: [1, 1.15],
 			attack: 0.01,
 			release: 0.2
 		}
@@ -51,8 +52,8 @@ const gateReaction: Reaction = {
 	mode: 'add',
 	compose: 'multiply',
 	signals: [
-		{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
-		{ signal: 'energy', range: [0.15, 0.4], smoothing: 0.08 }
+		{ signal: 'beat', output: [0, 0.12], attack: 0.004, release: 0.16 },
+		{ signal: 'energy', input: [0.15, 0.4] }
 	]
 };
 const gateStates: ReactionSignalState[] = [
@@ -60,6 +61,21 @@ const gateStates: ReactionSignalState[] = [
 	createReactionSignalState()
 ];
 const gateRaw = new Float64Array([0.5, 0.8]);
+const benchCurve = normalizeSignalCurve({
+	points: Array.from({ length: 16 }, (_, index) => {
+		const x = index / 15;
+		return {
+			x,
+			y:
+				index === 0 || index === 15
+					? x
+					: Math.min(0.95, Math.max(0.05, x + 0.08 * Math.sin(index)))
+		};
+	}),
+	segments: Array.from({ length: 15 }, (_, index) => ({
+		curvature: 0.4 * Math.sin(index * 1.7)
+	}))
+});
 const ring = new WaveformRing(sampleRate, 2.5);
 ring.append([left, left, right], 8820);
 
@@ -83,6 +99,13 @@ group('bands and views', () => {
 });
 
 group('reactions and waveform', () => {
+	bench('evaluateSignalCurve 1000 evaluations (16-point curve)', () => {
+		let sum = 0;
+		for (let index = 0; index < 1000; index += 1) {
+			sum += evaluateSignalCurve(benchCurve, index / 999);
+		}
+		return sum;
+	});
 	bench('resolveReaction attack/release', () => {
 		resolveReaction(reaction, reactionRaw, 0.016, reactionStates);
 	});

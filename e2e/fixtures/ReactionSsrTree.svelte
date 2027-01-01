@@ -8,11 +8,11 @@
 </script>
 
 <Scene {analyzer}>
-	<Reaction target="transform:scale" signals={[{ signal: 'energy', to: [0, 2] }]}>
-		<Signal signal="onset" release={2} smoothing={0.8} />
+	<Reaction target="transform:scale" signals={[{ signal: 'energy', output: [0, 2] }]}>
+		<Signal signal="onset" release={2} />
 	</Reaction>
 	<Reaction target="transform:opacity">
-		<Signal signal="energy" range={[0, 1]} />
+		<Signal signal="energy" input={[0, 1]} />
 	</Reaction>
 	<Reaction target="effects:blur" />
 	{#if invalid}

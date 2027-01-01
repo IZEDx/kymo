@@ -9,10 +9,10 @@ import { createServer, type ViteDevServer } from 'vite';
 
 type LoggedSignal = {
 	signal: string | { name: string; params?: Record<string, number> };
-	to?: number | [number, number];
-	range?: [number, number];
+	input?: [number, number];
+	output?: [number, number];
 	release?: number;
-	smoothing?: number;
+	curve?: unknown;
 };
 
 type LoggedReaction = {
@@ -172,13 +172,13 @@ test.describe('Reaction and Signal component harness', () => {
 			compose: 'multiply'
 		});
 		expect(mixed?.signals).toEqual([
-			{ signal: 'energy', to: [0, 2] },
+			{ signal: 'energy', output: [0, 2] },
 			{ signal: 'onset', release: 2 }
 		]);
-		expect(active.get('array-only')?.signals).toEqual([{ signal: 'energy', to: [0.5, 1] }]);
+		expect(active.get('array-only')?.signals).toEqual([{ signal: 'energy', output: [0.5, 1] }]);
 		expect(active.get('child-only')?.signals).toEqual([
-			{ signal: 'energy', range: [0, 1] },
-			{ signal: 'beat', to: [1, 1.2] }
+			{ signal: 'energy', input: [0, 1] },
+			{ signal: 'beat', output: [1, 1.2] }
 		]);
 		expect(active.get('empty')?.signals).toEqual([]);
 		expect(errors).toEqual([]);
@@ -194,45 +194,45 @@ test.describe('Reaction and Signal component harness', () => {
 		let reaction = expectReregistered(log, 'mixed');
 		expect(reaction).toMatchObject({ mode: 'multiply', compose: 'multiply' });
 		expect(reaction.signals).toEqual([
-			{ signal: 'energy', to: [0, 2] },
+			{ signal: 'energy', output: [0, 2] },
 			{ signal: 'onset', release: 3.5 }
 		]);
 
 		log = await performChange(page, 'setPropTo', [1, 3]);
 		reaction = expectReregistered(log, 'mixed');
 		expect(reaction.signals).toEqual([
-			{ signal: 'energy', to: [1, 3] },
+			{ signal: 'energy', output: [1, 3] },
 			{ signal: 'onset', release: 3.5 }
 		]);
 
 		log = await performChange(page, 'toggleSecondChild');
 		reaction = expectReregistered(log, 'mixed');
 		expect(reaction.signals).toEqual([
-			{ signal: 'energy', to: [1, 3] },
+			{ signal: 'energy', output: [1, 3] },
 			{ signal: 'onset', release: 3.5 },
-			{ signal: 'beat', to: [1, 1.2] }
+			{ signal: 'beat', output: [1, 1.2] }
 		]);
 
 		// Unmounting and remounting a child appends its fresh registration token after staying children.
 		log = await performChange(page, 'toggleFirstChild');
 		reaction = expectReregistered(log, 'mixed');
 		expect(reaction.signals).toEqual([
-			{ signal: 'energy', to: [1, 3] },
-			{ signal: 'beat', to: [1, 1.2] }
+			{ signal: 'energy', output: [1, 3] },
+			{ signal: 'beat', output: [1, 1.2] }
 		]);
 
 		log = await performChange(page, 'toggleFirstChild');
 		reaction = expectReregistered(log, 'mixed');
 		expect(reaction.signals).toEqual([
-			{ signal: 'energy', to: [1, 3] },
-			{ signal: 'beat', to: [1, 1.2] },
+			{ signal: 'energy', output: [1, 3] },
+			{ signal: 'beat', output: [1, 1.2] },
 			{ signal: 'onset', release: 3.5 }
 		]);
 
 		log = await performChange(page, 'clearPropSignals');
 		reaction = expectReregistered(log, 'mixed');
 		expect(reaction.signals).toEqual([
-			{ signal: 'beat', to: [1, 1.2] },
+			{ signal: 'beat', output: [1, 1.2] },
 			{ signal: 'onset', release: 3.5 }
 		]);
 
@@ -283,12 +283,12 @@ test.describe('Reaction and Signal component harness', () => {
 		const active = activeReactions(remounted.log);
 		expect(active.size).toBe(4);
 		expect(active.get('mixed')?.signals).toEqual([
-			{ signal: 'energy', to: [0, 2] },
+			{ signal: 'energy', output: [0, 2] },
 			{ signal: 'onset', release: 2 }
 		]);
 		expect(active.get('child-only')?.signals).toEqual([
-			{ signal: 'energy', range: [0, 1] },
-			{ signal: 'beat', to: [1, 1.2] }
+			{ signal: 'energy', input: [0, 1] },
+			{ signal: 'beat', output: [1, 1.2] }
 		]);
 		expect(active.get('empty')?.signals).toEqual([]);
 		await page.waitForTimeout(100);

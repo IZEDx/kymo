@@ -2,6 +2,7 @@ import * as actualThree from 'three';
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import type { Analyzer } from '../core/analyzer.js';
 import { LayerRegistry, type LayerDefinition, type LayerFrame } from '../core/layer.js';
+import { normalizeSignalCurve } from '../core/signal-curve.js';
 import type { LayerInteractionEvent } from './view3d.js';
 
 const createdRenderers: FakeWebGLRenderer[] = [];
@@ -350,43 +351,86 @@ describe('locked-dimension transforms and reactions', () => {
 			id: 'x-add',
 			target: 'transform:x',
 			mode: 'add',
-			signals: [{ signal: 'energy', to: 5 }]
+			signals: [{ signal: 'energy', output: [0, 5] }]
 		});
 		handle.addReaction({
 			id: 'y-add',
 			target: 'transform:y',
 			mode: 'add',
-			signals: [{ signal: 'energy', to: 10 }]
+			signals: [{ signal: 'energy', output: [0, 10] }]
 		});
 		handle.addReaction({
 			id: 'width-mul',
 			target: 'transform:width',
 			mode: 'multiply',
-			signals: [{ signal: 'energy', to: 1.5 }]
+			signals: [{ signal: 'energy', output: [0, 1.5] }]
 		});
 		handle.addReaction({
 			id: 'height-replace',
 			target: 'transform:height',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 80 }]
+			signals: [{ signal: 'energy', output: [0, 80] }]
 		});
 		handle.addReaction({
 			id: 'height-add',
 			target: 'transform:height',
 			mode: 'add',
-			signals: [{ signal: 'energy', to: 20 }]
+			signals: [{ signal: 'energy', output: [0, 20] }]
 		});
 		// Unsupported target for free layers is inert, not throwing.
 		handle.addReaction({
 			id: 'size-ignored',
 			target: 'transform:size',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 999 }]
+			signals: [{ signal: 'energy', output: [0, 999] }]
 		});
 		scene.frame(1);
 		const transform = frames.get('shape')!.transform;
 		// Scene 320x180: x '15%' = 48; y 110; width '30%' = 96; height replace 80 then add 20 = 100.
 		expect(transform).toMatchObject({ x: 48, y: 110, width: 96, height: 100 });
+		scene.dispose();
+	});
+
+	test('addReaction snapshots bounds pairs and normalises curve copies at add time', () => {
+		const { scene, frames, setSignal } = makeScene();
+		setSignal(0.5);
+		const handle = scene.addLayer({
+			type: 'shape',
+			id: 'shape',
+			transform: { anchor: 'topLeft', width: 100, height: 50 }
+		});
+		const curve = normalizeSignalCurve({
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 1, y: 1 }
+			],
+			segments: [{ curvature: -1 }]
+		});
+		const input: [number, number] = [0, 1];
+		handle.addReaction({
+			id: 'width',
+			target: 'transform:width',
+			mode: 'replace',
+			signals: [{ signal: 'energy', input, curve, output: [100, 200] }]
+		});
+		handle.addReaction({
+			id: 'height',
+			target: 'transform:height',
+			mode: 'replace',
+			signals: [
+				{
+					signal: 'energy',
+					curve: 'exp' as unknown as ReturnType<typeof normalizeSignalCurve>,
+					output: [50, 100]
+				}
+			]
+		});
+		// Mutate the caller's curve/input after add: the scene snapshot must not observe it.
+		input[0] = -100;
+		curve.points[0].y = 0.5;
+		scene.frame(1);
+		// exp-like curve (curvature -1) at 0.5 -> 0.25 -> width 125; malformed curve falls back linear -> height 75.
+		expect(frames.get('shape')!.transform).toMatchObject({ width: 125, height: 75 });
 		scene.dispose();
 	});
 
@@ -402,13 +446,13 @@ describe('locked-dimension transforms and reactions', () => {
 			id: 'sx',
 			target: 'transform:scale.x',
 			mode: 'multiply',
-			signals: [{ signal: 'energy', to: 2 }]
+			signals: [{ signal: 'energy', output: [0, 2] }]
 		});
 		free.addReaction({
 			id: 'sy',
 			target: 'transform:scale.y',
 			mode: 'add',
-			signals: [{ signal: 'energy', to: 1 }]
+			signals: [{ signal: 'energy', output: [0, 1] }]
 		});
 		const locked = scene.addLayer({
 			type: 'locked',
@@ -419,25 +463,25 @@ describe('locked-dimension transforms and reactions', () => {
 			id: 'free-width-ignored',
 			target: 'transform:width',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 999 }]
+			signals: [{ signal: 'energy', output: [0, 999] }]
 		});
 		locked.addReaction({
 			id: 'free-scale-x-ignored',
 			target: 'transform:scale.x',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 9 }]
+			signals: [{ signal: 'energy', output: [0, 9] }]
 		});
 		locked.addReaction({
 			id: 'locked-size-add',
 			target: 'transform:size',
 			mode: 'add',
-			signals: [{ signal: 'energy', to: 25 }]
+			signals: [{ signal: 'energy', output: [0, 25] }]
 		});
 		locked.addReaction({
 			id: 'locked-total-scale',
 			target: 'transform:scale',
 			mode: 'multiply',
-			signals: [{ signal: 'energy', to: 2 }]
+			signals: [{ signal: 'energy', output: [0, 2] }]
 		});
 		const lockedWidthIgnored = scene.addLayer({
 			type: 'locked',
@@ -448,13 +492,13 @@ describe('locked-dimension transforms and reactions', () => {
 			id: 'width-ignore',
 			target: 'transform:width',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 1 }]
+			signals: [{ signal: 'energy', output: [0, 1] }]
 		});
 		lockedWidthIgnored.addReaction({
 			id: 'scale-x-ignore',
 			target: 'transform:scale.x',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 3 }]
+			signals: [{ signal: 'energy', output: [0, 3] }]
 		});
 		scene.frame(1);
 		expect(frames.get('free')!.transform).toMatchObject({ width: 200, height: 100 });
@@ -476,13 +520,13 @@ describe('locked-dimension transforms and reactions', () => {
 			id: 'w',
 			target: 'transform:width',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: 0 }]
+			signals: [{ signal: 'energy', output: [0, 0] }]
 		});
 		handle.addReaction({
 			id: 'h',
 			target: 'transform:height',
 			mode: 'replace',
-			signals: [{ signal: 'energy', to: -50 }]
+			signals: [{ signal: 'energy', output: [0, -50] }]
 		});
 		scene.frame(1);
 		expect(frames.get('shape')!.transform).toMatchObject({ width: 1, height: 1 });

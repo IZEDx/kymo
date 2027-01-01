@@ -4,6 +4,7 @@
 // discoverable metadata (id, name, category, tags, provenance) and optional lookup/resolution without changing how
 // paint values resolve: strings stay colors, and preset ids are never parsed as color names by resolveColor.
 import { color, gradient } from './paint.js';
+export { SIGNAL_CURVE_ICON_VIEWBOX, SIGNAL_CURVE_PRESETS, buildSignalCurveIconPath, getSignalCurvePreset, listSignalCurvePresets } from './signal-curve-presets.js';
 function freezeGradientValue(value) {
     if (Object.isFrozen(value) && Object.isFrozen(value.stops))
         return value;

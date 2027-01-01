@@ -58,7 +58,7 @@
 					<Reaction
 						target="paint:mix.hue"
 						mode="add"
-						signals={[{ signal: 'energy', to: [-18, 18], smoothing: 0.1 }]}
+						signals={[{ signal: 'energy', output: [-18, 18] }]}
 					/>
 				</Psyscope>
 			</Scene>

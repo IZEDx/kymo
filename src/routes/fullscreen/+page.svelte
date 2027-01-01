@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
-	import { RainbowGradient, RainbowPalette } from '#lib/index.js';
+	import { RainbowGradient, RainbowPalette, getSignalCurvePreset } from '#lib/index.js';
 	import {
 		Video,
 		Oscilloscope,
@@ -14,6 +14,9 @@
 	import { getDemoPlayer } from '../demo-player-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
+	const expCurve = getSignalCurvePreset('exp')!.curve;
+	const easeCurve = getSignalCurvePreset('ease')!.curve;
+	const smoothstepCurve = getSignalCurvePreset('smoothstep')!.curve;
 	const audio = getDemoAudio();
 	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
@@ -45,7 +48,7 @@
 					signals={[
 						{
 							signal: { name: 'lfo', params: { rate: '1/2', shape: 'sine' } },
-							to: [-0.12, 0.12]
+							output: [-0.12, 0.12]
 						}
 					]}
 				/>
@@ -55,7 +58,7 @@
 					signals={[
 						{
 							signal: { name: 'lfo', params: { rate: '1', shape: 'triangle' } },
-							to: [0.65, 1.35]
+							output: [0.65, 1.35]
 						}
 					]}
 				/>
@@ -65,12 +68,11 @@
 					signals={[
 						{
 							signal: { name: 'energy', params: { minHz: 20, maxHz: 200 } },
-							range: [0, 0.8],
-							curve: 'exp',
-							to: [0, 50],
+							input: [0, 0.8],
+							curve: expCurve,
+							output: [0, 50],
 							attack: 0.1,
-							release: 0.5,
-							smoothing: 0.2
+							release: 0.5
 						}
 					]}
 				/>
@@ -80,10 +82,9 @@
 					signals={[
 						{
 							signal: { name: 'energy', params: { minHz: 20, maxHz: 200 } },
-							range: [0, 0.5],
-							curve: 'ease',
-							to: [0, 360],
-							smoothing: 0.5
+							input: [0, 0.5],
+							curve: easeCurve,
+							output: [0, 360]
 						}
 					]}
 				/>
@@ -93,20 +94,18 @@
 					signals={[
 						{
 							signal: { name: 'energy', params: { minHz: 20, maxHz: 200 } },
-							range: [0, 0.3],
-							curve: 'ease',
-							to: [0.5, 0.1],
-							smoothing: 0.5
+							input: [0, 0.3],
+							curve: easeCurve,
+							output: [0.5, 0.1]
 						}
 					]}
 				/>
 				<Reaction target="param:ripple" mode="add" compose="multiply">
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 20, maxHz: 150 } }}
-						range={[0, 0.3]}
-						curve="smoothstep"
-						to={[0, 2]}
-						smoothing={0.5}
+						input={[0, 0.3]}
+						curve={smoothstepCurve}
+						output={[0, 2]}
 					/>
 				</Reaction>
 			</Video>
@@ -175,22 +174,19 @@
 				transform={{ width: '85%', height: '85%' }}
 			>
 				<Reaction target="transform:scale" mode="add" compose="multiply">
-					<Signal signal="beat" to={[0, -0.1]} release={1} />
+					<Signal signal="beat" output={[0, -0.1]} release={1} />
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 20, maxHz: 150 } }}
-						range={[0, 0.3]}
-						curve="smoothstep"
-						to={[0, 1]}
-						smoothing={0.1}
+						input={[0, 0.3]}
+						curve={smoothstepCurve}
+						output={[0, 1]}
 					/>
 				</Reaction>
 				<Reaction target="paint:foreground.hue" mode="add" compose="add">
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 20, maxHz: 200 } }}
-						range={[0, 0.5]}
-						curve="linear"
-						to={[0, 270]}
-						smoothing={0.5}
+						input={[0, 0.5]}
+						output={[0, 270]}
 					/>
 				</Reaction>
 			</RadialSpectrum>
@@ -218,29 +214,24 @@
 				transform={{ width: '75%', height: '75%' }}
 			>
 				<Reaction target="transform:scale" mode="add" compose="multiply">
-					<Signal signal="beat" to={[0, -0.3]} release={0.7} />
+					<Signal signal="beat" output={[0, -0.3]} release={0.7} />
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 20, maxHz: 150 } }}
-						range={[0, 0.3]}
-						curve="smoothstep"
-						to={[0, 1]}
-						smoothing={0.1}
+						input={[0, 0.3]}
+						curve={smoothstepCurve}
+						output={[0, 1]}
 					/>
 				</Reaction>
 				<Reaction target="paint:foreground.hue" mode="add" compose="add">
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 20, maxHz: 200 } }}
-						range={[0, 0.5]}
-						curve="linear"
-						to={[0, 360]}
-						smoothing={0.5}
+						input={[0, 0.5]}
+						output={[0, 360]}
 					/>
 					<Signal
 						signal={{ name: 'energy', params: { minHz: 200, maxHz: 10000 } }}
-						range={[0, 1]}
-						curve="linear"
-						to={[0, -360]}
-						smoothing={0.1}
+						input={[0, 1]}
+						output={[0, -360]}
 					/>
 				</Reaction>
 			</RadialSpectrum>

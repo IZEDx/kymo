@@ -27,9 +27,9 @@ and 3D visualizers. See
 - [docs/operations/deploy.md](docs/operations/deploy.md) owns build artifact classes (`dist/` library package vs
   `build-pages/` static demo), local `/kymo/` preview/check, Pages trailing-slash deep links/fallback and zero-CI
   GitHub Pages deployment from the orphan `gh-pages` branch.
-- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
-  [signal curve mapping](docs/specs/signal-curve-mapping.md) are active and not yet implemented. A finished
-  specification is promoted and deleted; there is no archive or completed folder and no status list to maintain.
+- `docs/specs/` holds active specifications only; [rotation reaction mode](docs/specs/rotation-reaction-mode.md) is
+  active and not yet implemented. A finished specification is promoted and deleted; there is no archive or completed
+  folder and no status list to maintain.
 - [README.md](README.md) is the human command reference and package overview.
 
 ## Current work
@@ -63,13 +63,19 @@ targets), pure Node-safe manipulation helpers (hit regions/cursors, flat/3D pivo
 scene start/centre/end-line snapping with `SnapGuide` results, box helpers), opt-in outline `resizeCursor` hover
 cursors, rotate-button combo arrays with modifier matching/camera arbitration, high-level `layerMove`/`layerResize`
 event streams (`subscribeLayerMove`/`subscribeLayerResize`, `<Scene onlayermove onlayerresize>`) with guide payloads,
-3D-only muted scene-bounds outlines per visible outlined layer, and the `/manipulation` demo (guide lines and 3D
-scene bounds), tests and benchmarks. All
-completed specifications, including this positioning/manipulation round, the type-surface compatibility decisions,
-the multi-signal reaction and `energy` refactor and layer ordering, have been promoted into the architecture,
-decisions, conventions and guides and deleted. The active specifications are
-[rotation reaction mode](docs/specs/rotation-reaction-mode.md) and
-[signal curve mapping](docs/specs/signal-curve-mapping.md), neither implemented yet. The demo is also built as
+3D-only muted scene-bounds outlines per visible outlined layer, the `/manipulation` demo (guide lines and 3D
+scene bounds), the arbitrary signal curve model and mapping (pure Node-safe `src/lib/core/signal-curve.ts` with
+fixed endpoints, sorted control points and per-segment signed curvature `v = u + k·u(1-u)`; exact evaluation;
+bounds coercion; legacy curve migration/serialization; frozen `src/lib/core/signal-curve-presets.ts` catalogue
+`linear`/`exp`/`log`/`ease`/`smoothstep`/`step`/`gate`/`steep` plus deterministic SVG icon paths exported from
+`kymo` and `kymo/presets`; reactions using `input`/`curve`/`output`/`attack`/`release` with `ReactionSignalState`
+holding only `envelope`; compact controlled `<CurveEditor>` and Lucide-style `<CurvePreview>` from `kymo/svelte` with
+pure helpers in `src/lib/svelte/curve-editor.ts`; and the `/curve` demo with insert-only preset previews), tests and
+benchmarks. All
+completed specifications, including this signal curve mapping round, the positioning/manipulation round, the
+type-surface compatibility decisions, the multi-signal reaction and `energy` refactor and layer ordering, have been
+promoted into the architecture, decisions, conventions and guides and deleted. The active specification is
+[rotation reaction mode](docs/specs/rotation-reaction-mode.md), not implemented yet. The demo is also built as
 a static GitHub Pages project site at `https://izedx.github.io/kymo/` with base path `/kymo/`, published from the orphan
 `gh-pages` branch by `bun run deploy:pages`; see [docs/operations/deploy.md](docs/operations/deploy.md). The generated
 library package output in `dist/` is tracked on `main` for now so consumers can install directly from GitHub; run
@@ -312,10 +318,45 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   `src/lib/core/presets.ts`. `frame.spectrum` is only populated for layers that
   declare a spectrum data request; others use waveform helpers.
 - Reactions are multi-signal (`target`, reaction-level `mode`/`compose`, ordered `signals` entries with per-entry
-  shaping/state and optional `to` default `[0,1]`); empty signals are inert and multiple reactions apply sequentially.
-  `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), neither emits DOM, and any
-  reaction/signal change re-adds the reaction resetting per-signal state. `bandEnergy` is removed; `energy` takes
-  optional `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
+  shaping/state); empty signals are inert and multiple reactions apply sequentially. Each `ReactionSignalMap` has
+  `input?: [number, number]` (renamed from `range`), `curve?: SignalCurve` (arbitrary control points + per-segment
+  curvature), `output?: [number, number]` (pair only, renamed from `to`), `attack?` and `release?`; pipeline order is
+  finite raw signal → `input` remap/clamp → attack/release follower (`envelope` only in `ReactionSignalState`) →
+  `evaluateSignalCurve` → `output` bounds. `range`, `to`, scalar `to`, string/tuple curves, `smoothing` and
+  `threshold` are retired from runtime types/evaluation; `migrateSignalMapping` migrates legacy curve names/tuples
+  (`curve-approximated`/`curve-overshoot-clamped`/`unknown-curve`) and `range`/`to` → `input`/`output` only —
+  `smoothing` and `threshold` are owned by QDD (never folded, converted or warned by Kymo). `serializeSignalMapping`
+  writes version 2 expanded curves/bounds; `Scene` snapshots and normalises each signal's curve copy at
+  `addReaction`. `<Reaction>` takes `signals` and/or child `<Signal>` (no flat signal/mapping props), `<Signal>`
+  takes `signal` + `input`/`curve`/`output`/`attack`/`release`, neither emits DOM, and any reaction/signal change
+  re-adds the reaction resetting per-signal `envelope`. `bandEnergy` is removed; `energy` takes optional
+  `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
+- Signal curves and Svelte components: `DEFAULT_SIGNAL_CURVE` is linear `[(0,0),(1,1)]`/`[0]`; model invariants are
+  fixed endpoints, sorted strictly increasing `x` (gap `0.005`, 2..64 points), interior `y` in `0..1`, curvature
+  clamped `-1..1`, exact segment evaluation `y = y0 + (y1-y0)·v`, `v = u + k·u(1-u)`, x clamped `0..1` (non-finite
+  `0`), ≤8-point linear scan then binary search, no LUT/cubic solver in the frame loop. `normalizeSignalCurve`,
+  `evaluateSignalCurve`, `signalCurvesEqual`, `normalizeSignalCurveBounds` (order/inversion/zero spans preserved,
+  finite fallbacks only), `buildSignalCurveIconPath`, `migrateSignalMapping`, `serializeSignalMapping`,
+  `DEFAULT_SIGNAL_CURVE_BOUNDS`, `SIGNAL_CURVE_*`/`SIGNAL_MAPPING_VERSION` constants and types/helpers export from
+  `kymo`; `SIGNAL_CURVE_PRESETS`/`listSignalCurvePresets`/`getSignalCurvePreset`/`buildSignalCurveIconPath` and
+  `SignalCurvePreset` also export from `kymo/presets`. Preset `iconPath`s are deterministic outputs of
+  `buildSignalCurveIconPath` (24×24, padding 3, 24 samples); there is no preset matching/active-selection helper or
+  preset-row component (QDD builds insert-only preset buttons). `<CurveEditor>` is controlled
+  (`curve`, `bounds`, `editableBounds` default false, `disabled`, `showGrid` default true, `label`, `description`,
+  `class`, `style`, required `onchange`, optional `onboundschange`) with only plot + bottom X + right Y rulers;
+  `editableBounds` requires `onboundschange` (else display-only). Double-click empty adds, double-click interior
+  point deletes (fixed endpoints ignored/announced), single click never adds, point drag `move`, bend drag
+  `ns-resize` changes curvature, Escape restores drag/scub start; bounds edit inside rulers (click selects all/type
+  commit on Enter/blur, invalid reverts `Invalid bounds, reverted`, arrows step 1%/10%, drag scrubs signed span,
+  orientation and min span preserved). A11y: plot `role="group"` `aria-roledescription="curve editor"` tabindex 0
+  crosshair + Enter/Space add; points `role="button"`; segments `role="slider"`; bound inputs `Input low`/etc; live
+  region `.kymo-curve-live`. CSS hooks/classes/variables per docs (`--kymo-curve-*`, `.kymo-curve-*`,
+  data-bound/data-fixed/data-active, data-disabled/data-editable-bounds); no title/preset row/extra chrome and no
+  icon package imports in `src/lib/**`. `<CurvePreview>` takes `curve`, `size` (24), `color` (`currentColor`),
+  `strokeWidth` (2), `absoluteStrokeWidth` (false) plus forwarded SVG attrs (owned svg attrs not overridden),
+  `aria-hidden="true"` by default unless role/aria-label/labelledby supplied (explicit wins), SSR-safe. Pure
+  interaction/formatting/label/path helpers live in `src/lib/svelte/curve-editor.ts` and export from `kymo/svelte`;
+  `/curve/` demo shows editor, bounds toggle, insert-only preset previews and live mapping.
 - `beatPhase` is removed from `SignalParamsMap`, `BUILTIN_SIGNAL_NAMES`, the analyzer and `LayerFrame` (no alias; use
   `'lfo'` default rate `'1'`/shape `'saw-up'` or `frame.signal('lfo')`). `lfo` takes optional `rate`
   (`LFO_RATES` `'1/8'`..`'8'` cycles per beat, default `'1'`) and `shape` (`LFO_SHAPES` `'saw-up'`/`'saw-down'`/

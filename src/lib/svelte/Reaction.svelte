@@ -33,7 +33,7 @@
 		 * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized
 		 * prefix is treated as a `param:` path. Object targets are used as-is without parsing. Unknown transform or
 		 * effects properties are ignored; paint path writes refresh resolved color LUTs. Changing `target` tears down
-		 * and re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state.
+		 * and re-adds the reaction, resetting all per-signal follower envelope state.
 		 */
 		target: ReactionProps['target'];
 		/**
@@ -48,7 +48,7 @@
 		/**
 		 * How the reaction's per-signal mapped outputs combine before `mode` is applied: `'add'` (default) sums them
 		 * with identity `0`, and `'multiply'` multiplies them with identity `1` (useful for gates). Composition happens
-		 * after each entry's optional `to` mapping; unknown runtime values fall back to `'add'`. Both operations are
+		 * after each entry's optional `output` mapping; unknown runtime values fall back to `'add'`. Both operations are
 		 * commutative, so signal order only affects floating-point association. Empty signals have the compose identity
 		 * but are inert in `Scene` and write no target. Reaction-level only; changing it tears down and re-adds the
 		 * reaction, resetting per-signal state.
@@ -58,13 +58,13 @@
 		 * Optional ordered array of signal entries. Each entry has a typed `signal` (`SignalRef`: paramless built-ins
 		 * accept shorthand strings such as `'energy'`/`'onset'` or `{ name }` objects; `energy` accepts optional
 		 * `params: { minHz?, maxHz? }` frequency bounds in Hz; custom registered signals use `customSignal(name)` or a
-		 * declaration-merged `SignalParamsMap` name) plus its own shaping mapping (`range`, `curve`, optional `to`
-		 * defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `threshold`). Duplicate entries are allowed and
+		 * declaration-merged `SignalParamsMap` name) plus its own shaping mapping (`input`, `curve`, optional
+		 * `output` defaulting to `[0, 1]`, `attack`, `release`). Duplicate entries are allowed and
 		 * independent with separate persistent state. Prop entries come first in array order, followed by mounted child
 		 * `<Signal>` entries in registration order; omitted/undefined or empty with no children is allowed and leaves an
 		 * inert reaction that writes no target. Treated as an immutable snapshot at registration and in-place array or
 		 * entry mutation is not tracked: replace the array/entry or use `$state`. Any change to the array or an entry
-		 * tears down and re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state. Use this
+		 * tears down and re-adds the reaction, resetting all per-signal follower envelope state. Use this
 		 * array prop when deterministic reorderable ordering matters.
 		 */
 		signals?: ReactionProps['signals'];

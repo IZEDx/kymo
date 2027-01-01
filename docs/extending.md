@@ -420,9 +420,14 @@ A `Reaction` binds one numeric target to an ordered `signals` array:
   current base value once (reaction-level).
 - `compose` (`add` | `multiply`, default `add`) folds the reaction's final per-signal mapped outputs before `mode`
   is applied (reaction-level).
-- Each `signals` entry is `{ signal, range?, curve?, to?, attack?, release?, smoothing?, threshold? }`: a typed
-  `SignalRef` plus its own shaping mapping. Each entry keeps independent persistent follower, smoothing and
-  hysteresis state, and duplicate entries are allowed and independent.
+- Each `signals` entry is `{ signal, input?, curve?, output?, attack?, release? }`: a typed `SignalRef` plus its
+  own shaping mapping. `input` and `output` are `[number, number]` bounds pairs defaulting to `[0, 1]` (inverted
+  pairs and zero input spans keep their semantics); `curve` is any `SignalCurve` defaulting to the linear preset;
+  each entry keeps independent persistent follower `envelope` state, and duplicate entries are allowed and
+  independent. Legacy `range`, `to`, scalar `to`, string/tuple curves, `smoothing` and `threshold` are retired
+  from runtime types and evaluation. `migrateSignalMapping` converts persisted legacy curve shapes and
+  `range`/`to` → `input`/`output`; `smoothing` and `threshold` are owned by QDD, never folded/converted/warned by
+  Kymo. `serializeSignalMapping` writes version 2 with expanded curve points.
 - `id?` and `layer?` are optional; the scene generates an id when omitted.
 
 `SignalRef` checks built-in names and params: paramless built-ins and signals whose params are all optional
@@ -435,34 +440,37 @@ In Svelte, `<Reaction>` accepts the same string or object target and supports bo
 `<Signal>` components, including mixing both in one reaction:
 
 ```svelte
+<script lang="ts">
+	import { getSignalCurvePreset } from 'kymo';
+	const easeCurve = getSignalCurvePreset('ease')!.curve;
+</script>
+
 <RadialSpectrum paint={{ foreground: RainbowGradient }}>
 	<!-- Array prop for static or data-driven entries -->
 	<Reaction
 		target="transform:scale"
 		mode="multiply"
-		signals={[{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }]}
+		signals={[
+			{ signal: 'onset', output: [1, 1.12], attack: 0.005, release: 0.25, curve: easeCurve }
+		]}
 	/>
 	<!-- Child <Signal> components -->
 	<Reaction target="paint:foreground.hue" mode="add" compose="add">
-		<Signal
-			signal={{ name: 'energy', params: { minHz: 20, maxHz: 400 } }}
-			to={[-30, 30]}
-			smoothing={0.08}
-		/>
+		<Signal signal={{ name: 'energy', params: { minHz: 20, maxHz: 400 } }} output={[-30, 30]} />
 	</Reaction>
-	<!-- Mixed gate: beat pulse only while broadband energy is high; omitted to defaults to [0, 1] -->
+	<!-- Mixed gate: beat pulse only while broadband energy is high; omitted output defaults to [0, 1] -->
 	<Reaction
 		target="transform:scale"
 		mode="add"
 		compose="multiply"
-		signals={[{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 }]}
+		signals={[{ signal: 'beat', output: [0, 0.12], attack: 0.004, release: 0.16 }]}
 	>
-		<Signal signal="energy" range={[0.15, 0.4]} smoothing={0.08} />
+		<Signal signal="energy" input={[0.15, 0.4]} />
 	</Reaction>
 	<Reaction
 		target="param:gain"
 		mode="multiply"
-		signals={[{ signal: 'beat', to: [1, 1.18], attack: 0.004, release: 0.16 }]}
+		signals={[{ signal: 'beat', output: [1, 1.18], attack: 0.004, release: 0.16 }]}
 	/>
 </RadialSpectrum>
 ```
@@ -476,39 +484,51 @@ const stop = layer.addReaction({
 	target: 'transform:scale',
 	mode: 'multiply',
 	compose: 'add',
-	signals: [{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }]
+	signals: [
+		{
+			signal: 'onset',
+			output: [1, 1.12],
+			attack: 0.005,
+			release: 0.25,
+			curve: getSignalCurvePreset('ease')!.curve
+		}
+	]
 });
 const gate = layer.addReaction({
 	target: 'transform:scale',
 	mode: 'add',
 	compose: 'multiply',
 	signals: [
-		{ signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
-		{ signal: 'energy', range: [0.15, 0.4], smoothing: 0.08 }
+		{ signal: 'beat', output: [0, 0.12], attack: 0.004, release: 0.16 },
+		{ signal: 'energy', input: [0.15, 0.4] }
 	]
 });
 ```
 
-Shaping order per signal entry is threshold hysteresis → `range` remap/clamp → attack/release follower → smoothing
-→ `curve` → `to` output mapping. `to` is optional and defaults to `[0, 1]` (identity on the curved `0..1` value); a
-number scales the curved value and a `[low, high]` pair maps it linearly, with non-finite fallbacks documented in
-`src/lib/core/reactions.ts`. The default is a neutral output mapping, not a hard binary gate: for `compose: 'add'`
-use low outputs of `0` (the default), while for `compose: 'multiply'` use low outputs of `1` for a pass-through gate
-or `0` for a gate/mute (or shape with `range`/`threshold`). `compose` folds the final mapped outputs after `to`
-(`add` identity `0`, `multiply` identity `1`); `mode` then combines the composed value with the layer's base value
-once (`multiply` pumps relative to the configured base, `add` offsets such as hue rotation, `replace` overwrites).
-Both compose operations are commutative, so signal order only affects floating-point association.
+Shaping order per signal entry is finite raw signal → `input` remap/clamp → attack/release follower → `curve`
+evaluation → `output` mapping. `output` is optional and defaults to `[0, 1]` (identity on the curved `0..1` value);
+it is always a `[low, high]` pair (scalar `to` is retired) and maps the curved value as `low + curved * (high - low)`,
+with non-finite fallbacks documented in `src/lib/core/reactions.ts`. The default is a neutral output mapping, not a
+hard binary gate: for `compose: 'add'` use low outputs of `0` (the default), while for `compose: 'multiply'` use low
+outputs of `1` for a pass-through gate or `0` for a gate/mute (or use the `step`/`gate` curve presets with input
+bounds). `compose` folds the final mapped outputs after `output` (`add` identity `0`, `multiply` identity `1`); `mode`
+then combines the composed value with the layer's base value once (`multiply` pumps relative to the configured base,
+`add` offsets such as hue rotation, `replace` overwrites). Both compose operations are commutative, so signal order
+only affects floating-point association.
 
-Curve formulas map `t` in `0..1` to `0..1` (except four-number cubic-bezier tuples, which may overshoot):
-
-| Curve        | Formula               |
-| ------------ | --------------------- |
-| `linear`     | `t`                   |
-| `exp`        | `t²`                  |
-| `log`        | `1 - (1 - t)²`        |
-| `ease`       | `t²(3 - 2t)`          |
-| `smoothstep` | `t³(6t² - 15t + 10)`  |
-| 4-tuple      | cubic-bezier controls |
+Curves are arbitrary `SignalCurve` values (`points` with fixed `(0,0)`/`(1,1)` endpoints, up to 64 sorted points,
+interior `y` free in `0..1`; one signed curvature per segment in `-1..1`; exact evaluation `v = u + k·u(1-u)`,
+`y = y0 + (y1-y0)·v`, clamped `0..1`). `src/lib/core/signal-curve.ts` exports `DEFAULT_SIGNAL_CURVE`,
+`SignalCurve`/point/segment/bounds types, `normalizeSignalCurve`, `evaluateSignalCurve`, `signalCurvesEqual`,
+`normalizeSignalCurveBounds`, `buildSignalCurveIconPath`, `migrateSignalMapping`, `serializeSignalMapping` and
+constants via `kymo`. Built-in presets live in `SIGNAL_CURVE_PRESETS`/`listSignalCurvePresets()`/
+`getSignalCurvePreset(id)` from `kymo/presets` and root: migrated `linear` (exact identity), `exp` (exact `x²`),
+`log` (exact `2x - x²`), `ease` (cubic ease-in-out approximation), `smoothstep` (quintic smoothstep approximation),
+plus `step`, `gate` and `steep`. Presets are frozen data with deterministic `iconPath` strings; there is no active
+preset matching state. For custom UI, render `<CurvePreview curve={preset.curve} />` from `kymo/svelte` in your own
+insert-only preset buttons and `<CurveEditor {curve} {bounds} editableBounds onchange={...} onboundschange={...} />`
+for compact plot + axis-ruler editing (see `README.md` for props, CSS hooks and accessibility). QDD owns
+`smoothing`/`threshold` migration from old presets; Kymo runtime types omit those fields.
 
 Edge and lifecycle semantics:
 
@@ -518,14 +538,15 @@ Edge and lifecycle semantics:
 - Multiple reactions on one layer still apply sequentially in insertion order over the layer's base config; paint
   path overrides refresh resolved color LUTs once after all reactions for the layer.
 - `Scene.addReaction`/`LayerHandle.addReaction` parse the target once and snapshot the reaction and its cloned
-  signal entries at add time; later in-place mutation of the caller's array or entries is not observed. Each entry
-  gets one persistent `ReactionSignalState` (`createReactionSignalState()`).
+  signal entries at add time (copied `input`/`output` pairs and a normalised `curve` copy); later in-place mutation
+  of the caller's array or entries is not observed. Each entry gets one persistent `ReactionSignalState`
+  (`createReactionSignalState()`).
 - In Svelte, prop `signals` entries come first in array order, followed by mounted child `<Signal>` entries in
   registration order; `<Reaction>` props are `id`, `layer`, `target`, `mode`, `compose`, optional `signals` and
-  `children`. `<Signal>` accepts `signal` plus optional `to`, `range`, `curve`, `attack`, `release`, `smoothing`
-  and `threshold`, renders no DOM, and throws `<Signal> must be used inside <Reaction>` outside a reaction.
+  `children`. `<Signal>` accepts `signal` plus optional `input`, `curve`, `output`, `attack` and `release`, renders
+  no DOM, and throws `<Signal> must be used inside <Reaction>` outside a reaction.
 - Any change to reaction props, the `signals` array/entries or a child `<Signal>` entry tears down and re-adds the
-  reaction, resetting all per-signal follower, smoothing and hysteresis state. Prop arrays and child entries are
+  reaction, resetting all per-signal follower `envelope` state. Prop arrays and child entries are
   immutable registration snapshots: replace arrays or entries (or use `$state`) rather than mutating them. Child
   registration is deferred/coalesced until the initial set settles so no partial reaction writes targets;
   reordering mounted keyed children may preserve registration order, so use the `signals` prop or keyed remounts
@@ -747,7 +768,9 @@ and `style`/`class`/CSS-variable styling hooks and defaults (including the more 
 - `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for
   layers with layer-owned params/paint/view schemas and optional spectral data requests.
 - `Reaction` objects or the `<Reaction>` component (with `signals` arrays and/or child `<Signal>` components) for
-  binding one or more signals to engine, paint or param numeric path targets with reaction-level `mode`/`compose`.
+  binding one or more signals to engine, paint or param numeric path targets with reaction-level `mode`/`compose`;
+  arbitrary `SignalCurve` values and the `SIGNAL_CURVE_PRESETS` catalogue plus `<CurveEditor>`/`<CurvePreview>` for
+  custom curve editing and icon previews.
 - `Color`/`Gradient`/`Palette` data values, helper factories, frozen built-in presets and the `PresetRegistry`
   discovery/override API from `kymo` for styling.
 - `analyzer.registerSignal(...)` for named signals; typed reaction refs use built-in names including `energy` with

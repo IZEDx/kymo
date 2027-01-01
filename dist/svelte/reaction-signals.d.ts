@@ -32,8 +32,8 @@ export declare function createReactionSignalRegistry(): ReactionSignalRegistry;
 /**
  * Build the concrete `signals` array for a `<Reaction>` from its optional `signals` prop and registered child
  * `<Signal>` entries: prop entries come first in array order, followed by child entries in registration order.
- * Returns a fresh array of shallow-cloned entries (including copied `range`/`to`/`curve` tuples and threshold
- * objects) so the result is an immutable registration snapshot independent of in-place mutation of the inputs.
+ * Returns a fresh array of cloned entries (including copied `input`/`output` bounds pairs and a normalised deep copy
+ * of `curve`) so the result is an immutable registration snapshot independent of in-place mutation of the inputs.
  * Neither input array is mutated; omitted/undefined `propSignals` contributes no entries.
  */
 export declare function combineReactionSignals(propSignals: readonly ReactionSignal[] | undefined, childSignals: readonly ReactionSignal[]): ReactionSignal[];

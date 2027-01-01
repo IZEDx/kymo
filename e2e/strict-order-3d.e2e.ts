@@ -138,6 +138,10 @@ async function resetQddPreset(page: Page): Promise<void> {
 	await page.evaluate(async (rawLayers) => {
 		const presetsUrl = '/src/lib/core/presets.ts';
 		const presets = (await import(/* @vite-ignore */ presetsUrl)) as Record<string, unknown>;
+		const curveUrl = '/src/lib/core/signal-curve.ts';
+		const curveModule = (await import(/* @vite-ignore */ curveUrl)) as {
+			migrateSignalMapping(input: unknown): { mapping: Record<string, unknown> };
+		};
 		const gradientTokens: Record<string, unknown> = {
 			'brewer-spectral': presets.BrewerSpectralGradient,
 			turbo: presets.TurboGradient,
@@ -172,19 +176,14 @@ async function resetQddPreset(page: Page): Promise<void> {
 					signals: (reaction.signals as Array<Record<string, unknown>>)
 						.filter((signal) => signal.enabled !== false)
 						.map((signal) => {
-							const copy: Record<string, unknown> = { signal: signal.signal };
-							for (const key of [
-								'range',
-								'curve',
-								'to',
-								'attack',
-								'release',
-								'smoothing',
-								'threshold'
-							]) {
-								if (signal[key] !== undefined) copy[key] = signal[key];
-							}
-							return copy;
+							const migrated = curveModule.migrateSignalMapping({
+								range: signal.range,
+								curve: signal.curve,
+								to: signal.to,
+								attack: signal.attack,
+								release: signal.release
+							}).mapping;
+							return { signal: signal.signal, ...migrated };
 						})
 				}));
 		const WIDTH = 320;

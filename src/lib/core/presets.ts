@@ -6,6 +6,15 @@
 
 import { color, gradient, type Color, type Gradient, type Palette } from './paint.js';
 
+export {
+	SIGNAL_CURVE_ICON_VIEWBOX,
+	SIGNAL_CURVE_PRESETS,
+	buildSignalCurveIconPath,
+	getSignalCurvePreset,
+	listSignalCurvePresets
+} from './signal-curve-presets.js';
+export type { SignalCurvePreset } from './signal-curve-presets.js';
+
 /** Category metadata for built-in and custom gradient/palette presets. */
 export type PresetCategory =
 	| 'scientific'

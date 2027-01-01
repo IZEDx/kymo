@@ -1,6 +1,8 @@
-// Reaction runtime: shape one or more named signals through threshold, range, attack/release, smoothing, curve and
-// output mapping, compose them with add or multiply, then combine the result with a layer property. Reactions are
-// data, reusable across layers; the engine composes them over each layer's base values.
+// Reaction runtime: shape one or more named signals through input bounds, attack/release, curve and output bounds,
+// compose them with add or multiply, then combine the result with a layer property. Reactions are data, reusable
+// across layers; the engine composes them over each layer's base values.
+import { DEFAULT_SIGNAL_CURVE, evaluateSignalCurve } from './signal-curve.js';
+export * from './signal-curve.js';
 /**
  * Runtime tuple of built-in signal names in declaration order. Used for registration conflict checks and typing
  * `BuiltinSignalName`; custom signal names must not collide with these.
@@ -26,7 +28,7 @@ export function customSignal(name) {
 }
 /** Create a fresh zeroed `ReactionSignalState` for a new signal entry of a reaction instance. */
 export function createReactionSignalState() {
-    return { envelope: 0, smoothed: 0, above: false, initialized: false };
+    return { envelope: 0 };
 }
 function pathSegments(path) {
     if (typeof path !== 'string' || path.length === 0)
@@ -103,53 +105,6 @@ function finiteOr(value, fallback) {
 function clamp01(value) {
     return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
 }
-function cubicBezier(x1, y1, x2, y2, x) {
-    // Solve x(u) = x for u with Newton iterations, then return y(u); fall back to linear if it degenerates.
-    const cx = 3 * x1;
-    const bx = 3 * (x2 - x1) - cx;
-    const ax = 1 - cx - bx;
-    const cy = 3 * y1;
-    const by = 3 * (y2 - y1) - cy;
-    const ay = 1 - cy - by;
-    const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
-    const sampleY = (u) => ((ay * u + by) * u + cy) * u;
-    let u = x;
-    for (let i = 0; i < 8; i += 1) {
-        const current = sampleX(u) - x;
-        if (Math.abs(current) < 1e-5)
-            break;
-        const dx = (3 * ax * u + 2 * bx) * u + cx;
-        if (Math.abs(dx) < 1e-6)
-            break;
-        u -= current / dx;
-        u = Math.min(1, Math.max(0, u));
-    }
-    return sampleY(u);
-}
-/**
- * Evaluate a reaction curve at normalised input `t` (clamped to `0..1`). Unknown or undefined curves act as
- * linear; four-number tuples are evaluated as cubic-bezier control points and may return values outside `0..1` if
- * the control `y` values do.
- */
-export function applyCurve(curve, t) {
-    const x = clamp01(t);
-    if (Array.isArray(curve) && curve.length === 4) {
-        const [x1, y1, x2, y2] = curve.map((v) => finiteOr(v, 0));
-        return cubicBezier(x1, y1, x2, y2, x);
-    }
-    switch (curve) {
-        case 'exp':
-            return x * x;
-        case 'log':
-            return 1 - (1 - x) * (1 - x);
-        case 'ease':
-            return x * x * (3 - 2 * x);
-        case 'smoothstep':
-            return x * x * x * (x * (x * 6 - 15) + 10);
-        default:
-            return x;
-    }
-}
 /**
  * Combine a reaction's composed value with a layer's current base value using the reaction-level `mode`: `replace`
  * (or undefined) returns `mapped`, `add` returns `base + mapped`, and `multiply` returns `base * mapped`. Non-finite
@@ -175,35 +130,22 @@ export function applyReactionMode(base, mapped, mode) {
 /**
  * Advance one reaction signal entry and return its mapped output. `config` carries the entry's shaping fields (a
  * `ReactionSignalMap` or `ReactionSignal`); `rawSignal` is the current signal value; `dt` is seconds (clamped to
- * `0..0.25` internally). Shaping order is threshold hysteresis, `range` remap/clamp, attack/release follower,
- * smoothing, `curve`, then `to` output mapping. When `to` is omitted it defaults to `[0, 1]` (identity); explicit
- * scalar/tuple mappings and non-finite fallbacks follow the documented contract. The runtime mutates `state` in place
- * so a live scene allocates nothing per frame; non-finite signal/map values fall back to safe defaults and the result
- * is always finite. Never reads or applies `mode`.
+ * `0..0.25` internally). Shaping order is finite raw signal → `input` bounds remap/clamp → attack/release follower
+ * (when either field is defined, updating `state.envelope`) → `evaluateSignalCurve(curve, x)` → `output` bounds
+ * mapping. When `input`/`output` are omitted they default to `[0, 1]`; non-finite pair entries fall back per field
+ * and reversed bounds are preserved. Runtime fields `range`, `to`, `smoothing` and `threshold` are retired and
+ * ignored. The runtime mutates `state` in place so a live scene allocates nothing per frame; non-finite signal/map
+ * values fall back to safe defaults and the result is always finite. Never reads or applies `mode`.
  */
 export function resolveReactionSignal(config, rawSignal, dt, state) {
     const map = config;
     const raw = Number.isFinite(rawSignal) ? rawSignal : 0;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
-    let active = true;
-    if (map.threshold !== undefined) {
-        const on = typeof map.threshold === 'number' ? map.threshold : finiteOr(map.threshold.on, 0);
-        const off = typeof map.threshold === 'number'
-            ? map.threshold
-            : finiteOr(map.threshold.off ?? on, on);
-        if (!state.above && raw >= on)
-            state.above = true;
-        else if (state.above && raw <= off)
-            state.above = false;
-        else if (!state.initialized)
-            state.above = raw >= on;
-        active = state.above;
-    }
-    const range = map.range;
-    const from = range ? finiteOr(range[0], 0) : 0;
-    const to = range ? finiteOr(range[1], 1) : 1;
+    const input = map.input;
+    const from = input ? finiteOr(input[0], 0) : 0;
+    const to = input ? finiteOr(input[1], 1) : 1;
     const span = to - from;
-    let normalized = active ? clamp01(span === 0 ? 0 : (raw - from) / span) : 0;
+    let normalized = clamp01(span === 0 ? 0 : (raw - from) / span);
     if (map.attack !== undefined || map.release !== undefined) {
         const attack = Math.max(0, finiteOr(map.attack, 0));
         const release = Math.max(0, finiteOr(map.release, 0));
@@ -217,31 +159,15 @@ export function resolveReactionSignal(config, rawSignal, dt, state) {
         }
         normalized = clamp01(state.envelope);
     }
-    if (map.smoothing !== undefined && Math.max(0, finiteOr(map.smoothing, 0)) > 0) {
-        const tau = Math.max(0, finiteOr(map.smoothing, 0));
-        state.smoothed +=
-            (normalized - state.smoothed) * (step > 0 ? 1 - Math.exp(-step / tau) : 0);
-        normalized = clamp01(state.smoothed);
-    }
-    else {
-        state.smoothed = normalized;
-    }
-    state.initialized = true;
-    const curved = applyCurve(map.curve, normalized);
-    const output = map.to;
-    let mapped;
+    const curved = evaluateSignalCurve(map.curve ?? DEFAULT_SIGNAL_CURVE, normalized);
+    const output = map.output;
     if (output === undefined) {
-        // Default output mapping `[0, 1]` is identity on the curved normalized value.
-        mapped = curved;
+        // Default output mapping `[0, 1]` is identity on the curved normalised value.
+        return curved;
     }
-    else if (typeof output === 'number') {
-        mapped = curved * finiteOr(output, 0);
-    }
-    else {
-        const low = finiteOr(output?.[0], 0);
-        const high = finiteOr(output?.[1], low);
-        mapped = low + curved * (high - low);
-    }
+    const low = finiteOr(output[0], 0);
+    const high = finiteOr(output[1], low);
+    const mapped = low + curved * (high - low);
     return Number.isFinite(mapped) ? mapped : 0;
 }
 /**

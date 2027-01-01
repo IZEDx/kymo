@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		EmberGradient,
+		getSignalCurvePreset,
 		RainbowGradient,
 		VIEW3D_DEFAULT_PITCH,
 		VIEW3D_DEFAULT_YAW,
@@ -17,6 +18,7 @@
 	import { getDemoAudio } from '../demo-audio-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
+	const easeCurve = getSignalCurvePreset('ease')!.curve;
 	const audio = getDemoAudio();
 	const audioContext = getDemoAudioContext();
 	const binding = useMediaAnalyzer(audio, { fftSize: 8192, context: audioContext });
@@ -345,12 +347,11 @@
 					<Reaction target="transform:scale" mode="multiply" compose="add">
 						<Signal
 							signal="energy"
-							range={[0, 0.8]}
-							curve="ease"
-							to={[1, 1.5]}
+							input={[0, 0.8]}
+							curve={easeCurve}
+							output={[1, 1.5]}
 							attack={0.02}
 							release={0.35}
-							smoothing={0.08}
 						/>
 					</Reaction>
 				</Shape>

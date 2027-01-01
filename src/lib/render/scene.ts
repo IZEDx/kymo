@@ -25,6 +25,7 @@ import {
 	syncSpectrumView
 } from '../core/layer.js';
 import { refreshResolvedColors } from '../core/paint.js';
+import { normalizeSignalCurve } from '../core/signal-curve.js';
 import {
 	muteOutlineColor,
 	normalizeOutline,
@@ -331,12 +332,9 @@ type InteractionGesture = {
 
 function cloneReactionSignal(entry: ReactionSignal): ReactionSignal {
 	const cloned: ReactionSignal = { ...entry };
-	if (Array.isArray(entry.range)) cloned.range = [entry.range[0], entry.range[1]];
-	if (Array.isArray(entry.to)) cloned.to = [entry.to[0], entry.to[1]];
-	if (Array.isArray(entry.curve)) cloned.curve = [...entry.curve] as ReactionSignal['curve'];
-	if (typeof entry.threshold === 'object' && entry.threshold !== null) {
-		cloned.threshold = { ...entry.threshold };
-	}
+	if (Array.isArray(entry.input)) cloned.input = [entry.input[0], entry.input[1]];
+	if (Array.isArray(entry.output)) cloned.output = [entry.output[0], entry.output[1]];
+	cloned.curve = normalizeSignalCurve(entry.curve);
 	return cloned;
 }
 
@@ -1265,8 +1263,9 @@ export class Scene {
 
 	/**
 	 * Attach a multi-signal {@link Reaction} targeting a layer's transform, effects, resolved paint or resolved params
-	 * numeric leaf. Each signal entry maps independently (threshold → range → attack/release → smoothing → curve →
-	 * optional `to` defaulting to `[0, 1]`), the reaction's `compose` folds the mapped outputs, and its `mode`
+	 * numeric leaf. Each signal entry maps independently (optional `input` bounds defaulting to `[0, 1]` →
+	 * attack/release follower → `curve` defaulting to linear → optional `output` pair defaulting to `[0, 1]`), the
+	 * reaction's `compose` folds the mapped outputs, and its `mode`
 	 * combines the composed value with the layer's base value. The reaction, its parsed target, per-entry states and
 	 * raw-value buffer are snapshotted once at add so later in-place mutation of the caller's arrays or entries is not
 	 * observed; an empty `signals` array still registers normally but is inert during frame resolution. Assigns a

@@ -69,7 +69,8 @@
 		{ href: 'psyscope/', label: 'Psyscope' },
 		{ href: 'spatial/', label: 'Spatial' },
 		{ href: 'level/', label: 'Level' },
-		{ href: 'manipulation/', label: 'Manipulation' }
+		{ href: 'manipulation/', label: 'Manipulation' },
+		{ href: 'curve/', label: 'Curve' }
 	] as const;
 
 	const pathname = $derived(page.url.pathname);

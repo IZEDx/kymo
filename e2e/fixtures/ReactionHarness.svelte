@@ -52,12 +52,12 @@
 		}
 	});
 
-	let propSignals = $state<ReactionSignal[]>([{ signal: 'energy', to: [0, 2] }]);
+	let propSignals = $state<ReactionSignal[]>([{ signal: 'energy', output: [0, 2] }]);
 	let release = $state(2);
 	let showFirstChild = $state(true);
 	let showSecondChild = $state(false);
 	let showReactions = $state(true);
-	const arraySignals: ReactionSignal[] = [{ signal: 'energy', to: [0.5, 1] }];
+	const arraySignals: ReactionSignal[] = [{ signal: 'energy', output: [0.5, 1] }];
 
 	const registry = globalThis as {
 		__kymoReactionLog?: LogEntry[];
@@ -77,7 +77,7 @@
 			release = value;
 		},
 		setPropTo(value) {
-			propSignals = [{ signal: 'energy', to: value }];
+			propSignals = [{ signal: 'energy', output: value }];
 		},
 		clearPropSignals() {
 			propSignals = [];
@@ -110,13 +110,13 @@
 				<Signal signal="onset" {release} />
 			{/if}
 			{#if showSecondChild}
-				<Signal signal="beat" to={[1, 1.2]} />
+				<Signal signal="beat" output={[1, 1.2]} />
 			{/if}
 		</Reaction>
 		<Reaction id="array-only" target="transform:opacity" signals={arraySignals} />
 		<Reaction id="child-only" target="effects:blur">
-			<Signal signal="energy" range={[0, 1]} />
-			<Signal signal="beat" to={[1, 1.2]} />
+			<Signal signal="energy" input={[0, 1]} />
+			<Signal signal="beat" output={[1, 1.2]} />
 		</Reaction>
 		<Reaction id="empty" target="param:gain" />
 	{/if}

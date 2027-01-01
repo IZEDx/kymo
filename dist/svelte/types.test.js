@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { customSignal, parseReactionTarget } from '../core/reactions.js';
+import { getSignalCurvePreset } from '../core/signal-curve-presets.js';
 import { ANCHORS } from '../core/transform.js';
 import { color, gradient, resolveColor } from '../core/paint.js';
 const snippet = (() => { });
+const easeCurve = getSignalCurvePreset('ease').curve;
 describe('Transform layer prop anchors', () => {
     test('accepts every exported point Anchor and length fields', () => {
         const transforms = ANCHORS.map((anchor) => ({ anchor }));
@@ -49,13 +51,13 @@ describe('ReactionProps', () => {
     test('accepts string and object targets with signals arrays', () => {
         const stringTarget = {
             target: 'transform:opacity',
-            signals: [{ signal: 'energy', to: [0.2, 1] }]
+            signals: [{ signal: 'energy', output: [0.2, 1] }]
         };
         const objectTarget = {
             target: { kind: 'param', property: 'gain' },
             mode: 'multiply',
             compose: 'multiply',
-            signals: [{ signal: 'energy', to: 2 }]
+            signals: [{ signal: 'energy', output: [0, 2] }]
         };
         expect(parseReactionTarget(stringTarget.target)).toEqual({
             kind: 'transform',
@@ -89,7 +91,7 @@ describe('ReactionProps', () => {
             mode: 'add',
             compose: 'multiply',
             signals: [
-                { signal: 'beat', to: [0, 0.12], attack: 0.004, release: 0.16 },
+                { signal: 'beat', output: [0, 0.12], attack: 0.004, release: 0.16 },
                 { signal: 'onset' }
             ],
             children: snippet
@@ -115,13 +117,11 @@ describe('ReactionProps', () => {
                 { signal: customSignal('kickDrive') },
                 {
                     signal: 'beat',
-                    range: [0, 1],
-                    curve: [0.2, 0, 0.8, 1],
-                    to: [1, 1.2],
+                    input: [0, 1],
+                    curve: easeCurve,
+                    output: [1, 1.2],
                     attack: 0.004,
-                    release: 0.16,
-                    smoothing: 0.08,
-                    threshold: { on: 0.4, off: 0.2 }
+                    release: 0.16
                 }
             ]
         };
@@ -129,6 +129,49 @@ describe('ReactionProps', () => {
     });
 });
 describe('ReactionProps type rejections', () => {
+    test('rejects retired signal mapping fields inside the signals array', () => {
+        const retired = {
+            target: 'transform:scale',
+            signals: [
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- legacy range field is retired from ReactionSignalMap.
+                    range: [0, 1]
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- legacy to field is retired from ReactionSignalMap.
+                    to: [0, 1]
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- scalar to/output is retired.
+                    output: 2
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- legacy string curves are retired.
+                    curve: 'linear'
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- legacy tuple curves are retired.
+                    curve: [0.2, 0, 0.8, 1]
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- smoothing is removed from runtime types.
+                    smoothing: 0.1
+                },
+                {
+                    signal: 'energy',
+                    // @ts-expect-error -- threshold is removed from runtime types.
+                    threshold: 0.5
+                }
+            ]
+        };
+        expect(retired.signals).toHaveLength(7);
+    });
     test('rejects legacy flat props, invalid reaction fields and removed bandEnergy', () => {
         const children = snippet;
         // @ts-expect-error -- legacy flat `signal` prop is removed.
@@ -193,16 +236,13 @@ describe('SignalProps type rejections', () => {
         const custom = { signal: customSignal('kickDrive') };
         const full = {
             signal: 'beat',
-            to: [1, 1.2],
-            range: [0, 1],
-            curve: 'smoothstep',
+            output: [1, 1.2],
+            input: [0, 1],
+            curve: easeCurve,
             attack: 0.004,
-            release: 0.16,
-            smoothing: 0.08,
-            threshold: 0.5
+            release: 0.16
         };
-        const scalarTo = { signal: 'onset', to: 2, threshold: { on: 0.4, off: 0.2 } };
-        expect([minimal, energyBounds, custom, full, scalarTo]).toHaveLength(5);
+        expect([minimal, energyBounds, custom, full]).toHaveLength(4);
     });
     test('rejects invalid Signal props', () => {
         const children = snippet;
@@ -218,12 +258,24 @@ describe('SignalProps type rejections', () => {
         const badChildren = { signal: 'energy', children };
         // @ts-expect-error -- unknown props are rejected.
         const unknown = { signal: 'energy', gain: 2 };
-        // @ts-expect-error -- to must be a number or [number, number] tuple.
-        const badTo = { signal: 'energy', to: 'wide' };
-        // @ts-expect-error -- to tuple must contain numbers.
-        const badToTuple = { signal: 'energy', to: [0, '1'] };
-        // @ts-expect-error -- curve literals are checked.
-        const badCurve = { signal: 'energy', curve: 'bogus' };
+        // @ts-expect-error -- output bounds must be a [number, number] pair, not a string.
+        const badOutput = { signal: 'energy', output: 'wide' };
+        // @ts-expect-error -- output bounds pairs must contain numbers.
+        const badOutputTuple = { signal: 'energy', output: [0, '1'] };
+        // @ts-expect-error -- scalar output is retired.
+        const scalarOutput = { signal: 'onset', output: 2 };
+        // @ts-expect-error -- legacy string curves are retired.
+        const stringCurve = { signal: 'energy', curve: 'ease' };
+        // @ts-expect-error -- legacy cubic-bezier tuples are retired.
+        const tupleCurve = { signal: 'energy', curve: [0.2, 0, 0.8, 1] };
+        // @ts-expect-error -- legacy range is renamed to input.
+        const legacyRange = { signal: 'energy', range: [0, 1] };
+        // @ts-expect-error -- legacy to is retired.
+        const legacyTo = { signal: 'energy', to: [0, 1] };
+        // @ts-expect-error -- smoothing is removed from runtime types.
+        const legacySmoothing = { signal: 'energy', smoothing: 0.1 };
+        // @ts-expect-error -- threshold is removed from runtime types.
+        const legacyThreshold = { signal: 'energy', threshold: 0.5 };
         // @ts-expect-error -- bandEnergy is removed.
         const bandSignal = { signal: 'bandEnergy' };
         // @ts-expect-error -- params on paramless built-ins are rejected.
@@ -235,12 +287,80 @@ describe('SignalProps type rejections', () => {
             id,
             badChildren,
             unknown,
-            badTo,
-            badToTuple,
-            badCurve,
+            badOutput,
+            badOutputTuple,
+            scalarOutput,
+            stringCurve,
+            tupleCurve,
+            legacyRange,
+            legacyTo,
+            legacySmoothing,
+            legacyThreshold,
             bandSignal,
             paramlessParams
-        ]).toHaveLength(11);
+        ]).toHaveLength(17);
+    });
+});
+describe('CurveEditor and CurvePreview prop types', () => {
+    test('accepts controlled CurveEditor curve, bounds and callbacks', () => {
+        const props = {
+            curve: easeCurve,
+            bounds: { input: [0, 10], output: [-1, 1] },
+            editableBounds: true,
+            disabled: false,
+            showGrid: true,
+            label: 'Signal curve',
+            description: 'Help',
+            class: 'custom',
+            style: '--kymo-curve-bg: #000',
+            onchange: (next) => void next.points.length,
+            onboundschange: (next) => void next.input[0]
+        };
+        const minimal = { curve: easeCurve, onchange: () => undefined };
+        expect(props.bounds?.input).toEqual([0, 10]);
+        expect(minimal.editableBounds).toBeUndefined();
+        // @ts-expect-error -- curve is required.
+        const missingCurve = { onchange: () => undefined };
+        // @ts-expect-error -- onchange is required.
+        const missingChange = { curve: easeCurve };
+        const badBounds = {
+            curve: easeCurve,
+            onchange: () => undefined,
+            // @ts-expect-error -- bounds must be a SignalCurveBounds object.
+            bounds: [0, 1]
+        };
+        const badCallback = {
+            curve: easeCurve,
+            // @ts-expect-error -- onchange receives a SignalCurve, not a number.
+            onchange: (value) => value
+        };
+        expect([missingCurve, missingChange, badBounds, badCallback]).toHaveLength(4);
+    });
+    test('accepts CurvePreview Lucide-style props and rejects owned SVG attributes', () => {
+        const props = {
+            curve: easeCurve,
+            size: 32,
+            color: '#ffffff',
+            strokeWidth: 3,
+            absoluteStrokeWidth: true,
+            class: 'custom',
+            style: 'opacity: 0.5',
+            'aria-label': 'Ease curve',
+            role: 'img',
+            id: 'curve-icon'
+        };
+        const stringSize = { curve: easeCurve, size: '2rem' };
+        expect(props.strokeWidth).toBe(3);
+        expect(stringSize.size).toBe('2rem');
+        // @ts-expect-error -- curve is required.
+        const missingCurve = {};
+        // @ts-expect-error -- viewBox is owned by CurvePreview.
+        const badViewBox = { curve: easeCurve, viewBox: '0 0 10 10' };
+        // @ts-expect-error -- fill is owned by CurvePreview.
+        const badFill = { curve: easeCurve, fill: '#fff' };
+        // @ts-expect-error -- size must be a number or string.
+        const badSize = { curve: easeCurve, size: true };
+        expect([missingCurve, badViewBox, badFill, badSize]).toHaveLength(4);
     });
 });
 describe('WaveformSeekerProps', () => {

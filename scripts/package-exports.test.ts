@@ -40,12 +40,20 @@ test('kymo/presets is a Node-safe preset subpath', () => {
 		default: './dist/core/presets.js'
 	});
 	expect(existsSync(resolve(ROOT, 'dist/core/paint.js'))).toBe(true);
+	expect(existsSync(resolve(ROOT, 'dist/core/signal-curve.js'))).toBe(true);
+	expect(existsSync(resolve(ROOT, 'dist/core/signal-curve-presets.js'))).toBe(true);
 
 	const temp = mkdtempSync(join(tmpdir(), 'kymo-presets-node-'));
 	try {
 		mkdirSync(join(temp, 'dist/core'), { recursive: true });
-		copyFileSync(resolve(ROOT, 'dist/core/presets.js'), join(temp, 'dist/core/presets.js'));
-		copyFileSync(resolve(ROOT, 'dist/core/paint.js'), join(temp, 'dist/core/paint.js'));
+		for (const file of [
+			'presets.js',
+			'paint.js',
+			'signal-curve.js',
+			'signal-curve-presets.js'
+		]) {
+			copyFileSync(resolve(ROOT, 'dist/core', file), join(temp, 'dist/core', file));
+		}
 		writeFileSync(
 			join(temp, 'package.json'),
 			JSON.stringify({ name: 'kymo', type: 'module', exports: { './presets': entry } })
@@ -64,7 +72,12 @@ test('kymo/presets is a Node-safe preset subpath', () => {
 			if (!mod.PALETTE_PRESETS?.length) throw new Error('PALETTE_PRESETS');
 			if (!mod.PresetRegistry) throw new Error('PresetRegistry');
 			if (!mod.createDefaultPresetRegistry().hasPalette('default')) throw new Error('registry');
-			console.log(JSON.stringify({ gradients: mod.GRADIENT_PRESETS.length, palettes: mod.PALETTE_PRESETS.length }));
+			if (!mod.SIGNAL_CURVE_PRESETS?.length) throw new Error('SIGNAL_CURVE_PRESETS');
+			if (!mod.listSignalCurvePresets().length) throw new Error('listSignalCurvePresets');
+			if (mod.getSignalCurvePreset('ease')?.curve?.points?.length !== 5) throw new Error('getSignalCurvePreset');
+			if (!mod.buildSignalCurveIconPath(mod.getSignalCurvePreset('linear').curve).startsWith('M3 21')) throw new Error('buildSignalCurveIconPath');
+			if (mod.SIGNAL_CURVE_ICON_VIEWBOX !== '0 0 24 24') throw new Error('SIGNAL_CURVE_ICON_VIEWBOX');
+			console.log(JSON.stringify({ gradients: mod.GRADIENT_PRESETS.length, palettes: mod.PALETTE_PRESETS.length, curves: mod.SIGNAL_CURVE_PRESETS.length }));
 		`;
 		const result = spawnSync('node', ['--input-type=module', '-e', script], {
 			cwd: temp,
@@ -73,7 +86,7 @@ test('kymo/presets is a Node-safe preset subpath', () => {
 		});
 		expect(result.stderr).toBe('');
 		expect(result.status).toBe(0);
-		expect(result.stdout.trim()).toMatch(/^\{"gradients":\d+,"palettes":\d+\}$/);
+		expect(result.stdout.trim()).toMatch(/^\{"gradients":\d+,"palettes":\d+,"curves":\d+\}$/);
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}

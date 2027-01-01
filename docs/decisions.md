@@ -429,22 +429,12 @@ reallocates folded arrays; consumers needing exact allocation or display counts 
 ## Reaction pipeline order and legacy curve names
 
 - **Date:** 2026-12-22
-- **Status:** accepted
+- **Status:** superseded by "Signal curve mapping, curve presets and CurveEditor/CurvePreview" (2027-01-01)
 
-**Context.** Reaction curves use established names (`exp`, `log`, `ease`, `smoothstep`) even though several are not
-literal exponential/logarithmic functions, and the extending guide listed the wrong shaping order.
-
-**Decision.** Keep the existing curve literal names for serialized compatibility and document exact formulas:
-`linear` identity, `exp` `t²`, `log` `1 - (1 - t)²`, `ease` cubic smoothstep `t²(3 - 2t)`, `smoothstep` quintic
-`t³(6t² - 15t + 10)`, and four-number cubic-bezier tuples. Fix the documented order to threshold hysteresis → `range`
-remap/clamp → attack/release follower → smoothing → curve → `to` output mapping, then `mode` combination with the
-layer's base value.
-
-**Why.** Names and order are public serialized behavior; correcting docs preserves compatibility and matches the pure
-helper tests.
-
-**Alternatives and consequences.** Renaming curves or adding aliases is a separate compatibility decision requiring
-deprecation notes and tests for both names. Silent order changes would alter existing visual responses.
+**Context.** Reaction curves used established names (`exp`, `log`, `ease`, `smoothstep`) and cubic-bezier tuples;
+the extending guide listed the wrong shaping order. The historical decision documented `linear`, `exp` `t²`, `log`
+`1 - (1 - t)²`, `ease` `t²(3 - 2t)`, `smoothstep` `t³(6t² - 15t + 10)` and the threshold → `range` → follower →
+smoothing → curve → `to` order. Those formulas/order are now the legacy migration baseline only.
 
 ## Signals are registration-order with metadata-only kind and dependsOn
 
@@ -580,7 +570,7 @@ coverage uses the small timing helper; browser/WebGL checks remain the end-to-en
 ## Multi-signal reactions with reaction-level compose and mode
 
 - **Date:** 2026-12-22
-- **Status:** accepted
+- **Status:** accepted (per-signal fields/state superseded by the signal curve mapping decision, 2027-01-01)
 
 **Context.** The single-signal reaction shape (`signal` plus flat `map` with `mode`) could not combine signals on one
 target without stacking reactions, which is order-dependent under `replace` and cannot express a product gate
@@ -611,7 +601,7 @@ points at every site.
 ## Hybrid Svelte Reaction array prop and child Signal component
 
 - **Date:** 2026-12-22
-- **Status:** accepted
+- **Status:** accepted (`<Signal>` mapping props superseded by the signal curve mapping decision, 2027-01-01)
 
 **Context.** The Svelte `<Reaction>` used flat single-signal props, while multi-signal reactions need both
 data-driven arrays and composable markup without adding DOM wrappers or fragile DOM ordering.
@@ -795,3 +785,14 @@ the old default pass `keyProfile: 'krumhansl-kessler'`. Attenuation is opt-in be
 **Decision.** Resize is anchor-pivot relative per axis: outer-column/row anchors keep the opposite edge fixed and move x/y only when the dragged edge is the anchor edge itself (left-column LEFT, right-column RIGHT, top-row TOP, bottom-row BOTTOM), centre-column/row anchors keep the box centre fixed with symmetric growth (width/height delta = 2 * local pointer delta, x/y never change); locked squares derive size candidates per dragged axis (double on centre-column/row, single on outer), corners pick the larger candidate, perpendicular positioning follows the same anchor-pivot rule, min 1px and square preserved. Snapping targets per axis become scene start edge (`0`), centre (`size / 2`) and end edge (`size`) at ~8 CSS px screen tolerance through 3D projection (non-strict, no clamp, no suspend modifier): move snapping aligns box start/end to scene start/end plus box start/centre/end to scene centre; resize snapping aligns dragged edge(s) to all three targets using the pivot rule (outer opposite fixed, centre width/height = 2 * signed pivot-to-target distance, locked size/position per pivot rule) and emits guides only for lines actually aligned. Add `SnapGuide = { axis: 'x' | 'y'; position; target: 'edgeStart' | 'center' | 'edgeEnd'; source: 'start' | 'center' | 'end' }` and `SnapProposalResult = { box; guides }` with `snapProposedBoxWithGuides`/`proposeMoveWithGuides`/`proposeResizeWithGuides` (plain helpers keep `ProposedBox` returns), and add `guides: SnapGuide[]` to `LayerInteractionEvent` (`start`/`change`/`end` current proposal guides, `cancel` last known guides, `[]` when none). In 3D only, append one muted `scope: 'scene'` `LayerOutlineGeometry` per visible outlined layer after layer entries (same `layerId`/order, source style/thickness/dash, axis-aligned scene-frame corners `(0,0),(W,0),(W,H),(0,H)`, `muteOutlineColor` half-luminance desaturation at 40% alpha, `resizeCursor: false`); flat mode, hidden layers and layers without outlines emit none, and `OutlinePrimitive`/SVG paths carry `scope` (`data-outline-scope`, keyed by scope+layerId), documented in the overlay alongside the `/manipulation` guide lines and 3D scene rectangle.
 
 **Why.** Keeping the anchor pivot fixed matches user expectations for centre and edge-anchored layers, scene-centre snapping plus guide data enables aligned layouts without clamping, and muted 3D scene bounds make the scene frame visible while dragging without changing layer outlines in flat mode; guide-bearing helpers preserve existing `ProposedBox` callers. **Alternatives and consequences.** Rejected fixed opposite-edge resize for centre anchors, snapping only to scene edges, hidden/undocumented guides, drawing scene bounds in flat mode, per-layer outline DOM, and changing `getOutlines()` layer-entry shape/semantics (layer entries stay first and unchanged except the optional `scope` marker); hosts own guide drawing and filtering by `scope`.
+
+## Signal curve mapping, curve presets and CurveEditor/CurvePreview
+
+- **Date:** 2027-01-01
+- **Status:** accepted (supersedes curve/pipeline/field parts of the reaction decisions above)
+
+**Context.** Reactions only had five named curves and cubic-bezier tuples plus a smoothing stage and threshold hysteresis, with no curve editing or preview UI; QDD needs compact sidebar embedding and stored user curves.
+
+**Decision.** Replace `ReactionCurve`/`applyCurve` with `SignalCurve` (`points` fixed `(0,0)`–`(1,1)`, sorted with `0.005` gap and 64-point cap, interior `y` `0..1`; one signed curvature per segment clamped `-1..1`; exact `v = u + k·u(1-u)` evaluation clamped `0..1`, ≤8-point linear scan then binary search, no LUT/cubic solver in the frame loop), `evaluateSignalCurve`, `normalizeSignalCurve`, `signalCurvesEqual`, `SignalCurveBounds`/`normalizeSignalCurveBounds` and `buildSignalCurveIconPath` in Node-safe `src/lib/core/signal-curve.ts`, exported from `kymo`; frozen presets `linear`/`exp`/`log`/`ease`/`smoothstep`/`step`/`gate`/`steep` in `src/lib/core/signal-curve-presets.ts` re-exported by `kymo/presets` and root with metadata and deterministic icon paths (no matching/selection helper). `ReactionSignalMap` uses `input`/`curve`/`output` (pairs only)/`attack`/`release`, `ReactionSignalState = { envelope }`, pipeline input → follower → curve → output; retired `range`/`to`/scalar `to`/string+tuple curves/`smoothing`/`threshold` have no runtime paths. `migrateSignalMapping` converts legacy curve shapes (exact linear/exp/log, `0.01` max-error ease/smoothstep presets, `0.002` adaptive tuples with overshoot clamp) and `range`/`to` → `input`/`output`; `smoothing`/`threshold` are owned by QDD and ignored (no fold/conversion/warning); `serializeSignalMapping` writes version 2 expanded curves and v2 input is idempotent. `<CurveEditor>` is a compact controlled plot + bottom X/right Y ruler editor with double-click add/delete, point/bend drag, inline ruler bounds editing, keyboard/a11y model and `.kymo-curve-*`/`--kymo-curve-*` hooks; `<CurvePreview>` mirrors Lucide icon props for any curve as inline SVG (decorative `aria-hidden` default), with no Lucide import in `src/lib/**`.
+
+**Why and alternatives.** One serializable arbitrary curve model serves reactions, stored curves, editing and icon previews; exact piecewise math is cheaper than a cache at typical point counts; migration is explicit and testable while runtime stays small. Rejected string curves/aliases, per-segment Bezier handles/free tangents, LUT caches, Kymo-side smoothing/threshold shims or conversions, a preset-row component/active matching, and Lucide in the library. `ease`/`smoothstep`/tuple conversions are documented approximations; context evaluation stays exact; editor curve changes reset follower envelope through reaction re-registration (hosts may debounce/commit on pointer-up); QDD owns smoothing/threshold migration and preset button UI. Signal curve mapping is promoted; the shared signal registry refactor is deferred in the architecture backlog.

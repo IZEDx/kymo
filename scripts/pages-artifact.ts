@@ -31,6 +31,12 @@ export const DEMO_ROUTES = [
 		file: 'level/index.html',
 		heading: 'Level and shape primitives',
 		canvas: true
+	},
+	{
+		path: '/curve',
+		file: 'curve/index.html',
+		heading: 'Signal curve editor',
+		canvas: false
 	}
 ] as const;
 

@@ -10,32 +10,30 @@
 		 * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` and `lfo` also
 		 * accept optional params (`energy`: `{ minHz?, maxHz? }` frequency bounds in Hz, defaults `20`/`20000` when
 		 * one bound is finite, analyzer default view when neither is finite, bounds clamped to nearest edge band;
-		 * `bandEnergy` is removed; `lfo`: `{ rate?, shape? }`, defaults `'1'`/`'saw-up'`); custom registered signals
-		 * use `customSignal(name)` or a declaration-merged `SignalParamsMap` name. Trigger signals (`onset`, `beat`)
-		 * emit `1` for one pull when the playhead crosses an event and emit nothing while paused. `beatPhase` is
-		 * removed; use the default `lfo` (`rate: '1'`, `shape: 'saw-up'`) for the same ramp. Changing `signal` tears
-		 * down and re-adds the parent reaction, resetting all per-signal state.
+		 * `lfo`: `{ rate?, shape? }`, defaults `'1'`/`'saw-up'`); custom registered signals use `customSignal(name)`
+		 * or a declaration-merged `SignalParamsMap` name. Trigger signals (`onset`, `beat`) emit `1` for one pull
+		 * when the playhead crosses an event and emit nothing while paused. Changing `signal` tears down and re-adds
+		 * the parent reaction, resetting all per-signal state.
 		 */
 		signal: SignalProps['signal'];
 		/**
-		 * Output mapping applied after curve shaping; optional and defaults to `[0, 1]` (identity on the curved
-		 * normalized value when omitted, equivalent to `to: [0, 1]`). A `[low, high]` tuple maps the `0..1` curved
-		 * value to `low + t * (high - low)`; a single number maps it to `t * number`. Non-finite scalar falls back to
-		 * `0`, non-finite `low` to `0`, non-finite `high` to `low`, and a non-finite result to `0`. Runs after
-		 * threshold, range, attack/release, smoothing and curve; reaction `compose` combines final mapped outputs after
-		 * `to`. The default is a neutral identity output mapping, not a hard binary gate.
+		 * Output bounds applied after curve shaping; optional pair defaulting to `[0, 1]` (identity on the curved
+		 * normalised value when omitted). Maps the `0..1` curved value as `low + curved * (high - low)`. Non-finite
+		 * `low` falls back to `0`, non-finite `high` to `low`, reversed bounds are preserved, and a non-finite result
+		 * falls back to `0`. Pair only; legacy scalar `to` is retired. Runs after input, attack/release and curve;
+		 * reaction `compose` combines final mapped outputs after `output`.
 		 */
-		to?: SignalProps['to'];
+		output?: SignalProps['output'];
 		/**
-		 * Input signal range remapped linearly to `0..1` before attack/release, smoothing, curve and `to`. Defaults to
-		 * `[0, 1]`; values outside the range clamp to `0` or `1`, a zero-width range maps to `0`, and non-finite bounds
-		 * fall back to `0`/`1`.
+		 * Input bounds remapped linearly to `0..1` before attack/release, curve and output; optional pair defaulting
+		 * to `[0, 1]`. Values outside the bounds clamp to `0` or `1`, a zero-width pair maps to `0`, non-finite
+		 * low/high fall back to `0`/`1`, and reversed bounds are preserved. Renamed from legacy `range`.
 		 */
-		range?: SignalProps['range'];
+		input?: SignalProps['input'];
 		/**
-		 * Output shaping curve applied after smoothing and before `to`: `'linear'` (default, identity), `'exp'` (x²),
-		 * `'log'` (1 - (1 - x)²), `'ease'` (smoothstep x²(3 - 2x)), `'smoothstep'` (x³(6x² - 15x + 10)), or a
-		 * cubic-bezier 4-tuple `[x1, y1, x2, y2]`; unknown runtime string values fall back to linear.
+		 * Curve applied after the envelope and before output: any `SignalCurve` control-point/curvature value
+		 * (default `DEFAULT_SIGNAL_CURVE`, linear identity); malformed runtime values normalise to linear. Legacy
+		 * strings and cubic-bezier tuples are retired; migrate old data with `migrateSignalMapping`.
 		 */
 		curve?: SignalProps['curve'];
 		/**
@@ -52,31 +50,15 @@
 		 * reaction re-registers.
 		 */
 		release?: SignalProps['release'];
-		/**
-		 * Additional exponential smoothing time constant in seconds (tau) applied after the follower:
-		 * `1 - exp(-dt/smoothing)` per frame. `0`/omitted disables smoothing and passes the envelope through.
-		 * Per-entry state persists across frames until the reaction re-registers.
-		 */
-		smoothing?: SignalProps['smoothing'];
-		/**
-		 * Optional gate with hysteresis applied before range remapping: a number sets both thresholds, an object uses
-		 * `{ on, off }` (`off` defaults to `on` when omitted/non-finite, `on` falls back to `0` when non-finite). Turns
-		 * on when the raw signal is `>= on` and off when `<= off`; inactive frames feed `0` into range/follower/
-		 * smoothing/curve/`to`. Initialized from the first frame; omitted disables gating. Per-entry latch state
-		 * persists across frames until the reaction re-registers.
-		 */
-		threshold?: SignalProps['threshold'];
 	};
 
 	let {
 		signal,
-		to = undefined,
-		range = undefined,
+		output = undefined,
+		input = undefined,
 		curve = undefined,
 		attack = undefined,
-		release = undefined,
-		smoothing = undefined,
-		threshold = undefined
+		release = undefined
 	}: ComponentProps = $props();
 
 	const reactionContext = useKymoReactionContext();
@@ -84,13 +66,11 @@
 
 	const entry = $derived<ReactionSignal>({
 		signal,
-		...(to !== undefined ? { to } : {}),
-		...(range !== undefined ? { range } : {}),
+		...(output !== undefined ? { output } : {}),
+		...(input !== undefined ? { input } : {}),
 		...(curve !== undefined ? { curve } : {}),
 		...(attack !== undefined ? { attack } : {}),
-		...(release !== undefined ? { release } : {}),
-		...(smoothing !== undefined ? { smoothing } : {}),
-		...(threshold !== undefined ? { threshold } : {})
+		...(release !== undefined ? { release } : {})
 	});
 
 	// Runs on mount and whenever any prop changes; registering an existing token updates the entry in

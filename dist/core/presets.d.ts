@@ -1,4 +1,6 @@
 import { type Gradient, type Palette } from './paint.js';
+export { SIGNAL_CURVE_ICON_VIEWBOX, SIGNAL_CURVE_PRESETS, buildSignalCurveIconPath, getSignalCurvePreset, listSignalCurvePresets } from './signal-curve-presets.js';
+export type { SignalCurvePreset } from './signal-curve-presets.js';
 /** Category metadata for built-in and custom gradient/palette presets. */
 export type PresetCategory = 'scientific' | 'sequential' | 'diverging' | 'qualitative' | 'warm' | 'cool' | 'pastel' | 'neon' | 'pride' | 'modern' | 'neutral';
 /** Whether a preset's color data was authored by Kymo or derived from a third-party source. */

@@ -6,12 +6,12 @@ Kymo is a standalone audio analysis and visualization toolkit: one shared analyz
 
 It is a single package with four public entries:
 
-| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, cooperative `analyzeAudioAsync`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`, `AnalysisProgress` and `AnalyzeAudioAsyncOptions`: multi-resolution peaks, fixed 256-bucket display waveform envelope, onsets, BPM/beat grid, selectable key profile estimate.                                                           |
-| `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `listGradientPresets`/`listPalettePresets`, `getGradientPreset`/`getPalettePreset`, `resolveGradientPreset`/`resolvePalettePreset`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.                                                                   |
-| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, anchor/length transform and manipulation geometry helpers, view/band math, reaction shaping, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
-| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Image>`, `<Level>`, `<Shape>`, `<Text>`.                                                                                                          |
+| Entry           | Requires                                     | What it provides                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kymo/analysis` | nothing (Node or browser, zero runtime deps) | `analyzeAudio`, cooperative `analyzeAudioAsync`, `parsePreAnalysis`, `serializePreAnalysis`, `openKeyOf`, `KEY_PROFILES` and result/types including `KeyProfile`, `AnalysisProgress` and `AnalyzeAudioAsyncOptions`: multi-resolution peaks, fixed 256-bucket display waveform envelope, onsets, BPM/beat grid, selectable key profile estimate.                                                                                                                                                          |
+| `kymo/presets`  | nothing (Node or browser, zero runtime deps) | `GRADIENT_PRESETS`, `PALETTE_PRESETS`, `SIGNAL_CURVE_PRESETS`, `listGradientPresets`/`listPalettePresets`/`listSignalCurvePresets`, `getGradientPreset`/`getPalettePreset`/`getSignalCurvePreset`, `resolveGradientPreset`/`resolvePalettePreset`, `buildSignalCurveIconPath`, `SIGNAL_CURVE_ICON_VIEWBOX`, the direct gradient/palette preset values, `PresetRegistry`/`createDefaultPresetRegistry` and preset metadata types, with no DOM, three.js or Svelte imports.                                 |
+| `kymo`          | `three` (peer, not bundled)                  | `createAnalyzer`, `createMediaAnalyzer`, `Scene`, `defineLayer`, `LayerRegistry`, `createDefaultRegistry`, built-in layer definitions, anchor/length transform and manipulation geometry helpers, view/band math, reaction shaping, arbitrary `SignalCurve` model/evaluation/bounds/migration/serialization and icon-path helpers, color/gradient/palette values, preset registry and built-in presets, trigger/beat-lock/waveform helpers, `SmoothedPlaybackClock`, axis tick and opt-in render helpers. |
+| `kymo/svelte`   | `three` and `svelte` (peers)                 | `useMediaAnalyzer`, `<Scene>`, `<Layer>`, `<Reaction>`, `<Signal>`, `<CurveEditor>`, `<CurvePreview>`, `<WaveformSeeker>` and typed layer wrappers `<Spectrum>`, `<RadialSpectrum>`, `<Oscilloscope>`, `<LookaheadWaveform>`, `<Psyscope>`, `<Goniometer>`, `<SpatialMeters>`, `<Video>`, `<Image>`, `<Level>`, `<Shape>`, `<Text>`.                                                                                                                                                                      |
 
 Starting points: [docs/architecture.md](docs/architecture.md) (current shape), [docs/extending.md](docs/extending.md) (adding layers/reactions/signals), [docs/decisions.md](docs/decisions.md) (durable choices), [docs/operations/deploy.md](docs/operations/deploy.md) (demo deployment) and [docs/conventions/](docs/conventions/) (project rules).
 
@@ -26,9 +26,7 @@ bun add github:IZEDx/kymo
 
 `kymo/analysis` and `kymo/presets` have no runtime dependencies and work in Node or the browser. Add `three` for `kymo`, and `three` plus `svelte` for `kymo/svelte` (they are optional peer dependencies).
 
-The built package output in `dist/` is committed on `main` for now so Git installs work without running a build or installing Kymo's dev dependencies (`prepare` does not fail the install when `svelte-kit` is unavailable; Bun blocks the lifecycle script by default and the committed `dist/` is already present). After changing library source, run `bun run build` and commit the rebuilt `dist/` with the source change; the library build output is deterministic. Static Pages output (`build-pages/`) and tool caches stay ignored; local demo builds are served from
-`.svelte-kit/output` by `vite preview` without a static output directory. For npm publishing, `prepack` still builds
-`dist/` and runs `publint`, and the `files` whitelist keeps test modules out of the published tarball.
+The built package output in `dist/` is committed on `main` for now so Git installs work without running a build or installing Kymo's dev dependencies (`prepare` does not fail the install when `svelte-kit` is unavailable; Bun blocks the lifecycle script by default and the committed `dist/` is already present). After changing library source, run `bun run build` and commit the rebuilt `dist/` with the source change; the library build output is deterministic. Static Pages output (`build-pages/`) and tool caches stay ignored; local demo builds are served from `.svelte-kit/output` by `vite preview` without a static output directory. For npm publishing, `prepack` still builds `dist/` and runs `publint`, and the `files` whitelist keeps test modules out of the published tarball.
 
 ### Local development with `bun link`
 
@@ -37,20 +35,16 @@ To develop against a checkout instead of GitHub:
 ```sh
 # in the kymo checkout
 bun link
-
 # in the consumer project
 bun link kymo
 ```
 
-`bun link` serves the checkout's `dist/` output, so run `bun run build` in the checkout after source changes. Plain
-`bun link kymo` does not edit the consumer's `package.json`; if you used `bun link --save kymo`, remove the `link:kymo`
-dependency before committing because linked paths are local-only. To switch a consumer back to the GitHub dependency:
+`bun link` serves the checkout's `dist/` output, so run `bun run build` in the checkout after source changes. Plain `bun link kymo` does not edit the consumer's `package.json`; if you used `bun link --save kymo`, remove the `link:kymo` dependency before committing because linked paths are local-only. To switch a consumer back to the GitHub dependency:
 
 ```sh
 # in the consumer project
 bun remove kymo
 bun add github:IZEDx/kymo
-
 # optional cleanup in the kymo checkout
 bun unlink
 ```
@@ -213,8 +207,7 @@ layer.addReaction({
 	signals: [
 		{
 			signal: { name: 'energy', params: { minHz: 20, maxHz: 400 } },
-			to: [-30, 30],
-			smoothing: 0.08
+			output: [-30, 30]
 		}
 	]
 });
@@ -225,10 +218,9 @@ types are `video`, `image`, `level`, `shape`, `text`, `spectrum`, `radial-spectr
 `lookahead-waveform`, `psyscope`, `goniometer` and `spatial-meters`. Every layer owns its `params`, `paint` and `view` schemas; the engine owns composition
 (transform, effects, visibility, sorted `orderId` render order), lifecycle and reaction runtime. A `Reaction` has one `target`, a
 reaction-level `mode` (`replace`, `add`, `multiply`; default `replace`) and `compose` (`add`, `multiply`; default
-`add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`range`, `curve`,
-optional `to` defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `threshold`). Each entry keeps independent
-follower/smoothing/hysteresis state; empty signals are inert, and multiple reactions apply sequentially in insertion
-order.
+`add`), and an ordered `signals` array whose entries each carry a `signal` plus per-signal shaping (`input`, `curve`,
+optional `output` pair defaulting to `[0, 1]`, `attack`, `release`). Each entry keeps independent follower `envelope`
+state; empty signals are inert, and multiple reactions apply sequentially in insertion order.
 
 Render order is strictly ascending effective `orderId` (ties by ascending registration sequence) for every layer type, blend mode (`normal`/`add`/`multiply`/`screen`), effect composite and material (including video with ripple), never sorted by type, role, id or transform `z` (unknown runtime `z` is ignored and `transform:z` reactions are removed). Export `OrderId = number` (finite numbers only; negative/decimal values valid, strings rejected); `orderId?: OrderId` is on `LayerConfig`/`LayerConfigPatch`, accepted by `Scene.addLayer` and patched in place through `LayerHandle.setConfig({ orderId })` (same value is a no-op, `undefined` leaves order unchanged, invalid runtime values are ignored and reported once per layer through the scene error path with layer id without throwing from frames). Omitted on add assigns a scene-local registration sequence from `0` never reused after removal; remove/re-add appends by default or returns to an explicit numeric slot. `Scene.frame()` solves/updates and renders visible layers in sorted order (hidden layers keep their place but skip rendering); `layerIds`, `getOutlines()`/`subscribeOutlines`, effect composites, 3D depth, hit-testing and redraws follow the same cached sorted order. Every layer rig and effect composite is forced transparent; leaf renderables get the unique `renderOrder` range `(index + 1) * LAYER_RENDER_ORDER_STRIDE + clamp(localOrder, 0, 999)` (`LAYER_RENDER_ORDER_STRIDE = 1000`, `LAYER_LOCAL_ORDER_MAX = 999`), effect composite meshes share their layer's base, and every `Group` stays `renderOrder = 0` (three.js derives each item's primary `groupOrder` from ancestor `Group.renderOrder`, so non-zero group order outranks `renderOrder` across direct rigs and composites) so separate opaque/transparent lists, group order and tie-breakers cannot reorder layers. There is no public list-permutation reorder method; patch `orderId` on existing layers or add with explicit values. `SceneOptions.view3D`/`<Scene view3d>` and `Scene.view3D`/`setView3D(input)` configure the 3D view (`View3DOptions = { enabled?, angle?: { yaw?, pitch? }, zoom?, rotate?, zoomControl?, rotateButton? }`, default enabled `false`, yaw `-20` camera-left, pitch `28`, zoom `1` clamped `0.25..4`, `rotate`/`zoomControl` `true`, `rotateButton` accepting a single combo or array of combos (`left`/`middle`/`right` plus `shift_`/`ctrl_`/`alt_` variants; normalized array default `['left']`, exact shift/ctrl/alt match with meta ignored); `rotateView(dyaw,dpitch)` wraps yaw/clamps pitch and `zoomView(factor)` clamps zoom). Enabled 3D tilts/refits the orthographic camera with zoom around the center, offsets visible rigs and effect composites in world z by sorted visible index while keeping strict draw order, and restores the exact 2D camera and `z=0` pixels when disabled; the engine owns canvas drag-orbit (`0.3` deg/px on matching mouse rotate combos with pointer capture; touch/pen never start orbit), wheel zoom (`exp(-deltaY * 0.0015)`), cursor precedence (active `grabbing` > rotate hover/modifier `grab` > opt-in outline resize cursor > existing 3D `zoom-in`/`default`) and `touch-action: none` while enabled with controls; matching camera presses are claimed before layer interaction. `Scene.subscribeLayerMove`/`subscribeLayerResize` emit `LayerInteractionEvent` proposals for host-owned manipulation (see above); `Scene.hitTestAll(x,y)` returns visible layers whose projected box quads contain scene CSS `(x,y)` topmost first (reverse draw order, ties higher registration sequence first; hidden excluded) as `LayerHit` `{ id, type, orderId, corners, localX, localY, u, v, width, height }`, `hitTest(x,y)` returns the topmost hit or `null`, and `subscribeLayerPointer(listener)` emits `LayerPointerEvent` (`type`, `layer`, `hits`, `x`/`y`, client/pointer/modifier fields, `originalEvent`) for `pointerdown`/`move`/`up`/`enter`/`leave` in flat and 3D including misses (`layer: null`, `hits: []`; `pointercancel` maps to `pointerup`; hover transitions emit `pointerleave` before `pointerenter` with current state; canvas `pointerleave` clears hover). All four blend modes are pixel-correct (`multiply`/`screen` use explicit custom blending on straight-alpha materials, avoiding three's premultiplied `MultiplyBlending` warning). `LayerDefinition.role` and automatic backdrop replacement are retired: legacy runtime `role` is dropped/ignored and multiple Video/background layers are ordinary ordered layers. In Svelte, `<Scene>` owns an internal `LayerOrderRegistry` and each `<Layer>`/wrapper emits one inert hidden `<span class="kymo-layer-anchor" hidden aria-hidden="true">` anchor; a client-only `MutationObserver` over the scene root plus coalesced microtask `compareDocumentPosition` reconciliation derives reactive position indices `0..n-1` (first child = bottom-most = rack top row) and patches order via an equality-guarded `setConfig({ orderId })` effect. `<Layer>` registers only on stable `(scene, type, id)` keys and reads order untracked at registration, so recomputed descriptors, keyed component reorders, same-id type swaps, order/position prop changes, wrappers in components/snippets, conditionals and out-of-order mount/unmount never remount/reset config/reactions/resources; multiple and nested scenes have isolated registries, and SSR emits only inert anchors with no browser globals. Optional `orderId` prop on `<Layer>` and all typed wrappers overrides position reactively (effective order = explicit prop else position index; override layers still occupy a position index; mixed values sort by `(effectiveOrderId, registrationSequence)`; prefer one ownership model per scene, no range/offset scheme). Hosts reorder keyed components (drag rows reorder components) with no order sync, no retries and no `orderId` props unless overriding. Migration from `z`/backdrop ordering: drop `transform.z` from serialized configs/presets, remove `transform:z` reactions and any host order-sync/backdrop state, keep keyed components in document order, and let Video reorder anywhere like any layer.
 
@@ -515,7 +507,7 @@ binding once into static values:
 
 ```svelte
 <script lang="ts">
-	import { RainbowGradient } from 'kymo';
+	import { getSignalCurvePreset, RainbowGradient } from 'kymo';
 	import { RadialSpectrum, Reaction, Scene, Signal, useMediaAnalyzer } from 'kymo/svelte';
 
 	let audio = $state<HTMLAudioElement | null>(null);
@@ -546,14 +538,19 @@ binding once into static values:
 				mode="multiply"
 				compose="add"
 				signals={[
-					{ signal: 'onset', to: [1, 1.12], attack: 0.005, release: 0.25, curve: 'ease' }
+					{
+						signal: 'onset',
+						output: [1, 1.12],
+						attack: 0.005,
+						release: 0.25,
+						curve: getSignalCurvePreset('ease')!.curve
+					}
 				]}
 			/>
 			<Reaction target="paint:foreground.hue" mode="add" compose="add">
 				<Signal
 					signal={{ name: 'energy', params: { minHz: 20, maxHz: 400 } }}
-					to={[-30, 30]}
-					smoothing={0.08}
+					output={[-30, 30]}
 				/>
 			</Reaction>
 		</RadialSpectrum>
@@ -580,9 +577,15 @@ a `layer` id is given and accepts a string path or `{ kind, property }` target. 
 `compose`, an optional `signals` array prop and/or child `<Signal>` components (prop entries first in array order,
 then child entries in registration order); `<Reaction>`/`<Signal>` emit no DOM, and `<Signal>` throws outside a
 `<Reaction>`. Any change to reaction props, the `signals` array or entries, or a child `<Signal>` tears down and
-re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state; arrays and entries are immutable
-snapshots (replace rather than mutate), and empty/omitted signals are inert. See [docs/extending.md](docs/extending.md)
-for custom layers, reactions and signals.
+re-adds the reaction, resetting all per-signal follower `envelope` state; arrays and entries are immutable snapshots
+(replace rather than mutate), and empty/omitted signals are inert. See [docs/extending.md](docs/extending.md) for
+custom layers, reactions and signals.
+
+### Signal curves, presets and the curve editor
+
+Signal mapping curves are arbitrary `SignalCurve` values: sorted control points from fixed `(0,0)` to `(1,1)` (up to 64 points, `0.005` min x gap, interior `y` free in `0..1`) with one signed curvature per segment (`-1..1`), evaluated exactly as `v = u + k·u(1-u)`, `y = y0 + (y1-y0)·v` (clamped `0..1`); `DEFAULT_SIGNAL_CURVE` is linear (`[(0,0),(1,1)]`, curvature `0`). Export from `kymo`: types `SignalCurve`, `SignalCurvePoint`, `SignalCurveSegment`, `SignalCurveBounds`, `SignalCurvePreset`, `LegacySignalCurve`, `LegacySignalMapping`, `SerializedSignalMapping`, `SignalMigrationWarning`, `SignalMappingMigrationResult`; constants `DEFAULT_SIGNAL_CURVE`, `DEFAULT_SIGNAL_CURVE_BOUNDS` (`{ input: [0, 1], output: [0, 1] }`), `SIGNAL_CURVE_MAX_POINTS`, `SIGNAL_CURVE_MIN_POINT_GAP`, `SIGNAL_CURVE_MIGRATION_TOLERANCE`, `SIGNAL_CURVE_CURVATURE_MIN`/`MAX`, `SIGNAL_MAPPING_VERSION`, `SIGNAL_CURVE_ICON_VIEWBOX`; helpers `normalizeSignalCurve`, `evaluateSignalCurve`, `signalCurvesEqual`, `normalizeSignalCurveBounds` (order/inversion/zero spans preserved, finite fallbacks), `buildSignalCurveIconPath`, `migrateSignalMapping` and `serializeSignalMapping` (version 2 expanded curves/bounds). Legacy `range`/`to` and string/tuple curves migrate only through `migrateSignalMapping` (`ease`/`smoothstep` max error `<= 0.01`, cubic-bezier tuples `<= 0.002` after overshoot clamp; warnings limited to `curve-approximated`, `curve-overshoot-clamped`, `unknown-curve`); `smoothing` and `threshold` are owned by QDD and ignored by Kymo (no fold/conversion/warning). Runtime reaction types omit `range`, `to`, `smoothing`, `threshold`, scalar `output` and string/tuple curves.
+
+`SIGNAL_CURVE_PRESETS` (`linear`, `exp`, `log`, `ease`, `smoothstep`, `step`, `gate`, `steep`; frozen metadata, expanded curve and deterministic `iconPath`) exports from `kymo` and `kymo/presets` with `listSignalCurvePresets()` and `getSignalCurvePreset(id)`; there is no active preset matching/selection helper. `<CurvePreview curve={...} size? color? strokeWidth? absoluteStrokeWidth? />` renders any curve as a Lucide-style inline SVG icon (`aria-hidden="true"` by default; pass `role`/`aria-label` to expose it; no Lucide import in `src/lib/**`). `<CurveEditor curve={...} bounds? editableBounds? disabled? showGrid? label? description? class? style? onchange onboundschange? />` renders only the plot and bottom X / right Y rulers (compact defaults: 18px rulers, 10px labels, 4px padding/gap, `--kymo-curve-*` variables, `.kymo-curve-*` classes): double-click empty adds a point (64 cap ignored/announced), double-click interior point deletes (fixed endpoints ignored), single click never adds, drag points (`move`) or bend handles (`ns-resize`), Escape restores drag/scrub start; `editableBounds` turns ruler endpoint labels into numeric fields (click selects all, Enter/blur commits, invalid text reverts, arrows step 1%/10%, drag scrubs signed span, orientation/min span preserved). Tab order is plot → points → segment sliders → bounds with `aria-live` `.kymo-curve-live` announcements; the `/curve` demo exercises the editor, editable bounds, insert-only presets and a live readout.
 
 ### Scene debug panel and layer outlines
 
@@ -679,7 +682,7 @@ helpers live in `src/lib/svelte/waveform.ts`.
 ### Demo routes
 
 The SvelteKit app has plain sample pages (no custom demo framework): `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`,
-`/waveform`, `/psyscope`, `/spatial`, `/level` and an index at `/`; `/spectrum/`, `/radial/` and `/oscilloscope/` expose live style/thickness controls for the smoothed curve and bar modes. It is hosted at
+`/waveform`, `/psyscope`, `/spatial`, `/level`, `/manipulation`, `/curve` and an index at `/`; `/spectrum/`, `/radial/` and `/oscilloscope/` expose live style/thickness controls for the smoothed curve and bar modes. It is hosted at
 [https://izedx.github.io/kymo/](https://izedx.github.io/kymo/); see [docs/operations/deploy.md](docs/operations/deploy.md)
 for the static build, local `/kymo/` preview and zero-CI `gh-pages` deployment. The root layout is a shared app shell:
 a sidebar with home/overview and demo links (active state via `$app/state` `page.url.pathname`) and a sticky player at

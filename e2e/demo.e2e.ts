@@ -11,7 +11,8 @@ const demoRoutes = [
 	{ route: '/psyscope', label: 'Psyscope' },
 	{ route: '/spatial', label: 'Spatial' },
 	{ route: '/level', label: 'Level' },
-	{ route: '/manipulation', label: 'Manipulation' }
+	{ route: '/manipulation', label: 'Manipulation' },
+	{ route: '/curve', label: 'Curve' }
 ] as const;
 
 function canonicalRoute(route: string): string {

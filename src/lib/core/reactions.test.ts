@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { signalRefKey, signalRefName } from './analyzer.js';
 import {
-	applyCurve,
 	applyReactionMode,
 	BUILTIN_SIGNAL_NAMES,
 	composeReactionValues,
@@ -19,6 +18,12 @@ import {
 	type ReactionSignalState,
 	type SignalRef
 } from './reactions.js';
+import {
+	DEFAULT_SIGNAL_CURVE,
+	evaluateSignalCurve,
+	normalizeSignalCurve,
+	type SignalCurve
+} from './signal-curve.js';
 
 declare module './reactions.js' {
 	interface SignalParamsMap {
@@ -28,6 +33,21 @@ declare module './reactions.js' {
 		testRequired: { gain: number };
 	}
 }
+
+const expCurve: SignalCurve = {
+	points: [
+		{ x: 0, y: 0 },
+		{ x: 1, y: 1 }
+	],
+	segments: [{ curvature: -1 }]
+};
+const logCurve: SignalCurve = {
+	points: [
+		{ x: 0, y: 0 },
+		{ x: 1, y: 1 }
+	],
+	segments: [{ curvature: 1 }]
+};
 
 /** Type-checked valid and invalid SignalRef literals; executed to prove runtime values are unchanged. */
 function checkedSignalRefs(): { valid: SignalRef[]; rejected: SignalRef[] } {
@@ -163,44 +183,46 @@ describe('reactions', () => {
 		expect((config as Record<string, unknown>).polluted).toBeUndefined();
 	});
 
-	test('range remap and explicit output mapping', () => {
+	test('input remap and explicit output mapping', () => {
 		const state = createReactionSignalState();
 		expect(
-			resolveReactionSignal({ range: [0, 10], to: [100, 200] }, 5, 0.016, state)
+			resolveReactionSignal({ input: [0, 10], output: [100, 200] }, 5, 0.016, state)
 		).toBeCloseTo(150, 4);
 		const state2 = createReactionSignalState();
-		expect(resolveReactionSignal({ to: 4 }, 0.5, 0.016, state2)).toBeCloseTo(2, 4);
+		expect(
+			resolveReactionSignal({ input: [0, 10], output: [0, 4] }, 5, 0.016, state2)
+		).toBeCloseTo(2, 4);
 		expect(
 			resolveReactionSignal(
-				{ range: [0, 1], to: [0, 1] },
+				{ input: [0, 1], output: [0, 1] },
 				99,
 				0.016,
 				createReactionSignalState()
 			)
 		).toBe(1);
 		expect(
-			resolveReactionSignal({ to: 10 }, 0.2, 0.016, createReactionSignalState())
+			resolveReactionSignal({ output: [0, 10] }, 0.2, 0.016, createReactionSignalState())
 		).toBeCloseTo(2, 6);
 	});
 
-	test('omitted to defaults to identity [0, 1], equivalent to explicit to: [0, 1]', () => {
+	test('omitted output defaults to identity [0, 1], equivalent to explicit output: [0, 1]', () => {
 		expect(resolveReactionSignal({}, 0.5, 0.016, createReactionSignalState())).toBeCloseTo(
 			0.5,
 			8
 		);
 		expect(
-			resolveReactionSignal({ range: [0, 10] }, 5, 0.016, createReactionSignalState())
+			resolveReactionSignal({ input: [0, 10] }, 5, 0.016, createReactionSignalState())
 		).toBeCloseTo(0.5, 8);
 		expect(resolveReactionSignal({}, 1.5, 0.016, createReactionSignalState())).toBe(1);
 		expect(resolveReactionSignal({}, -0.5, 0.016, createReactionSignalState())).toBe(0);
 
 		const shapes: ReactionSignalMap[] = [
 			{},
-			{ range: [0, 10] },
-			{ curve: 'exp' },
-			{ curve: 'ease', smoothing: 0.05 },
-			{ threshold: { on: 0.4, off: 0.2 } },
-			{ attack: 0.05, release: 0.2, curve: 'log' }
+			{ input: [0, 10] },
+			{ curve: expCurve },
+			{ curve: logCurve, attack: 0.02 },
+			{ output: [-2, 2] },
+			{ attack: 0.05, release: 0.2, curve: logCurve }
 		];
 		const inputs = [-1, 0, 0.25, 0.5, 2, 9];
 		for (const shape of shapes) {
@@ -209,7 +231,7 @@ describe('reactions', () => {
 				const explicitState = createReactionSignalState();
 				const implicit = resolveReactionSignal(shape, raw, 0.016, implicitState);
 				const explicit = resolveReactionSignal(
-					{ ...shape, to: [0, 1] },
+					{ ...shape, output: shape.output ?? [0, 1] },
 					raw,
 					0.016,
 					explicitState
@@ -220,21 +242,10 @@ describe('reactions', () => {
 		}
 	});
 
-	test('non-finite output mappings and results fall back safely', () => {
-		expect(
-			resolveReactionSignal({ to: Number.NaN }, 0.5, 0.016, createReactionSignalState())
-		).toBe(0);
+	test('non-finite output mappings, input bounds and results fall back safely', () => {
 		expect(
 			resolveReactionSignal(
-				{ to: Number.POSITIVE_INFINITY },
-				0.5,
-				0.016,
-				createReactionSignalState()
-			)
-		).toBe(0);
-		expect(
-			resolveReactionSignal(
-				{ to: [Number.NaN, 10], curve: 'linear' },
+				{ output: [Number.NaN, 10], curve: DEFAULT_SIGNAL_CURVE },
 				0.5,
 				0.016,
 				createReactionSignalState()
@@ -242,7 +253,7 @@ describe('reactions', () => {
 		).toBeCloseTo(5, 6);
 		expect(
 			resolveReactionSignal(
-				{ to: [5, Number.NaN], curve: 'linear' },
+				{ output: [5, Number.NaN], curve: DEFAULT_SIGNAL_CURVE },
 				0.5,
 				0.016,
 				createReactionSignalState()
@@ -250,16 +261,16 @@ describe('reactions', () => {
 		).toBe(5);
 		expect(
 			resolveReactionSignal(
-				{ to: [Number.NaN, Number.NaN] },
+				{ output: [Number.NaN, Number.NaN] },
 				0.5,
 				0.016,
 				createReactionSignalState()
 			)
 		).toBe(0);
-		// Overflowing tuple output is non-finite and falls back to 0.
+		// Overflowing pair output is non-finite and falls back to 0.
 		expect(
 			resolveReactionSignal(
-				{ to: [Number.MAX_VALUE, -Number.MAX_VALUE] },
+				{ output: [Number.MAX_VALUE, -Number.MAX_VALUE] },
 				1,
 				0.016,
 				createReactionSignalState()
@@ -267,16 +278,16 @@ describe('reactions', () => {
 		).toBe(0);
 		expect(
 			resolveReactionSignal(
-				{ to: [Number.MAX_VALUE, -Number.MAX_VALUE] },
+				{ output: [Number.MAX_VALUE, -Number.MAX_VALUE] },
 				0,
 				0.016,
 				createReactionSignalState()
 			)
 		).toBe(0);
-		// Non-finite raw signal and range bounds are sanitized.
+		// Non-finite raw signal and input bounds are sanitized.
 		expect(
 			resolveReactionSignal(
-				{ range: [Number.NaN, Number.NaN], to: [0, 10] },
+				{ input: [Number.NaN, Number.NaN], output: [0, 10] },
 				Number.NaN,
 				0.016,
 				createReactionSignalState()
@@ -284,78 +295,140 @@ describe('reactions', () => {
 		).toBe(0);
 		expect(
 			resolveReactionSignal(
-				{ range: [Number.NaN, Number.NaN], to: [0, 10] },
+				{ input: [Number.NaN, Number.NaN], output: [0, 10] },
 				0.5,
 				0.016,
 				createReactionSignalState()
 			)
 		).toBeCloseTo(5, 6);
-	});
-
-	test('curves shape 0..1 monotonically', () => {
-		for (const curve of ['linear', 'exp', 'log', 'ease', 'smoothstep'] as const) {
-			expect(applyCurve(curve, 0)).toBeCloseTo(0, 4);
-			expect(applyCurve(curve, 1)).toBeCloseTo(1, 4);
-			expect(applyCurve(curve, 0.5)).toBeGreaterThanOrEqual(0);
-			expect(applyCurve(curve, 0.5)).toBeLessThanOrEqual(1);
-		}
-		expect(applyCurve('exp', 0.5)).toBeLessThan(0.5);
-		expect(applyCurve('log', 0.5)).toBeGreaterThan(0.5);
-		expect(applyCurve([0.25, 0.1, 0.25, 1], 0.5)).toBeGreaterThan(0.5);
-		expect(applyCurve('linear', -1)).toBe(0);
-	});
-
-	test('curve formulas match their documented definitions', () => {
-		const t = 0.25;
-		const curves: ['linear' | 'exp' | 'log' | 'ease' | 'smoothstep', number, number][] = [
-			['linear', 0.25, 0.5],
-			['exp', t * t, 0.25],
-			['log', 1 - (1 - t) * (1 - t), 0.75],
-			['ease', t * t * (3 - 2 * t), 0.5],
-			['smoothstep', t * t * t * (6 * t * t - 15 * t + 10), 0.5]
-		];
-		for (const [curve, atQuarter, atHalf] of curves) {
-			expect(applyCurve(curve, t)).toBeCloseTo(atQuarter, 8);
-			expect(applyCurve(curve, 0.5)).toBeCloseTo(atHalf, 8);
-		}
-		expect(applyCurve([0.25, 0.1, 0.25, 1], 0)).toBeCloseTo(0, 6);
-		expect(applyCurve([0.25, 0.1, 0.25, 1], 1)).toBeCloseTo(1, 6);
-		expect(applyCurve([0.25, 0.1, 0.25, 1], 0.5)).toBeCloseTo(0.8024, 3);
-	});
-
-	test('threshold gating applies to the raw signal before range remapping', () => {
-		const shape: ReactionSignalMap = {
-			threshold: 0.5,
-			range: [0, 10],
-			to: [0, 1]
-		};
-		const state = createReactionSignalState();
-		// Raw 2 is above threshold 0.5 even though its range-normalised value is only 0.2.
-		expect(resolveReactionSignal(shape, 2, 0.016, state)).toBeCloseTo(0.2, 4);
-		// Raw 0.4 is below threshold and gates to 0 instead of its 0.04 range-normalised value.
-		expect(resolveReactionSignal(shape, 0.4, 0.016, state)).toBeCloseTo(0, 4);
-		expect(resolveReactionSignal(shape, 0.4, 0.016, createReactionSignalState())).toBeCloseTo(
-			0,
-			4
-		);
-		// A raw signal below threshold is gated before the curve and output mapping too.
+		// Retired scalar output is not accepted as a scaling factor at runtime.
 		expect(
 			resolveReactionSignal(
-				{ threshold: 0.5, curve: 'exp', to: [10, 20] },
-				0.4,
+				{ output: 4 as unknown as [number, number] },
+				0.5,
 				0.016,
 				createReactionSignalState()
 			)
-		).toBeCloseTo(10, 6);
+		).toBe(0);
+	});
+
+	test('reversed and zero-span bounds keep documented semantics', () => {
+		expect(
+			resolveReactionSignal(
+				{ input: [10, 0], output: [0, 1] },
+				2.5,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBeCloseTo(0.75, 8);
+		expect(
+			resolveReactionSignal(
+				{ input: [0, 1], output: [1, 0] },
+				0.25,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBeCloseTo(0.75, 8);
+		expect(
+			resolveReactionSignal(
+				{ input: [10, 0], output: [0.5, 0.1] },
+				2.5,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBeCloseTo(0.2, 8);
+		expect(
+			resolveReactionSignal(
+				{ input: [5, 5], output: [10, 20] },
+				5,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBe(10);
+	});
+
+	test('pipeline order is input -> attack/release -> curve -> output', () => {
+		expect(
+			resolveReactionSignal(
+				{ input: [0, 10], curve: expCurve, output: [10, 20] },
+				5,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBeCloseTo(12.5, 8);
+
+		const state = createReactionSignalState();
+		const shape: ReactionSignalMap = {
+			input: [0, 1],
+			attack: 0.1,
+			release: 0.2,
+			curve: expCurve,
+			output: [10, 20]
+		};
+		// dt 0.05 -> factor 1 - exp(-0.5) -> envelope ~0.393469, squared curve, output mapped.
+		const first = resolveReactionSignal(shape, 1, 0.05, state);
+		const envelope = 1 - Math.exp(-0.5);
+		expect(state.envelope).toBeCloseTo(envelope, 10);
+		expect(first).toBeCloseTo(10 + envelope * envelope * 10, 8);
+	});
+
+	test('retired legacy fields are ignored by runtime evaluation', () => {
+		const legacy = {
+			signal: 'energy',
+			range: [0, 10],
+			to: [100, 200],
+			curve: 'exp',
+			smoothing: 0.1,
+			threshold: { on: 0.5, off: 0.2 }
+		} as unknown as ReactionSignalMap;
+		const state = createReactionSignalState();
+		expect(resolveReactionSignal(legacy, 0.4, 0.016, state)).toBeCloseTo(0.4, 8);
+		expect(resolveReactionSignal(legacy, 2, 0.016, state)).toBe(1);
+		expect(resolveReactionSignal(legacy, -1, 0.016, state)).toBe(0);
+		expect(state).toEqual({ envelope: 0 });
+	});
+
+	test('curves shape 0..1 monotonically and preserve formula values', () => {
+		for (const curve of [
+			DEFAULT_SIGNAL_CURVE,
+			expCurve,
+			logCurve,
+			normalizeSignalCurve({
+				points: [
+					{ x: 0, y: 0 },
+					{ x: 0.5, y: 0.4 },
+					{ x: 1, y: 1 }
+				],
+				segments: [{ curvature: 0.3 }, { curvature: -0.2 }]
+			})
+		]) {
+			expect(evaluateSignalCurve(curve, 0)).toBeCloseTo(0, 4);
+			expect(evaluateSignalCurve(curve, 1)).toBeCloseTo(1, 4);
+			expect(evaluateSignalCurve(curve, 0.5)).toBeGreaterThanOrEqual(0);
+			expect(evaluateSignalCurve(curve, 0.5)).toBeLessThanOrEqual(1);
+		}
+		expect(evaluateSignalCurve(expCurve, 0.5)).toBeLessThan(0.5);
+		expect(evaluateSignalCurve(logCurve, 0.5)).toBeGreaterThan(0.5);
+		expect(evaluateSignalCurve(expCurve, 0.25)).toBeCloseTo(0.0625, 8);
+		expect(evaluateSignalCurve(logCurve, 0.25)).toBeCloseTo(0.4375, 8);
+		// Malformed runtime curve normalises to linear.
+		expect(
+			resolveReactionSignal(
+				{ curve: 'exp' as unknown as SignalCurve },
+				0.25,
+				0.016,
+				createReactionSignalState()
+			)
+		).toBeCloseTo(0.25, 8);
 	});
 
 	test('attack and release follow a trigger pulse and clamp dt', () => {
 		const state = createReactionSignalState();
 		const shape: ReactionSignalMap = {
-			to: [0, 1],
+			output: [0, 1],
 			attack: 0.01,
 			release: 0.1,
-			curve: 'linear'
+			curve: DEFAULT_SIGNAL_CURVE
 		};
 		resolveReactionSignal(shape, 1, 0, state);
 		let value = 0;
@@ -370,46 +443,26 @@ describe('reactions', () => {
 		const clampedA = createReactionSignalState();
 		const clampedB = createReactionSignalState();
 		expect(
-			resolveReactionSignal({ attack: 0.1, release: 0.2, to: [0, 1] }, 1, 1, clampedA)
-		).toBe(resolveReactionSignal({ attack: 0.1, release: 0.2, to: [0, 1] }, 1, 0.25, clampedB));
+			resolveReactionSignal({ attack: 0.1, release: 0.2, output: [0, 1] }, 1, 1, clampedA)
+		).toBe(
+			resolveReactionSignal({ attack: 0.1, release: 0.2, output: [0, 1] }, 1, 0.25, clampedB)
+		);
 	});
 
-	test('smoothing is exponential and threshold has hysteresis', () => {
-		const state = createReactionSignalState();
-		const smooth: ReactionSignalMap = { to: [0, 1], smoothing: 0.1 };
-		const first = resolveReactionSignal(smooth, 1, 0.016, state);
-		expect(first).toBeGreaterThan(0);
-		expect(first).toBeLessThan(1);
-		const later = resolveReactionSignal(smooth, 1, 0.2, state);
-		expect(later).toBeGreaterThan(first);
-
-		const thresholded: ReactionSignalMap = { threshold: { on: 0.5, off: 0.2 }, to: [0, 1] };
-		const ts = createReactionSignalState();
-		expect(resolveReactionSignal(thresholded, 0.4, 0.016, ts)).toBe(0);
-		expect(resolveReactionSignal(thresholded, 0.6, 0.016, ts)).toBeCloseTo(0.6, 4);
-		expect(resolveReactionSignal(thresholded, 0.3, 0.016, ts)).toBeCloseTo(0.3, 4);
-		expect(resolveReactionSignal(thresholded, 0.1, 0.016, ts)).toBe(0);
-		expect(ts.initialized).toBe(true);
-	});
-
-	test('independent signal states isolate follower, smoothing and threshold', () => {
-		const shape: ReactionSignalMap = { threshold: 0.5, smoothing: 0.1, to: [0, 1] };
+	test('independent signal states isolate follower envelopes', () => {
+		const shape: ReactionSignalMap = { attack: 0.2, release: 0.2 };
 		const stateA = createReactionSignalState();
 		const stateB = createReactionSignalState();
 		const a = resolveReactionSignal(shape, 1, 0.05, stateA);
-		const b = resolveReactionSignal(shape, 0.2, 0.05, stateB);
+		const b = resolveReactionSignal(shape, 0, 0.05, stateB);
 		expect(a).toBeGreaterThan(0);
 		expect(b).toBe(0);
-		expect(stateA.smoothed).toBeGreaterThan(0);
-		expect(stateB.smoothed).toBe(0);
-		expect(stateA.above).toBe(true);
-		expect(stateB.above).toBe(false);
-		expect(stateA.initialized).toBe(true);
-		expect(stateB.initialized).toBe(true);
+		expect(stateA.envelope).toBeGreaterThan(0);
+		expect(stateB.envelope).toBe(0);
 	});
 
 	test('resolveReactionSignal accepts a ReactionSignal entry and never reads mode', () => {
-		const entry: ReactionSignal = { signal: 'energy', to: [0, 10] };
+		const entry: ReactionSignal = { signal: 'energy', output: [0, 10] };
 		expect(resolveReactionSignal(entry, 0.25, 0.016, createReactionSignalState())).toBeCloseTo(
 			2.5,
 			6
@@ -417,7 +470,7 @@ describe('reactions', () => {
 		const state = createReactionSignalState();
 		const withMode = {
 			signal: 'energy',
-			to: [0, 10],
+			output: [0, 10],
 			mode: 'add'
 		} as unknown as ReactionSignalMap;
 		expect(resolveReactionSignal(withMode, 0.25, 0.016, state)).toBeCloseTo(2.5, 6);
@@ -484,8 +537,8 @@ describe('reactions', () => {
 
 	test('resolveReaction composes multiple signals with add and multiply', () => {
 		const signals: ReactionSignal[] = [
-			{ signal: 'energy', to: 4 },
-			{ signal: 'beat', to: 6 }
+			{ signal: 'energy', output: [0, 4] },
+			{ signal: 'beat', output: [0, 6] }
 		];
 		expect(
 			resolveReaction({ signals, compose: 'add' }, [0.5, 0.5], 0.016, [
@@ -501,9 +554,9 @@ describe('reactions', () => {
 		).toBeCloseTo(6, 8);
 
 		const three: ReactionSignal[] = [
-			{ signal: 'energy', to: 4 },
-			{ signal: 'beat', to: 6 },
-			{ signal: 'onset', to: 10 }
+			{ signal: 'energy', output: [0, 4] },
+			{ signal: 'beat', output: [0, 6] },
+			{ signal: 'onset', output: [0, 10] }
 		];
 		expect(
 			resolveReaction({ signals: three, compose: 'add' }, [0.5, 0.5, 0.2], 0.016, [
@@ -535,8 +588,8 @@ describe('reactions', () => {
 		).toBe(0);
 
 		const signals: ReactionSignal[] = [
-			{ signal: 'energy', to: 4 },
-			{ signal: 'beat', to: 6 }
+			{ signal: 'energy', output: [0, 4] },
+			{ signal: 'beat', output: [0, 6] }
 		];
 		expect(
 			resolveReaction(
@@ -549,7 +602,7 @@ describe('reactions', () => {
 	});
 
 	test('resolveReaction handles missing raw values, missing states and duplicate entries', () => {
-		const one: ReactionSignal = { signal: 'energy', to: [2, 4] };
+		const one: ReactionSignal = { signal: 'energy', output: [2, 4] };
 		// Missing raw value is treated as 0 and then mapped through the entry (0 -> low 2).
 		expect(
 			resolveReaction({ signals: [one], compose: 'add' }, [], 0.016, [
@@ -567,37 +620,37 @@ describe('reactions', () => {
 		const state = createReactionSignalState();
 		expect(
 			resolveReaction(
-				{ signals: [one, { signal: 'beat', to: 100 }], compose: 'add' },
+				{ signals: [one, { signal: 'beat', output: [0, 100] }], compose: 'add' },
 				[0.5, 1],
 				0.016,
 				[state]
 			)
 		).toBeCloseTo(3, 8);
-		expect(state.initialized).toBe(true);
+		expect(state).toEqual({ envelope: 0 });
 		expect(resolveReaction({ signals: [one], compose: 'add' }, [0.5], 0.016, [])).toBe(0);
 		expect(resolveReaction({ signals: [one], compose: 'multiply' }, [0.5], 0.016, [])).toBe(1);
 
-		// Duplicate entries keep independent hysteresis states.
+		// Duplicate entries keep independent follower states.
 		const duplicate: ReactionSignal = {
 			signal: 'energy',
-			threshold: { on: 0.5, off: 0.2 },
-			to: [0, 1]
+			attack: 0.1,
+			release: 0.1,
+			output: [0, 1]
 		};
 		const signals = [duplicate, { ...duplicate }];
 		const states = [createReactionSignalState(), createReactionSignalState()];
 		const reaction = { signals, compose: 'add' as const };
-		expect(resolveReaction(reaction, [0.6, 0.4], 0.016, states)).toBeCloseTo(0.6, 8);
-		expect(states[0].above).toBe(true);
-		expect(states[1].above).toBe(false);
-		expect(resolveReaction(reaction, [0.4, 0.6], 0.016, states)).toBeCloseTo(1, 8);
-		expect(states[0].above).toBe(true);
-		expect(states[1].above).toBe(true);
+		const first = resolveReaction(reaction, [0.6, 0.4], 0.1, states);
+		expect(states[0].envelope).toBeGreaterThan(0);
+		expect(states[1].envelope).toBeGreaterThan(0);
+		expect(states[0].envelope).not.toBeCloseTo(states[1].envelope, 6);
+		expect(first).toBeGreaterThan(0);
 	});
 
 	test('resolveReaction sanitizes non-finite inputs, composes negative values and handles overflow', () => {
 		const mapped: ReactionSignal[] = [
-			{ signal: 'energy', to: [5, 10] },
-			{ signal: 'beat', to: [5, 10] }
+			{ signal: 'energy', output: [5, 10] },
+			{ signal: 'beat', output: [5, 10] }
 		];
 		expect(
 			resolveReaction(
@@ -617,8 +670,8 @@ describe('reactions', () => {
 		).toBeCloseTo(25, 8);
 
 		const negative: ReactionSignal[] = [
-			{ signal: 'energy', range: [0, 1], to: [-10, -2] },
-			{ signal: 'beat', to: 2 }
+			{ signal: 'energy', input: [0, 1], output: [-10, -2] },
+			{ signal: 'beat', output: [0, 2] }
 		];
 		expect(
 			resolveReaction({ signals: negative, compose: 'add' }, [0.5, 1], 0.016, [
@@ -634,8 +687,8 @@ describe('reactions', () => {
 		).toBeCloseTo(-12, 8);
 
 		const huge: ReactionSignal[] = [
-			{ signal: 'energy', to: 1e308 },
-			{ signal: 'beat', to: 1e308 }
+			{ signal: 'energy', output: [0, 1e308] },
+			{ signal: 'beat', output: [0, 1e308] }
 		];
 		expect(
 			resolveReaction({ signals: huge, compose: 'add' }, [1, 1], 0.016, [
@@ -653,14 +706,13 @@ describe('reactions', () => {
 
 	test('single-signal reactions match resolveReactionSignal for both compose identities', () => {
 		const shapes: ReactionSignalMap[] = [
-			{ to: [0, 10], attack: 0.05, release: 0.2 },
-			{ range: [0, 10], curve: 'exp', smoothing: 0.1 },
+			{ output: [0, 10], attack: 0.05, release: 0.2 },
+			{ input: [0, 10], curve: expCurve },
 			{
-				threshold: { on: 0.4, off: 0.2 },
-				to: [-2, 2],
+				output: [-2, 2],
 				attack: 0.01,
 				release: 0.1,
-				curve: 'ease'
+				curve: logCurve
 			},
 			{}
 		];
@@ -678,9 +730,7 @@ describe('reactions', () => {
 						[stateB]
 					);
 					expect(composed).toBeCloseTo(direct, 10);
-					expect(stateB.initialized).toBe(stateA.initialized);
 					expect(stateB.envelope).toBeCloseTo(stateA.envelope, 10);
-					expect(stateB.smoothed).toBeCloseTo(stateA.smoothed, 10);
 				}
 			}
 		}
@@ -688,7 +738,7 @@ describe('reactions', () => {
 		// resolveReaction never applies reaction-level mode itself.
 		const state = createReactionSignalState();
 		const withMode = {
-			signals: [{ signal: 'energy', to: 10 }],
+			signals: [{ signal: 'energy', output: [0, 10] }],
 			compose: 'add',
 			mode: 'add'
 		} as unknown as Pick<Reaction, 'signals' | 'compose'>;
@@ -697,9 +747,9 @@ describe('reactions', () => {
 
 	test('reordered signal inputs compose to the same result', () => {
 		const entries: ReactionSignal[] = [
-			{ signal: 'energy', to: [0, 0.1] },
-			{ signal: 'beat', to: [0, 0.2] },
-			{ signal: 'onset', to: [0, 0.3] }
+			{ signal: 'energy', output: [0, 0.1] },
+			{ signal: 'beat', output: [0, 0.2] },
+			{ signal: 'onset', output: [0, 0.3] }
 		];
 		const forward = resolveReaction({ signals: entries, compose: 'add' }, [1, 1, 1], 0.016, [
 			createReactionSignalState(),
@@ -764,10 +814,10 @@ describe('reactions', () => {
 		expect(signalRefKey(kick)).toBe('kickDrive');
 	});
 
-	test('createReactionSignalState returns a fresh zeroed state', () => {
+	test('createReactionSignalState returns a fresh zeroed state with only envelope', () => {
 		const a: ReactionSignalState = createReactionSignalState();
 		const b = createReactionSignalState();
-		expect(a).toEqual({ envelope: 0, smoothed: 0, above: false, initialized: false });
+		expect(a).toEqual({ envelope: 0 });
 		expect(a).not.toBe(b);
 	});
 });

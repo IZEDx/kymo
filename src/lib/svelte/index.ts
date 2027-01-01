@@ -3,7 +3,32 @@ export { default as Scene } from './Scene.svelte';
 export { default as Layer } from './Layer.svelte';
 export { default as Reaction } from './Reaction.svelte';
 export { default as Signal } from './Signal.svelte';
+export { default as CurveEditor } from './CurveEditor.svelte';
+export { default as CurvePreview } from './CurvePreview.svelte';
 export { default as WaveformSeeker } from './WaveformSeeker.svelte';
+export * from './curve-editor.js';
+export {
+	DEFAULT_SIGNAL_CURVE,
+	DEFAULT_SIGNAL_CURVE_BOUNDS,
+	SIGNAL_CURVE_CURVATURE_MAX,
+	SIGNAL_CURVE_CURVATURE_MIN,
+	SIGNAL_CURVE_ICON_VIEWBOX,
+	SIGNAL_CURVE_MAX_POINTS,
+	SIGNAL_CURVE_MIGRATION_TOLERANCE,
+	SIGNAL_CURVE_MIN_POINT_GAP,
+	SIGNAL_CURVE_PRESETS,
+	SIGNAL_MAPPING_VERSION,
+	buildSignalCurveIconPath,
+	evaluateSignalCurve,
+	getSignalCurvePreset,
+	listSignalCurvePresets,
+	migrateSignalMapping,
+	normalizeSignalCurve,
+	normalizeSignalCurveBounds,
+	serializeSignalMapping,
+	signalCurvesEqual
+} from '../core/index.js';
+export type { SignalCurvePreset } from '../core/index.js';
 export {
 	Video,
 	Image,

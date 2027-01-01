@@ -279,25 +279,25 @@ describe('Scene effects runtime and reactions', () => {
             id: 'bright-add-1',
             target: 'effects:brightness',
             mode: 'add',
-            signals: [{ signal: 'energy', to: 0.75 }]
+            signals: [{ signal: 'energy', output: [0, 0.75] }]
         });
         handle.addReaction({
             id: 'bright-add-2',
             target: 'effects:brightness',
             mode: 'add',
-            signals: [{ signal: 'energy', to: 0.75 }]
+            signals: [{ signal: 'energy', output: [0, 0.75] }]
         });
         handle.addReaction({
             id: 'sat-mul-1',
             target: 'effects:saturation',
             mode: 'multiply',
-            signals: [{ signal: 'energy', to: 0.5 }]
+            signals: [{ signal: 'energy', output: [0, 0.5] }]
         });
         handle.addReaction({
             id: 'sat-mul-2',
             target: 'effects:saturation',
             mode: 'multiply',
-            signals: [{ signal: 'energy', to: 0.5 }]
+            signals: [{ signal: 'energy', output: [0, 0.5] }]
         });
         scene.frame(1);
         expect(frame()?.effects.brightness).toBe(1);
@@ -310,13 +310,13 @@ describe('Scene effects runtime and reactions', () => {
             id: 'bright-replace',
             target: 'effects:brightness',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: [-5, -5] }]
+            signals: [{ signal: 'energy', output: [-5, -5] }]
         });
         handle.addReaction({
             id: 'sat-replace',
             target: 'effects:saturation',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: [9, 9] }]
+            signals: [{ signal: 'energy', output: [9, 9] }]
         });
         scene.frame(1.1);
         expect(frame()?.effects.brightness).toBe(-1);
@@ -329,13 +329,13 @@ describe('Scene effects runtime and reactions', () => {
             id: 'dynamic-bright',
             target: 'effects:brightness',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: [-0.5, 0.5] }]
+            signals: [{ signal: 'energy', output: [-0.5, 0.5] }]
         });
         handle.addReaction({
             id: 'dynamic-sat',
             target: 'effects:saturation',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: [0.5, 1.5] }]
+            signals: [{ signal: 'energy', output: [0.5, 1.5] }]
         });
         setSignal(0.5);
         scene.frame(1.2);
@@ -355,13 +355,13 @@ describe('Scene effects runtime and reactions', () => {
             id: 'blur',
             target: 'effects:blur',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: 500 }]
+            signals: [{ signal: 'energy', output: [0, 500] }]
         });
         handle.addReaction({
             id: 'hue',
             target: 'effects:hue',
             mode: 'replace',
-            signals: [{ signal: 'energy', to: 45 }]
+            signals: [{ signal: 'energy', output: [0, 45] }]
         });
         scene.frame(1.3);
         expect(frame()?.effects.blur).toBe(100);

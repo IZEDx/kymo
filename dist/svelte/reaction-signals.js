@@ -1,3 +1,4 @@
+import { normalizeSignalCurve } from '../core/signal-curve.js';
 /**
  * Create an empty order-preserving child signal registry. Entries are keyed by a stable symbol token; updating an
  * existing token keeps its original position in `entries()`, matching the `<Reaction>` child registration-order
@@ -21,25 +22,22 @@ export function createReactionSignalRegistry() {
         }
     };
 }
-/** Shallow snapshot of one signal entry including its array/tuple and threshold object fields. */
+/** Snapshot of one signal entry including its input/output pairs and normalised curve copy. */
 function snapshotSignalEntry(entry) {
     const copy = { ...entry };
-    if (Array.isArray(entry.range))
-        copy.range = [entry.range[0], entry.range[1]];
-    if (Array.isArray(entry.to))
-        copy.to = [entry.to[0], entry.to[1]];
-    if (Array.isArray(entry.curve))
-        copy.curve = [...entry.curve];
-    if (typeof entry.threshold === 'object' && entry.threshold !== null) {
-        copy.threshold = { ...entry.threshold };
-    }
+    if (Array.isArray(entry.input))
+        copy.input = [entry.input[0], entry.input[1]];
+    if (Array.isArray(entry.output))
+        copy.output = [entry.output[0], entry.output[1]];
+    if (entry.curve !== undefined)
+        copy.curve = normalizeSignalCurve(entry.curve);
     return copy;
 }
 /**
  * Build the concrete `signals` array for a `<Reaction>` from its optional `signals` prop and registered child
  * `<Signal>` entries: prop entries come first in array order, followed by child entries in registration order.
- * Returns a fresh array of shallow-cloned entries (including copied `range`/`to`/`curve` tuples and threshold
- * objects) so the result is an immutable registration snapshot independent of in-place mutation of the inputs.
+ * Returns a fresh array of cloned entries (including copied `input`/`output` bounds pairs and a normalised deep copy
+ * of `curve`) so the result is an immutable registration snapshot independent of in-place mutation of the inputs.
  * Neither input array is mutated; omitted/undefined `propSignals` contributes no entries.
  */
 export function combineReactionSignals(propSignals, childSignals) {

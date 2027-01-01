@@ -1,4 +1,6 @@
 import type { LfoSignalParams } from './lfo.js';
+import { type SignalCurve } from './signal-curve.js';
+export * from './signal-curve.js';
 /**
  * Parameters for the built-in `energy` signal: optional frequency bounds in Hz selecting the band range whose folded
  * band energy is averaged. When neither bound is a finite number the signal measures the analyzer's default-view
@@ -128,14 +130,6 @@ export type ReactionTarget = string | {
     property: string;
 };
 /**
- * Shaping curve applied to the normalised, thresholded, enveloped signal value before output mapping. Built-in
- * curves map `0..1` to `0..1`: `linear` is identity (default), `exp` is `x^2`, `log` is `1 - (1 - x)^2`, `ease` is
- * cubic smoothstep `x^2 * (3 - 2x)`, and `smoothstep` is the quintic `x^3 * (6x^2 - 15x + 10)`. A four-number tuple
- * `[x1, y1, x2, y2]` is a CSS-style cubic-bezier control set solved for input `x`; unknown string values fall back
- * to linear at runtime.
- */
-export type ReactionCurve = 'linear' | 'exp' | 'log' | 'ease' | 'smoothstep' | [number, number, number, number];
-/**
  * How a reaction combines its composed signal value with the layer's current base value: `'replace'` (default)
  * overrides it, `'add'` adds the composed value, and `'multiply'` multiplies the base by it. Non-finite operands are
  * treated as `0` by `applyReactionMode`; the scene clamps transform opacity to `0..1` and engine effects afterwards
@@ -150,28 +144,34 @@ export type ReactionMode = 'replace' | 'add' | 'multiply';
 export type ReactionCompose = 'add' | 'multiply';
 /**
  * Shaping parameters for one signal entry of a reaction, applied by `resolveReactionSignal` each frame. Processing
- * order is: threshold hysteresis, `range` remap/clamp to `0..1`, attack/release follower, smoothing, `curve`, then
- * `to` output mapping. Each signal entry keeps its own persistent state; the reaction's `compose` combines final
- * mapped outputs after `to` and its `mode` combines the composed value with the layer's base config. Use
- * `mode: 'multiply'` for relative pumps and `'add'` for offsets such as hue rotation.
+ * order is: finite raw signal → `input` bounds remap/clamp to `0..1` → attack/release follower (enabled when either
+ * `attack` or `release` is set) → `curve` evaluation → `output` bounds mapping. Each signal entry keeps its own
+ * persistent `ReactionSignalState` (`envelope`); the reaction's `compose` combines final mapped outputs after
+ * `output` and its `mode` combines the composed value with the layer's base config. Use `mode: 'multiply'` for
+ * relative pumps and `'add'` for offsets such as hue rotation. Legacy `range`, `to`, `smoothing`, `threshold` and
+ * string/tuple curves are retired from the runtime model; use `migrateSignalMapping` for old persisted data
+ * (`smoothing`/`threshold` are handled by QDD, not migrated by Kymo).
  */
 export type ReactionSignalMap = {
     /**
-     * Input value range remapped linearly to `0..1` before shaping. Default `[0, 1]`. Values outside the range clamp
-     * to `0` or `1`; a zero span maps everything to `0`. Non-finite bounds fall back to `0` and `1`.
+     * Input bounds remapped linearly to `0..1` before shaping, default `[0, 1]`. Values outside the bounds clamp to
+     * `0` or `1`; a zero span maps everything to `0`. Non-finite low falls back to `0` and non-finite high to `1`;
+     * reversed bounds are preserved and map decreasingly (`(raw - low) / (high - low)`). Renamed from legacy `range`.
      */
-    range?: [number, number];
-    /** Curve applied after envelope/smoothing to shape the normalised `0..1` value. Default `'linear'`. */
-    curve?: ReactionCurve;
+    input?: [number, number];
     /**
-     * Output mapping after the curve; optional, defaulting to `[0, 1]` (identity). When omitted, the curved normalised
-     * output passes through unchanged as `0..1` (equivalent to `to: [0, 1]`). A single number scales the curved
-     * `0..1` value by that number; a `[low, high]` pair maps `0..1` linearly into that range. Non-finite scalar falls
-     * back to `0`, non-finite `low` to `0`, and non-finite `high` to `low`; a non-finite result falls back to `0`.
-     * `range`, threshold, follower, smoothing and curve all run before `to`, and reaction `compose` combines final
-     * mapped outputs after `to`. The default is a neutral identity output mapping, not a hard binary gate.
+     * Curve applied after the envelope to shape the normalised `0..1` value, default `DEFAULT_SIGNAL_CURVE` (linear
+     * identity). Accepts arbitrary `SignalCurve` control points and curvature; unknown/malformed runtime values
+     * normalise to the linear fallback. No legacy string or cubic-bezier tuple values are accepted.
      */
-    to?: [number, number] | number;
+    curve?: SignalCurve;
+    /**
+     * Output bounds after the curve, default `[0, 1]` (identity). Maps the curved normalised value as
+     * `low + curved * (high - low)`. Non-finite low falls back to `0` and non-finite high to `low`; reversed bounds
+     * are preserved. Pair only (renamed from legacy `to`; scalar `to` is retired). `input`, follower, `curve` and
+     * `output` all run before reaction `compose` folds signal entries.
+     */
+    output?: [number, number];
     /**
      * Rising exponential follower time constant in seconds, used when the normalised input is above the current
      * envelope. `0` or omitted when the follower is active means instant rise. Setting either `attack` or `release`
@@ -185,29 +185,11 @@ export type ReactionSignalMap = {
      * signal entry.
      */
     release?: number;
-    /**
-     * Additional exponential smoothing time constant in seconds applied after attack/release. `0` or omitted
-     * disables smoothing and passes the envelope value through. Per-frame `dt` is clamped to `0..0.25` seconds; state
-     * persists across frames per signal entry.
-     */
-    smoothing?: number;
-    /**
-     * Gate with hysteresis that forces inactive input to `0` before range remapping. A number sets both on/off
-     * thresholds; an object uses `on` (default `0`) and `off` (defaults to `on`). The gate turns on when `raw >= on`
-     * and off when `raw <= off`; the first frame initialises it from `raw >= on`. State persists across frames per
-     * signal entry.
-     */
-    threshold?: number | {
-        /** Raw signal threshold at or above which the gate turns on. Non-finite falls back to `0`. */
-        on: number;
-        /** Raw signal threshold at or below which the gate turns off. Defaults to `on` when omitted or non-finite. */
-        off?: number;
-    };
 };
 /**
  * One signal entry in a reaction: a typed `SignalRef` plus its own shaping mapping (`ReactionSignalMap`). Each entry
- * has its own persistent follower, smoothing and threshold state while the reaction is registered, and duplicate
- * entries are allowed and independent.
+ * has its own persistent follower `envelope` state while the reaction is registered, and duplicate entries are
+ * allowed and independent.
  */
 export type ReactionSignal = ReactionSignalMap & {
     /** Signal read each pull via `analyzer.getSignal(signal)` and passed through this entry's mapping. */
@@ -216,7 +198,7 @@ export type ReactionSignal = ReactionSignalMap & {
 /**
  * A reaction binding one or more signals to one numeric target on a layer. Reactions are plain data consumed by
  * `Scene`, `<Reaction>` and `LayerHandle.addReaction`. Each signal entry maps independently through its shaping
- * mapping (including the optional `to` default `[0, 1]`), the reaction's `compose` folds the final mapped outputs,
+ * mapping (including the optional `output` default `[0, 1]`), the reaction's `compose` folds the final mapped outputs,
  * and the reaction-level `mode` combines that composed value with the layer's base value once. Multiple reactions on
  * a layer still compose sequentially over the layer's base config. An empty `signals` array is inert.
  */
@@ -229,7 +211,7 @@ export type Reaction = {
     target: ReactionTarget;
     /** How the composed signal value combines with the layer's base value; default `'replace'`; see `ReactionMode`. */
     mode?: ReactionMode;
-    /** How the reaction's signal outputs combine after `to`; default `'add'`; see `ReactionCompose`. */
+    /** How the reaction's signal outputs combine after `output`; default `'add'`; see `ReactionCompose`. */
     compose?: ReactionCompose;
     /** Ordered signal entries mapped independently and folded by `compose`; each entry keeps its own persistent state. An empty array is inert in `Scene`. */
     signals: ReactionSignal[];
@@ -243,18 +225,12 @@ export type ParsedTarget = {
 };
 /**
  * Persistent per-signal reaction state mutated by `resolveReactionSignal` across frames. One state object is kept per
- * signal entry of a live reaction by the scene, aligned with the reaction's signal list; values are unitless
- * normalised `0..1` states plus the threshold latch.
+ * signal entry of a live reaction by the scene, aligned with the reaction's signal list. Only the attack/release
+ * follower envelope remains; smoothing, threshold and initialisation state are retired.
  */
 export type ReactionSignalState = {
-    /** Attack/release follower output in `0..1`; used only while `attack` or `release` is configured. */
+    /** Attack/release follower output in `0..1`; starts at `0` and is used only while `attack` or `release` is configured. */
     envelope: number;
-    /** Exponential smoothing stage output in `0..1`; mirrors the input when smoothing is disabled. */
-    smoothed: number;
-    /** Hysteresis latch for `threshold`: true while the raw signal is in the active region. */
-    above: boolean;
-    /** True once at least one `resolveReactionSignal` step has run, initialising threshold behaviour. */
-    initialized: boolean;
 };
 /** Create a fresh zeroed `ReactionSignalState` for a new signal entry of a reaction instance. */
 export declare function createReactionSignalState(): ReactionSignalState;
@@ -277,12 +253,6 @@ export declare function writeNumericPath(root: unknown, path: string, value: num
  */
 export declare function parseReactionTarget(target: ReactionTarget): ParsedTarget;
 /**
- * Evaluate a reaction curve at normalised input `t` (clamped to `0..1`). Unknown or undefined curves act as
- * linear; four-number tuples are evaluated as cubic-bezier control points and may return values outside `0..1` if
- * the control `y` values do.
- */
-export declare function applyCurve(curve: ReactionCurve | undefined, t: number): number;
-/**
  * Combine a reaction's composed value with a layer's current base value using the reaction-level `mode`: `replace`
  * (or undefined) returns `mapped`, `add` returns `base + mapped`, and `multiply` returns `base * mapped`. Non-finite
  * operands are treated as `0`.
@@ -291,11 +261,12 @@ export declare function applyReactionMode(base: number, mapped: number, mode: Re
 /**
  * Advance one reaction signal entry and return its mapped output. `config` carries the entry's shaping fields (a
  * `ReactionSignalMap` or `ReactionSignal`); `rawSignal` is the current signal value; `dt` is seconds (clamped to
- * `0..0.25` internally). Shaping order is threshold hysteresis, `range` remap/clamp, attack/release follower,
- * smoothing, `curve`, then `to` output mapping. When `to` is omitted it defaults to `[0, 1]` (identity); explicit
- * scalar/tuple mappings and non-finite fallbacks follow the documented contract. The runtime mutates `state` in place
- * so a live scene allocates nothing per frame; non-finite signal/map values fall back to safe defaults and the result
- * is always finite. Never reads or applies `mode`.
+ * `0..0.25` internally). Shaping order is finite raw signal → `input` bounds remap/clamp → attack/release follower
+ * (when either field is defined, updating `state.envelope`) → `evaluateSignalCurve(curve, x)` → `output` bounds
+ * mapping. When `input`/`output` are omitted they default to `[0, 1]`; non-finite pair entries fall back per field
+ * and reversed bounds are preserved. Runtime fields `range`, `to`, `smoothing` and `threshold` are retired and
+ * ignored. The runtime mutates `state` in place so a live scene allocates nothing per frame; non-finite signal/map
+ * values fall back to safe defaults and the result is always finite. Never reads or applies `mode`.
  */
 export declare function resolveReactionSignal(config: ReactionSignalMap | ReactionSignal, rawSignal: number, dt: number, state: ReactionSignalState): number;
 /**
@@ -315,4 +286,3 @@ export declare function composeReactionValues(compose: ReactionCompose | undefin
  * reaction-level `mode` is never applied here (use `applyReactionMode` with the composed value).
  */
 export declare function resolveReaction(reaction: Pick<Reaction, 'signals' | 'compose'>, rawSignals: ArrayLike<number>, dt: number, states: readonly ReactionSignalState[]): number;
-export {};

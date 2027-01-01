@@ -299,8 +299,9 @@ export declare class Scene {
     removeLayer(id: string): void;
     /**
      * Attach a multi-signal {@link Reaction} targeting a layer's transform, effects, resolved paint or resolved params
-     * numeric leaf. Each signal entry maps independently (threshold → range → attack/release → smoothing → curve →
-     * optional `to` defaulting to `[0, 1]`), the reaction's `compose` folds the mapped outputs, and its `mode`
+     * numeric leaf. Each signal entry maps independently (optional `input` bounds defaulting to `[0, 1]` →
+     * attack/release follower → `curve` defaulting to linear → optional `output` pair defaulting to `[0, 1]`), the
+     * reaction's `compose` folds the mapped outputs, and its `mode`
      * combines the composed value with the layer's base value. The reaction, its parsed target, per-entry states and
      * raw-value buffer are snapshotted once at add so later in-place mutation of the caller's arrays or entries is not
      * observed; an empty `signals` array still registers normally but is inert during frame resolution. Assigns a

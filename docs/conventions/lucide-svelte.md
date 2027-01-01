@@ -22,7 +22,10 @@ owns the project's usage rules; do not copy generated icon SVG paths into the re
 - The demo and app chrome use `@lucide/svelte`, but `src/lib/**` (library components and the published package)
   never import Lucide or any icon package. Library-owned chrome such as the `<Scene debug>` panel renders small
   inline SVG icons instead, with `aria-hidden="true"` and accessible labels/state on the owning buttons; do not add
-  a wrapper icon component or copy third-party icon path catalogues.
+  a wrapper icon component or copy third-party icon path catalogues. Kymo's own `<CurvePreview>` (`kymo/svelte`)
+  deliberately mirrors Lucide's icon prop contract (`size`, `color`, `strokeWidth`, `absoluteStrokeWidth`, forwarded
+  SVG attributes, decorative `aria-hidden="true"` default) using pure `buildSignalCurveIconPath` data, so hosts can
+  treat curve previews like icons without `src/lib/**` importing Lucide.
 - Kymo's demo uses plain CSS rather than Tailwind. Size icons consistently through local CSS: `.player-icon` is
   `1rem` square (16px) with `flex-shrink: 0`, matching the compact 32px demo control buttons. Use a deliberate,
   fixed scale per control family rather than mixing arbitrary sizes at call sites, and do not set `width` and

@@ -1,10 +1,12 @@
 import type { Snippet } from 'svelte';
+import type { SVGAttributes } from 'svelte/elements';
 import type { PreAnalysis } from '../analysis/index.js';
 import type { EffectInput, LayerConfig, LayerRegistry, OrderId } from '../core/layer.js';
 import type { OutlineInput } from '../core/outline.js';
 import type { DebugOptions } from './debug.js';
 import type { Color, ColorInput, Gradient, Palette } from '../core/paint.js';
-import type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef } from '../core/reactions.js';
+import type { SignalCurve, SignalCurveBounds, SignalCurvePoint, SignalCurveSegment } from '../core/signal-curve.js';
+import type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef } from '../core/reactions.js';
 import type { Transform } from '../core/transform.js';
 import type { Analyzer, PlaybackClock } from '../core/analyzer.js';
 import type { Scene } from '../render/scene.js';
@@ -351,11 +353,11 @@ export type SceneProps = {
  * either the nearest enclosing `<Layer>` or an explicit layer id. Signals come from the optional `signals` array
  * prop and/or child `<Signal>` components; both combine into one ordered signal list (prop entries first in array
  * order, then mounted child entries in registration order). Each signal entry maps independently through its own
- * threshold/range/attack/release/smoothing/curve/`to` pipeline, the reaction-level `compose` folds the mapped outputs
+ * input/attack/release/curve/output pipeline, the reaction-level `compose` folds the mapped outputs
  * and the reaction-level `mode` combines the composed value with the layer's base value once. Omitted/empty signals
  * with no children register an inert reaction that writes no targets. Every prop and every signal entry is reactive:
  * any change to the reaction props, prop `signals` array/entries or a child `<Signal>` entry tears down and re-adds
- * the reaction, resetting all per-signal follower, smoothing and hysteresis state. Prop arrays and child entries are
+ * the reaction, resetting all per-signal follower envelope state. Prop arrays and child entries are
  * treated as immutable registration snapshots and in-place mutation is not tracked; replace the array/entry or use
  * Svelte `$state`. `<Reaction>` renders no DOM wrapper and only runs its `children` snippet.
  */
@@ -383,7 +385,7 @@ export type ReactionProps = {
      * `param:<dot.path>` (numeric leaf in layer params, for example `param:gain`). A string without a recognized
      * prefix is treated as a `param:` path. Object targets are used as-is without parsing. Unknown transform or
      * effects properties are ignored; paint path writes refresh resolved color LUTs. Changing `target` tears down
-     * and re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state.
+     * and re-adds the reaction, resetting all per-signal follower envelope state.
      */
     target: ReactionTarget;
     /**
@@ -399,7 +401,7 @@ export type ReactionProps = {
     /**
      * How the reaction's per-signal mapped outputs combine before `mode` is applied: `'add'` (default) sums them
      * with identity `0`, and `'multiply'` multiplies them with identity `1` (useful for gates). Composition happens
-     * after each entry's optional `to` mapping; unknown runtime values fall back to `'add'`. Both operations are
+     * after each entry's optional `output` mapping; unknown runtime values fall back to `'add'`. Both operations are
      * commutative, so signal order only affects floating-point association. Empty signals have the compose identity
      * but are inert in `Scene` and write no target. Reaction-level only; changing it tears down and re-adds the
      * reaction, resetting per-signal state.
@@ -409,13 +411,13 @@ export type ReactionProps = {
      * Optional ordered array of signal entries. Each entry has a typed `signal` (`SignalRef`: paramless built-ins
      * accept shorthand strings such as `'energy'`/`'onset'` or `{ name }` objects; `energy` accepts optional
      * `params: { minHz?, maxHz? }` frequency bounds in Hz; custom registered signals use `customSignal(name)` or a
-     * declaration-merged `SignalParamsMap` name) plus its own shaping mapping (`range`, `curve`, optional `to`
-     * defaulting to `[0, 1]`, `attack`, `release`, `smoothing`, `threshold`). Duplicate entries are allowed and
+     * declaration-merged `SignalParamsMap` name) plus its own shaping mapping (`input`, `curve`, optional `output`
+     * defaulting to `[0, 1]`, `attack`, `release`). Duplicate entries are allowed and
      * independent with separate persistent state. Prop entries come first in array order, followed by mounted child
      * `<Signal>` entries in registration order; omitted/undefined or empty with no children is allowed and leaves an
      * inert reaction that writes no target. Treated as an immutable snapshot at registration and in-place array or
      * entry mutation is not tracked: replace the array/entry or use `$state`. Any change to the array or an entry
-     * tears down and re-adds the reaction, resetting all per-signal follower/smoothing/hysteresis state. Use this
+     * tears down and re-adds the reaction, resetting all per-signal follower envelope state. Use this
      * array prop when deterministic reorderable ordering matters.
      */
     signals?: ReactionSignal[];
@@ -438,7 +440,7 @@ export type ReactionProps = {
  * accepted here. `<Signal>` renders no DOM and must be used inside an ancestor `<Reaction>`; calling it outside a
  * reaction context throws a clear initialization error. It registers a stable per-child token with the nearest
  * reaction and keeps its entry reactive to every prop: any prop change updates the entry and tears down/re-adds the
- * parent reaction, resetting all per-signal follower/smoothing/hysteresis state. Registration is client-side
+ * parent reaction, resetting all per-signal follower envelope state. Registration is client-side
  * effect/context driven; SSR emits nothing, and unmount teardown unregisters the token safely. Child entry order is
  * registration order (after parent `signals` prop entries).
  */
@@ -456,24 +458,23 @@ export type SignalProps = {
      */
     signal: SignalRef;
     /**
-     * Output mapping applied after curve shaping; optional and defaults to `[0, 1]` (identity on the curved
-     * normalized value when omitted, equivalent to `to: [0, 1]`). A `[low, high]` tuple maps the `0..1` curved
-     * value to `low + t * (high - low)`; a single number maps it to `t * number`. Non-finite scalar falls back to
-     * `0`, non-finite `low` to `0`, non-finite `high` to `low`, and a non-finite result to `0`. Runs after
-     * threshold, range, attack/release, smoothing and curve; reaction `compose` combines final mapped outputs after
-     * `to`. The default is a neutral identity output mapping, not a hard binary gate.
+     * Output bounds applied after the curve; optional pair defaulting to `[0, 1]` (identity on the curved normalised
+     * value when omitted). Maps the `0..1` curved value as `low + curved * (high - low)`. Non-finite `low` falls back
+     * to `0`, non-finite `high` to `low`, reversed bounds are preserved, and a non-finite result falls back to `0`.
+     * Pair only; legacy scalar `to` is retired. Runs after input, attack/release and curve; reaction `compose`
+     * combines final mapped outputs after `output`.
      */
-    to?: ReactionSignalMap['to'];
+    output?: ReactionSignalMap['output'];
     /**
-     * Input signal range remapped linearly to `0..1` before attack/release, smoothing, curve and `to`. Defaults to
-     * `[0, 1]`; values outside the range clamp to `0` or `1`, a zero-width range maps to `0`, and non-finite bounds
-     * fall back to `0`/`1`.
+     * Input bounds remapped linearly to `0..1` before attack/release, curve and output; optional pair defaulting to
+     * `[0, 1]`. Values outside the bounds clamp to `0` or `1`, a zero-width pair maps to `0`, non-finite low/high fall
+     * back to `0`/`1`, and reversed bounds are preserved. Renamed from legacy `range`.
      */
-    range?: ReactionSignalMap['range'];
+    input?: ReactionSignalMap['input'];
     /**
-     * Output shaping curve applied after smoothing and before `to`: `'linear'` (default, identity), `'exp'` (x²),
-     * `'log'` (1 - (1 - x)²), `'ease'` (smoothstep x²(3 - 2x)), `'smoothstep'` (x³(6x² - 15x + 10)), or a
-     * cubic-bezier 4-tuple `[x1, y1, x2, y2]`; unknown runtime string values fall back to linear.
+     * Shaping curve applied after the envelope and before output: any `SignalCurve` control-point/curvature value
+     * (default `DEFAULT_SIGNAL_CURVE`, linear identity); malformed runtime values normalise to linear. Legacy strings
+     * and cubic-bezier tuples are retired; migrate old data with `migrateSignalMapping`.
      */
     curve?: ReactionSignalMap['curve'];
     /**
@@ -490,21 +491,61 @@ export type SignalProps = {
      * reaction re-registers.
      */
     release?: ReactionSignalMap['release'];
-    /**
-     * Additional exponential smoothing time constant in seconds (tau) applied after the follower:
-     * `1 - exp(-dt/smoothing)` per frame. `0`/omitted disables smoothing and passes the envelope through.
-     * Per-entry state persists across frames until the reaction re-registers.
-     */
-    smoothing?: ReactionSignalMap['smoothing'];
-    /**
-     * Optional gate with hysteresis applied before range remapping: a number sets both thresholds, an object uses
-     * `{ on, off }` (`off` defaults to `on` when omitted/non-finite, `on` falls back to `0` when non-finite). Turns
-     * on when the raw signal is `>= on` and off when `<= off`; inactive frames feed `0` into range/follower/
-     * smoothing/curve/`to`. Initialized from the first frame; omitted disables gating. Per-entry latch state
-     * persists across frames until the reaction re-registers.
-     */
-    threshold?: ReactionSignalMap['threshold'];
 };
+/**
+ * Props for the standalone `<CurveEditor>` component, a compact controlled curve editor with only the plot and its
+ * X (bottom) and Y (right) axis rulers. `curve` and `bounds` are controlled props; pointer drags and keyboard edits
+ * call `onchange`/`onboundschange` with normalised copies. During an active pointer drag or bound scrub an internal
+ * draft renders immediately and emits live; on release the draft waits for the parent's props and is discarded if
+ * the parent does not update. Double-click empty space adds a point, double-click a point deletes it, drag moves
+ * points, bend-handle drag changes segment curvature and ruler bound controls edit bounds when `editableBounds` is
+ * true. No heading, preset row, probe or extra chrome is rendered; `label`/`description` are accessibility-only.
+ */
+export type CurveEditorProps = {
+    /** Required controlled `SignalCurve`; malformed values normalise to the linear preset for display/editing. */
+    curve: SignalCurve;
+    /** Optional controlled bounds pair, default `DEFAULT_SIGNAL_CURVE_BOUNDS`; inverted pairs are preserved as-is. */
+    bounds?: SignalCurveBounds;
+    /**
+     * When true (and `onboundschange` is supplied) rulers become editable numeric fields with drag-scrub, typing
+     * commit/revert and arrow steps; when false (default) rulers are display-only non-focusable labels.
+     */
+    editableBounds?: boolean;
+    /** When true removes tab stops, ignores pointer/keyboard edits and shows default cursors; default `false`. */
+    disabled?: boolean;
+    /** When true draws a subtle normalised grid inside the plot; default `true`. */
+    showGrid?: boolean;
+    /** Accessible name for the plot group; default `'Signal curve'`. */
+    label?: string;
+    /** Optional accessible help text referenced by `aria-describedby`. */
+    description?: string;
+    /** Additional CSS class appended to the root `.kymo-curve-editor`. */
+    class?: string;
+    /** Inline CSS style applied to the root element (for overriding `--kymo-curve-*` custom properties). */
+    style?: string;
+    /** Required callback invoked with a normalised curve copy whenever an edit is emitted (live during drags). */
+    onchange: (curve: SignalCurve) => void;
+    /** Optional callback for bound commits/scrubs; required in practice for `editableBounds` edits to apply. */
+    onboundschange?: (bounds: SignalCurveBounds) => void;
+};
+/**
+ * Props for the `<CurvePreview>` inline SVG component that renders any `SignalCurve` as a Lucide-style icon. Mirrors
+ * `@lucide/svelte` icon props (`size`, `color`, `strokeWidth`, `absoluteStrokeWidth`, forwarded SVG attributes,
+ * decorative `aria-hidden="true"` by default) without importing an icon package.
+ */
+export type CurvePreviewProps = Omit<SVGAttributes<SVGSVGElement>, 'viewBox' | 'width' | 'height' | 'fill' | 'stroke' | 'stroke-width' | 'stroke-linecap' | 'stroke-linejoin'> & {
+    /** Required curve to preview; normalised with `normalizeSignalCurve` (malformed input renders linear). */
+    curve: SignalCurve;
+    /** Icon width and height; default `24`. Accepts CSS size strings for `width`/`height` attributes. */
+    size?: number | string;
+    /** Stroke colour; default `'currentColor'`. */
+    color?: string;
+    /** Stroke width; default `2`. */
+    strokeWidth?: number | string;
+    /** When true scales stroke width by `24 / size` for finite positive numeric/numeric-string sizes; default `false`. */
+    absoluteStrokeWidth?: boolean;
+};
+export type { SignalCurve, SignalCurveBounds, SignalCurvePoint, SignalCurveSegment };
 /**
  * How `<WaveformSeeker>` renders the buffered zone (`buffered` prop):
  * - `'none'`: no buffered indication anywhere (including the fallback bar).
@@ -683,7 +724,7 @@ export type { DebugCorner, DebugOptions, DebugRowKey, DebugRows, NormalizedDebug
 export type { OutlineInput, OutlineOptions, OutlinePoint, OutlinePrimitive, OutlineScope, OutlineStyle, ResolvedOutline, LayerOutlineGeometry } from '../core/outline.js';
 export type { SnapGuide, SnapGuideAxis, SnapGuideSource, SnapGuideTarget, SnapProposalResult } from '../core/manipulation.js';
 export type { LayerHit, LayerInteractionEvent, LayerPoint, LayerPointerEvent, LayerPointerEventType, ResolvedView3D, View3DAngle, View3DOptions, View3DRotateBaseButton, View3DRotateButton, View3DRotateModifier, ParsedView3DRotateButton } from '../render/view3d.js';
-export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
+export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from '../render/layers/spectrum.js';
 export type { RadialStyle, RadialPaint, ResolvedRadialPaint, RadialParams, RadialView } from '../render/layers/radial.js';
 export type { OscilloscopeStyle, OscilloscopePaint, ResolvedOscilloscopePaint, OscilloscopeParams, OscilloscopeTriggerDirection, OscilloscopeTriggerParams, OscilloscopeView } from '../render/layers/oscilloscope.js';

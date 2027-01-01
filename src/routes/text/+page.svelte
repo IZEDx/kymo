@@ -31,7 +31,7 @@
 					<Reaction
 						target="transform:scale"
 						mode="multiply"
-						signals={[{ signal: 'energy', to: [1, 1.08], smoothing: 0.15 }]}
+						signals={[{ signal: 'energy', output: [1, 1.08] }]}
 					/>
 				</Text>
 				<Text

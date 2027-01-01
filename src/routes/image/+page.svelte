@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
+	import { getSignalCurvePreset } from '#lib/index.js';
 	import { Image, Reaction, Scene, useMediaAnalyzer } from '#lib/svelte/index.js';
 	import { getDemoAudio } from '../demo-audio-context.js';
 	import { getDemoPlayer } from '../demo-player-context.js';
 	import { getDemoAudioContext } from '../demo-audio-source.js';
 
+	const easeCurve = getSignalCurvePreset('ease')!.curve;
 	const audio = getDemoAudio();
 	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
@@ -56,10 +58,10 @@
 						signals={[
 							{
 								signal: 'beat',
-								to: [1, 1.06],
+								output: [1, 1.06],
 								attack: 0.004,
 								release: 0.24,
-								curve: 'ease'
+								curve: easeCurve
 							}
 						]}
 					/>
