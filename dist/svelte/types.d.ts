@@ -319,7 +319,8 @@ export type SceneProps = {
     /**
      * High-level layer move gesture callback (body drags; subscribes the engine move stream only while provided).
      * Receives `LayerInteractionEvent` with start/change/end/cancel phases, 5 CSS px slop, press hit snapshot,
-     * start placement and proposed box including soft scene-edge snapping, plus `locked`. Kymo never mutates.
+     * start placement, proposed box including soft scene start/centre/end-line snapping, active `guides`, plus
+     * `locked`. Kymo never mutates.
      */
     onlayermove?: (event: LayerInteractionEvent) => void;
     /**
@@ -679,7 +680,8 @@ export type MediaAnalyzerBinding = {
 };
 export type { LayerConfig, OrderId };
 export type { DebugCorner, DebugOptions, DebugRowKey, DebugRows, NormalizedDebugOptions } from './debug.js';
-export type { OutlineInput, OutlineOptions, OutlinePoint, OutlinePrimitive, OutlineStyle, ResolvedOutline, LayerOutlineGeometry } from '../core/outline.js';
+export type { OutlineInput, OutlineOptions, OutlinePoint, OutlinePrimitive, OutlineScope, OutlineStyle, ResolvedOutline, LayerOutlineGeometry } from '../core/outline.js';
+export type { SnapGuide, SnapGuideAxis, SnapGuideSource, SnapGuideTarget, SnapProposalResult } from '../core/manipulation.js';
 export type { LayerHit, LayerInteractionEvent, LayerPoint, LayerPointerEvent, LayerPointerEventType, ResolvedView3D, View3DAngle, View3DOptions, View3DRotateBaseButton, View3DRotateButton, View3DRotateModifier, ParsedView3DRotateButton } from '../render/view3d.js';
 export type { BuiltinSignalName, CustomSignalRef, EnergySignalParams, ReactionCompose, ReactionCurve, ReactionMode, ReactionSignal, ReactionSignalMap, ReactionSignalState, ReactionTarget, SignalName, SignalParamsMap, SignalRef };
 export type { SpectrumStyle, SpectrumPaint, ResolvedSpectrumPaint, SpectrumParams, SpectrumView } from '../render/layers/spectrum.js';

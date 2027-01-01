@@ -387,9 +387,10 @@
 	<canvas bind:this={canvas} class="kymo-canvas" aria-label="Kymo visualizer"></canvas>
 	{#if outlinePrimitives.length > 0}
 		<svg class="kymo-outline-overlay" aria-hidden="true" focusable="false">
-			{#each outlinePrimitives as primitive (primitive.layerId)}
+			{#each outlinePrimitives as primitive (`${primitive.scope}:${primitive.layerId}`)}
 				<path
 					data-layer-id={primitive.layerId}
+					data-outline-scope={primitive.scope}
 					data-outline-style={primitive.style}
 					d={primitive.d}
 					fill="none"

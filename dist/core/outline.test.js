@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { color, gradient, resolveColor } from './paint.js';
-import { DEFAULT_OUTLINE_COLOR, DEFAULT_OUTLINE_STYLE, DEFAULT_OUTLINE_THICKNESS, OUTLINE_THICKNESS_MAX, OUTLINE_THICKNESS_MIN, buildOutlinePrimitive, buildOutlinePrimitives, normalizeOutline, outlineBoxCorners, outlineDashArray, outlineQuadCornersPath, outlineQuadPath } from './outline.js';
+import { DEFAULT_OUTLINE_COLOR, DEFAULT_OUTLINE_STYLE, DEFAULT_OUTLINE_THICKNESS, OUTLINE_THICKNESS_MAX, OUTLINE_THICKNESS_MIN, SCENE_OUTLINE_ALPHA_FACTOR, buildOutlinePrimitive, buildOutlinePrimitives, muteOutlineColor, normalizeOutline, outlineBoxCorners, outlineDashArray, outlineQuadCornersPath, outlineQuadPath, outlineSceneCorners } from './outline.js';
 describe('normalizeOutline', () => {
     test('disabled inputs resolve to null', () => {
         expect(normalizeOutline(false)).toBeNull();
@@ -163,5 +163,60 @@ describe('outline geometry helpers', () => {
         expect(corners.d).not.toContain('Z');
         expect(buildOutlinePrimitives([geometry])).toHaveLength(1);
         expect(buildOutlinePrimitives([])).toEqual([]);
+    });
+    test('scene outline helpers build the axis-aligned scene frame and a muted stroke', () => {
+        expect(outlineSceneCorners(320, 180)).toEqual([
+            { x: 0, y: 0 },
+            { x: 320, y: 0 },
+            { x: 320, y: 180 },
+            { x: 0, y: 180 }
+        ]);
+        expect(outlineSceneCorners(Number.NaN, -5)).toEqual([
+            { x: 0, y: 0 },
+            { x: 0, y: 0 },
+            { x: 0, y: 0 },
+            { x: 0, y: 0 }
+        ]);
+        expect(SCENE_OUTLINE_ALPHA_FACTOR).toBe(0.4);
+        // White desaturates halfway toward its luminance and keeps 40% alpha.
+        expect(muteOutlineColor('rgba(244, 246, 255, 1.000)')).toBe('rgba(245, 246, 251, 0.400)');
+        // Red blends halfway to its luminance (54) and reduces alpha.
+        expect(muteOutlineColor('rgba(255, 0, 0, 1.000)')).toBe('rgba(155, 27, 27, 0.400)');
+        // Existing translucent alpha multiplies by the factor; non-rgba strings pass through.
+        expect(muteOutlineColor('rgba(0, 255, 0, 0.5)')).toBe('rgba(91, 219, 91, 0.200)');
+        expect(muteOutlineColor('currentColor')).toBe('currentColor');
+    });
+    test('buildOutlinePrimitive carries layer/scene scope and scene corners use the same style', () => {
+        const base = {
+            layerId: 'shape-1',
+            type: 'shape',
+            centerX: 160,
+            centerY: 90,
+            width: 320,
+            height: 180,
+            rotation: 0,
+            corners: outlineSceneCorners(320, 180),
+            style: 'corners',
+            thickness: 4,
+            color: 'rgba(245, 245, 245, 0.400)',
+            resizeCursor: false
+        };
+        const layerPrimitive = buildOutlinePrimitive(base);
+        expect(layerPrimitive.scope).toBe('layer');
+        const scenePrimitive = buildOutlinePrimitive({ ...base, scope: 'scene' });
+        expect(scenePrimitive).toMatchObject({
+            scope: 'scene',
+            layerId: 'shape-1',
+            style: 'corners',
+            thickness: 4,
+            dashArray: null,
+            color: 'rgba(245, 245, 245, 0.400)'
+        });
+        expect(scenePrimitive.d.match(/M /g)).toHaveLength(4);
+        const dottedScene = buildOutlinePrimitive({ ...base, scope: 'scene', style: 'dotted' });
+        expect(dottedScene.scope).toBe('scene');
+        expect(dottedScene.dashArray).toBe('2.4 7.2');
+        expect(dottedScene.lineCap).toBe('round');
+        expect(buildOutlinePrimitives([{ ...base, scope: 'scene' }])[0]?.scope).toBe('scene');
     });
 });

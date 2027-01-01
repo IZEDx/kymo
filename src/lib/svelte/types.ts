@@ -346,7 +346,8 @@ export type SceneProps = {
 	/**
 	 * High-level layer move gesture callback (body drags; subscribes the engine move stream only while provided).
 	 * Receives `LayerInteractionEvent` with start/change/end/cancel phases, 5 CSS px slop, press hit snapshot,
-	 * start placement and proposed box including soft scene-edge snapping, plus `locked`. Kymo never mutates.
+	 * start placement, proposed box including soft scene start/centre/end-line snapping, active `guides`, plus
+	 * `locked`. Kymo never mutates.
 	 */
 	onlayermove?: (event: LayerInteractionEvent) => void;
 	/**
@@ -726,10 +727,18 @@ export type {
 	OutlineOptions,
 	OutlinePoint,
 	OutlinePrimitive,
+	OutlineScope,
 	OutlineStyle,
 	ResolvedOutline,
 	LayerOutlineGeometry
 } from '../core/outline.js';
+export type {
+	SnapGuide,
+	SnapGuideAxis,
+	SnapGuideSource,
+	SnapGuideTarget,
+	SnapProposalResult
+} from '../core/manipulation.js';
 export type {
 	LayerHit,
 	LayerInteractionEvent,

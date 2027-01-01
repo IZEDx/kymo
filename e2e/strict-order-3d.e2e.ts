@@ -844,15 +844,19 @@ test.describe('Strict render order and debug 3D layers', () => {
 		await expect(layersButton).toHaveAttribute('aria-pressed', 'true');
 		expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe('true');
 		await expect(overlay).toBeVisible();
-		await expect(overlay.locator('[data-layer-id="outline-solid"]')).toHaveCount(1);
+		await expect(
+			overlay.locator('[data-outline-scope="layer"][data-layer-id="outline-solid"]')
+		).toHaveCount(1);
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(3);
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'true');
 
-		// Collapse: button hidden, flat rendering restored, stored preference kept.
+		// Collapse: button hidden, flat rendering restored, stored preference kept; scene bounds hide in flat mode.
 		await panel.getByText('Debug', { exact: true }).click();
 		await expect(panel).toHaveAttribute('data-collapsed', 'true');
 		await expect(layersButton).toHaveCount(0);
 		expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).toBe('true');
 		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(0);
 		await expect(sceneRoot).toHaveAttribute('data-debug-3d', 'false');
 
 		// Expand: stored on preference re-enables the 3D view automatically.

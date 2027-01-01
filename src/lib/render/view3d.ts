@@ -2,7 +2,8 @@ import type {
 	HitRegion,
 	LayerInteractionKind,
 	LayerInteractionPhase,
-	ProposedBox
+	ProposedBox,
+	SnapGuide
 } from '../core/manipulation.js';
 
 // 3D view configuration, projection/camera constants and pure pointer/hit-test helpers shared by the render
@@ -315,8 +316,10 @@ export type LayerPointerEvent = {
 /**
  * High-level layer manipulation event payload emitted by `Scene.subscribeLayerMove`/`subscribeLayerResize` and
  * forwarded by `<Scene onlayermove onlayerresize>`. `hit` is the press hit snapshot; `start` is the pre-gesture
- * placement snapshot; `box` is the current proposed placement including soft scene-edge snapping. `locked` is true
- * for locked-dimension layers (`box` then carries `size` instead of `width`/`height`). Kymo never mutates transforms.
+ * placement snapshot; `box` is the current proposed placement including soft scene start/centre/end-line snapping;
+ * `guides` lists the active snapped scene lines (`[]` when none; `start`/`change`/`end` carry the guides of that
+ * proposal and `cancel` carries the last known guides of the cancelled gesture). `locked` is true for
+ * locked-dimension layers (`box` then carries `size` instead of `width`/`height`). Kymo never mutates transforms.
  */
 export type LayerInteractionEvent = {
 	/** Which event stream produced this payload: body drag `move` or edge/corner drag `resize`. */
@@ -341,6 +344,8 @@ export type LayerInteractionEvent = {
 	start: ProposedBox;
 	/** Proposed placement for the current pointer including snapping. */
 	box: ProposedBox;
+	/** Active scene snap guides for this proposal (`[]` when nothing snapped or snapping is disabled). */
+	guides: SnapGuide[];
 	/** True when the layer uses locked-dimension square sizing (`size` box). */
 	locked: boolean;
 };

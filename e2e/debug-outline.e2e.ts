@@ -324,6 +324,8 @@ test.describe('Scene debug panel and outline overlays', () => {
 		// Solid border on the shape layer.
 		const solid = overlay.locator('[data-layer-id="outline-solid"]');
 		await expect(solid).toHaveCount(1);
+		await expect(solid).toHaveAttribute('data-outline-scope', 'layer');
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(0);
 		await expect(solid).toHaveAttribute('data-outline-style', 'solid');
 		await expect(solid).toHaveAttribute('stroke-width', '3');
 		await expect(solid).not.toHaveAttribute('stroke-dasharray', /.+/);
@@ -435,6 +437,7 @@ test.describe('Scene debug panel and outline overlays', () => {
 		expect(enabledMarkup).toContain('—');
 		expect(enabledMarkup).toContain('--kymo-debug-offset-y: 12px');
 		expect(enabledMarkup).not.toContain('kymo-outline-overlay');
+		expect(enabledMarkup).not.toContain('data-outline-scope');
 		const anchors = [...enabledMarkup.matchAll(/<span\b[^>]*class="kymo-layer-anchor"[^>]*>/g)];
 		expect(anchors).toHaveLength(1);
 		expect(anchors[0]?.[0]).toContain('hidden');

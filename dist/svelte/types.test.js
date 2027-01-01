@@ -496,6 +496,7 @@ describe('View3D and layer pointer types', () => {
             hit,
             start: { anchor: 'topLeft', x: 0, y: 0, width: 10, height: 10 },
             box: { anchor: 'topLeft', x: 0, y: 0, width: 12, height: 12 },
+            guides: [{ axis: 'x', position: 500, target: 'center', source: 'end' }],
             locked: false
         };
         const lockedEvent = {

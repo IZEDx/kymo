@@ -7,17 +7,21 @@ import {
 	hitRegionCursor,
 	hitRegionFromHit,
 	proposeMove,
+	proposeMoveWithGuides,
 	proposeResize,
+	proposeResizeWithGuides,
 	resolveProposedBox,
 	snapProposedBox,
+	snapProposedBoxWithGuides,
 	type HitCorners,
 	type ProposalGeometry,
 	type ProposedBox,
 	type ProposedFreeBox,
 	type ProposedLockedBox,
-	type ScenePoint
+	type ScenePoint,
+	type SnapGuide
 } from './manipulation.js';
-import { resolveTransform } from './transform.js';
+import { anchorPoint, resolveTransform, type Anchor } from './transform.js';
 
 const scene = { width: 1000, height: 500 };
 
@@ -436,13 +440,15 @@ describe('resize proposals', () => {
 			to: { x: 630, y: 250 },
 			snap: false
 		}) as ProposedFreeBox;
-		expect(centerResized).toMatchObject({ x: 15, y: 0, width: 230, height: 100 });
+		// Centre column: width delta doubles the pointer delta and the centre pivot stays fixed.
+		expect(centerResized).toMatchObject({ x: 0, y: 0, width: 260, height: 100 });
 		const resolved = resolveTransform(centerResized, scene);
-		expect(resolved.x).toBe(400);
+		expect(resolved.x).toBe(370);
+		expect(resolved.centerX).toBe(500);
 		expect(resolved.x + resolved.width).toBe(630);
 	});
 
-	test('rotated resize works in local axes and keeps the opposite edge fixed', () => {
+	test('rotated resize works in local axes and keeps the centre pivot fixed', () => {
 		const box: ProposedFreeBox = {
 			anchor: 'center',
 			x: 0,
@@ -460,10 +466,10 @@ describe('resize proposals', () => {
 			to: { x: 570, y: 250 },
 			snap: false
 		}) as ProposedFreeBox;
-		expect(resized).toMatchObject({ x: 10, y: 0, width: 200, height: 120 });
+		// Centre row: height doubles the local delta; centre anchor keeps the centre fixed.
+		expect(resized).toMatchObject({ x: 0, y: 0, width: 200, height: 140 });
 		const resolved = resolveTransform({ ...resized, rotation: 90 }, scene);
-		// Opposite (local bottom) edge stays on the same scene line: center - R90*(0, h/2).
-		expect(resolved.centerX + resolved.height / 2).toBeCloseTo(510 + 60, 6);
+		expect(resolved.centerX).toBe(500);
 		expect(resolved.centerY).toBe(250);
 	});
 
@@ -488,8 +494,8 @@ describe('resize proposals', () => {
 			to: { x: 200 + screenDelta.x, y: 100 + screenDelta.y },
 			snap: false
 		}) as ProposedFreeBox;
-		expect(resized.width as number).toBeCloseTo(240, 6);
-		expect(resized.x as number).toBeCloseTo(20, 6);
+		expect(resized.width as number).toBeCloseTo(280, 6);
+		expect(resized.x as number).toBeCloseTo(0, 6);
 		expect(resized.y as number).toBeCloseTo(0, 6);
 	});
 
@@ -587,11 +593,14 @@ describe('resize proposals', () => {
 			to: { x: 650, y: 250 },
 			snap: false
 		}) as ProposedLockedBox;
-		expect(centerRight).toEqual({ anchor: 'center', x: 25, y: 0, size: 250 });
+		// Centre column doubles the pointer delta (200 + 2 * 50 = 300) around the fixed centre.
+		expect(centerRight).toEqual({ anchor: 'center', x: 0, y: 0, size: 300 });
 		const resolvedCenter = resolveTransform(centerRight, scene, { lockedDimensions: true });
-		expect(resolvedCenter.x).toBeCloseTo(400, 6);
-		expect(resolvedCenter.y).toBeCloseTo(125, 6);
-		expect(resolvedCenter.width).toBeCloseTo(250, 6);
+		expect(resolvedCenter.x).toBeCloseTo(350, 6);
+		expect(resolvedCenter.y).toBeCloseTo(100, 6);
+		expect(resolvedCenter.width).toBeCloseTo(300, 6);
+		expect(resolvedCenter.centerX).toBeCloseTo(500, 6);
+		expect(resolvedCenter.centerY).toBeCloseTo(250, 6);
 
 		const nw = proposeResize({
 			box: locked,
@@ -615,8 +624,8 @@ describe('resize proposals', () => {
 			to: { x: 650, y: 250 },
 			snap: false
 		}) as ProposedLockedBox;
-		// 50% of min(1000, 500) = 250px; +25px -> 275px -> 55%.
-		expect(percentResized.size).toBe('55%');
+		// 50% of min(1000, 500) = 250px; centre anchor doubles +25px -> 300px -> 60%.
+		expect(percentResized.size).toBe('60%');
 		const min = proposeResize({
 			box: percentLocked,
 			geometry: geometryFor(percentLocked),
@@ -731,5 +740,699 @@ describe('resize proposals', () => {
 			true
 		);
 		expect(locked).toEqual({ anchor: 'bottomLeft', x: 10, y: 20, size: '40%' });
+	});
+});
+
+describe('anchor-pivot resize rule', () => {
+	const sceneSize = { width: 1000, height: 500 };
+	const anchors: Anchor[] = [
+		'topLeft',
+		'topCenter',
+		'topRight',
+		'leftCenter',
+		'center',
+		'rightCenter',
+		'bottomLeft',
+		'bottomCenter',
+		'bottomRight'
+	];
+	const regions = ['e', 'w', 'n', 's'] as const;
+	const deltas: Record<(typeof regions)[number], ScenePoint> = {
+		e: { x: 30, y: 0 },
+		w: { x: -30, y: 0 },
+		n: { x: 0, y: -20 },
+		s: { x: 0, y: 20 }
+	};
+	const freeExpected: Record<
+		Anchor,
+		Record<(typeof regions)[number], { x: number; y: number; width: number; height: number }>
+	> = {
+		topLeft: {
+			e: { x: 0, y: 0, width: 230, height: 100 },
+			w: { x: -30, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: -20, width: 200, height: 120 },
+			s: { x: 0, y: 0, width: 200, height: 120 }
+		},
+		topCenter: {
+			e: { x: 0, y: 0, width: 260, height: 100 },
+			w: { x: 0, y: 0, width: 260, height: 100 },
+			n: { x: 0, y: -20, width: 200, height: 120 },
+			s: { x: 0, y: 0, width: 200, height: 120 }
+		},
+		topRight: {
+			e: { x: -30, y: 0, width: 230, height: 100 },
+			w: { x: 0, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: -20, width: 200, height: 120 },
+			s: { x: 0, y: 0, width: 200, height: 120 }
+		},
+		leftCenter: {
+			e: { x: 0, y: 0, width: 230, height: 100 },
+			w: { x: -30, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 140 },
+			s: { x: 0, y: 0, width: 200, height: 140 }
+		},
+		center: {
+			e: { x: 0, y: 0, width: 260, height: 100 },
+			w: { x: 0, y: 0, width: 260, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 140 },
+			s: { x: 0, y: 0, width: 200, height: 140 }
+		},
+		rightCenter: {
+			e: { x: -30, y: 0, width: 230, height: 100 },
+			w: { x: 0, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 140 },
+			s: { x: 0, y: 0, width: 200, height: 140 }
+		},
+		bottomLeft: {
+			e: { x: 0, y: 0, width: 230, height: 100 },
+			w: { x: -30, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 120 },
+			s: { x: 0, y: -20, width: 200, height: 120 }
+		},
+		bottomCenter: {
+			e: { x: 0, y: 0, width: 260, height: 100 },
+			w: { x: 0, y: 0, width: 260, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 120 },
+			s: { x: 0, y: -20, width: 200, height: 120 }
+		},
+		bottomRight: {
+			e: { x: -30, y: 0, width: 230, height: 100 },
+			w: { x: 0, y: 0, width: 230, height: 100 },
+			n: { x: 0, y: 0, width: 200, height: 120 },
+			s: { x: 0, y: -20, width: 200, height: 120 }
+		}
+	};
+	const lockedExpected: Record<
+		Anchor,
+		Record<(typeof regions)[number], { x: number; y: number; size: number }>
+	> = {
+		topLeft: {
+			e: { x: 0, y: 0, size: 230 },
+			w: { x: -30, y: 0, size: 230 },
+			n: { x: 0, y: -20, size: 220 },
+			s: { x: 0, y: 0, size: 220 }
+		},
+		topCenter: {
+			e: { x: 0, y: 0, size: 260 },
+			w: { x: 0, y: 0, size: 260 },
+			n: { x: 0, y: -20, size: 220 },
+			s: { x: 0, y: 0, size: 220 }
+		},
+		topRight: {
+			e: { x: -30, y: 0, size: 230 },
+			w: { x: 0, y: 0, size: 230 },
+			n: { x: 0, y: -20, size: 220 },
+			s: { x: 0, y: 0, size: 220 }
+		},
+		leftCenter: {
+			e: { x: 0, y: 0, size: 230 },
+			w: { x: -30, y: 0, size: 230 },
+			n: { x: 0, y: 0, size: 240 },
+			s: { x: 0, y: 0, size: 240 }
+		},
+		center: {
+			e: { x: 0, y: 0, size: 260 },
+			w: { x: 0, y: 0, size: 260 },
+			n: { x: 0, y: 0, size: 240 },
+			s: { x: 0, y: 0, size: 240 }
+		},
+		rightCenter: {
+			e: { x: -30, y: 0, size: 230 },
+			w: { x: 0, y: 0, size: 230 },
+			n: { x: 0, y: 0, size: 240 },
+			s: { x: 0, y: 0, size: 240 }
+		},
+		bottomLeft: {
+			e: { x: 0, y: 0, size: 230 },
+			w: { x: -30, y: 0, size: 230 },
+			n: { x: 0, y: 0, size: 220 },
+			s: { x: 0, y: -20, size: 220 }
+		},
+		bottomCenter: {
+			e: { x: 0, y: 0, size: 260 },
+			w: { x: 0, y: 0, size: 260 },
+			n: { x: 0, y: 0, size: 220 },
+			s: { x: 0, y: -20, size: 220 }
+		},
+		bottomRight: {
+			e: { x: -30, y: 0, size: 230 },
+			w: { x: 0, y: 0, size: 230 },
+			n: { x: 0, y: 0, size: 220 },
+			s: { x: 0, y: -20, size: 220 }
+		}
+	};
+
+	function anchorWorldPoint(box: ProposedBox, rotation: number): { x: number; y: number } {
+		const locked = 'size' in box;
+		const resolved = resolveTransform({ ...box, rotation }, sceneSize, {
+			lockedDimensions: locked
+		});
+		const point = anchorPoint(box.anchor);
+		const localX = (point.x - 0.5) * resolved.width;
+		const localY = (point.y - 0.5) * resolved.height;
+		const radians = (rotation * Math.PI) / 180;
+		const cos = Math.cos(radians);
+		const sin = Math.sin(radians);
+		return {
+			x: resolved.centerX + localX * cos - localY * sin,
+			y: resolved.centerY + localX * sin + localY * cos
+		};
+	}
+
+	test('all nine anchors follow the pivot rule for free boxes in flat mode', () => {
+		for (const anchor of anchors) {
+			const box: ProposedFreeBox = { anchor, x: 0, y: 0, width: 200, height: 100 };
+			const geometry = geometryFor(box, 0, { scene: sceneSize });
+			for (const region of regions) {
+				const delta = deltas[region];
+				const resized = proposeResize({
+					box,
+					geometry,
+					region,
+					from: { x: 100, y: 100 },
+					to: { x: 100 + delta.x, y: 100 + delta.y },
+					snap: false
+				}) as ProposedFreeBox;
+				expect(resized, `${anchor} ${region}`).toMatchObject(freeExpected[anchor][region]);
+			}
+		}
+	});
+
+	test('all nine anchors follow the pivot rule for locked squares in flat mode', () => {
+		for (const anchor of anchors) {
+			const box: ProposedLockedBox = { anchor, x: 0, y: 0, size: 200 };
+			const geometry = geometryFor(box, 0, { scene: sceneSize });
+			for (const region of regions) {
+				const delta = deltas[region];
+				const resized = proposeResize({
+					box,
+					geometry,
+					region,
+					from: { x: 100, y: 100 },
+					to: { x: 100 + delta.x, y: 100 + delta.y },
+					snap: false
+				}) as ProposedLockedBox;
+				expect(resized, `${anchor} ${region}`).toMatchObject(
+					lockedExpected[anchor][region]
+				);
+			}
+		}
+	});
+
+	test('centre anchor corners stay x=0/y=0 and grow symmetrically in flat mode', () => {
+		const center: ProposedFreeBox = { anchor: 'center', x: 0, y: 0, width: 200, height: 100 };
+		const se = proposeResize({
+			box: center,
+			geometry: geometryFor(center),
+			region: 'se',
+			from: { x: 600, y: 250 },
+			to: { x: 630, y: 270 },
+			snap: false
+		}) as ProposedFreeBox;
+		expect(se).toEqual({ anchor: 'center', x: 0, y: 0, width: 260, height: 140 });
+		const centerLocked: ProposedLockedBox = { anchor: 'center', x: 0, y: 0, size: 200 };
+		const lockedSe = proposeResize({
+			box: centerLocked,
+			geometry: geometryFor(centerLocked),
+			region: 'ne',
+			from: { x: 600, y: 100 },
+			to: { x: 630, y: 80 },
+			snap: false
+		}) as ProposedLockedBox;
+		// Horizontal centre candidate 260 wins over vertical centre candidate 240; both stay centred.
+		expect(lockedSe).toEqual({ anchor: 'center', x: 0, y: 0, size: 260 });
+	});
+
+	test('all nine anchors keep their pivot rule in rotated and 3D-projected resizes', () => {
+		const j = { xx: 0.8, xy: 0.3, yx: 0.1, yy: 0.6 };
+		const variants: Array<{
+			name: string;
+			rotation: number;
+			project?: (point: ScenePoint) => ScenePoint;
+		}> = [
+			{ name: 'rotated 90', rotation: 90 },
+			{ name: 'rotated 30 + 3D', rotation: 30, project: affineProject(j) }
+		];
+		for (const variant of variants) {
+			for (const anchor of anchors) {
+				const point = anchorPoint(anchor);
+				for (const locked of [false, true]) {
+					const box: ProposedBox = locked
+						? { anchor, x: 20, y: 10, size: 200 }
+						: { anchor, x: 20, y: 10, width: 200, height: 100 };
+					const geometry = geometryFor(box, variant.rotation, {
+						scene: sceneSize,
+						locked,
+						project: variant.project
+					});
+					const resolved = resolveTransform(box, sceneSize, { lockedDimensions: locked });
+					const axisX = {
+						x: (geometry.corners[1].x - geometry.corners[0].x) / resolved.width,
+						y: (geometry.corners[1].y - geometry.corners[0].y) / resolved.width
+					};
+					const axisY = {
+						x: (geometry.corners[3].x - geometry.corners[0].x) / resolved.height,
+						y: (geometry.corners[3].y - geometry.corners[0].y) / resolved.height
+					};
+					for (const region of regions) {
+						const delta = deltas[region];
+						const screenDelta = {
+							x: axisX.x * delta.x + axisY.x * delta.y,
+							y: axisX.y * delta.x + axisY.y * delta.y
+						};
+						const resized = proposeResize({
+							box,
+							geometry,
+							region,
+							from: { x: 160, y: 90 },
+							to: { x: 160 + screenDelta.x, y: 90 + screenDelta.y },
+							snap: false
+						});
+						if (locked) {
+							const expected = lockedExpected[anchor][region];
+							const result = resized as ProposedLockedBox;
+							expect(
+								result.size as number,
+								`${variant.name} ${anchor} ${region}`
+							).toBeCloseTo(expected.size, 6);
+						} else {
+							const expected = freeExpected[anchor][region];
+							const result = resized as ProposedFreeBox;
+							expect(
+								result.width as number,
+								`${variant.name} ${anchor} ${region}`
+							).toBeCloseTo(expected.width, 6);
+							expect(
+								result.height as number,
+								`${variant.name} ${anchor} ${region}`
+							).toBeCloseTo(expected.height, 6);
+						}
+						// Visual anchor point moves only along a dragged edge that is itself the anchor edge.
+						const anchorLocal = {
+							x:
+								(region === 'e' && point.x === 1) ||
+								(region === 'w' && point.x === 0)
+									? delta.x
+									: 0,
+							y:
+								(region === 's' && point.y === 1) ||
+								(region === 'n' && point.y === 0)
+									? delta.y
+									: 0
+						};
+						const radians = (variant.rotation * Math.PI) / 180;
+						const cos = Math.cos(radians);
+						const sin = Math.sin(radians);
+						const expectedAnchorDelta = {
+							x: anchorLocal.x * cos - anchorLocal.y * sin,
+							y: anchorLocal.x * sin + anchorLocal.y * cos
+						};
+						const beforeAnchor = anchorWorldPoint(box, variant.rotation);
+						const afterAnchor = anchorWorldPoint(resized, variant.rotation);
+						expect(afterAnchor.x - beforeAnchor.x).toBeCloseTo(
+							expectedAnchorDelta.x,
+							2
+						);
+						expect(afterAnchor.y - beforeAnchor.y).toBeCloseTo(
+							expectedAnchorDelta.y,
+							2
+						);
+					}
+				}
+			}
+		}
+	});
+});
+
+describe('scene centre snapping and guides', () => {
+	const sceneSize = { width: 1000, height: 500 };
+
+	test('move snapping aligns edges to edges and edges/centre to scene centre, with guides', () => {
+		const centered: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 452,
+			y: 50,
+			width: 100,
+			height: 100
+		};
+		const centerSnap = proposeMoveWithGuides({
+			box: centered,
+			geometry: geometryFor(centered, 0, { scene: sceneSize }),
+			from: { x: 500, y: 100 },
+			to: { x: 500, y: 100 }
+		});
+		// Box centre 502 -> 500 (x 450); guide is the vertical scene centre line sourced from the box centre.
+		expect(centerSnap.box).toMatchObject({ x: 450, y: 50 });
+		expect(centerSnap.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'center' }
+		]);
+
+		const startSnapBox: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 497,
+			y: 50,
+			width: 100,
+			height: 100
+		};
+		const startSnap = proposeMoveWithGuides({
+			box: startSnapBox,
+			geometry: geometryFor(startSnapBox, 0, { scene: sceneSize }),
+			from: { x: 500, y: 100 },
+			to: { x: 500, y: 100 }
+		});
+		expect(startSnap.box).toMatchObject({ x: 500, y: 50 });
+		expect(startSnap.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'start' }
+		]);
+
+		const endSnapBox: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 403,
+			y: 50,
+			width: 100,
+			height: 100
+		};
+		const endSnap = proposeMoveWithGuides({
+			box: endSnapBox,
+			geometry: geometryFor(endSnapBox, 0, { scene: sceneSize }),
+			from: { x: 400, y: 100 },
+			to: { x: 400, y: 100 }
+		});
+		expect(endSnap.box).toMatchObject({ x: 400, y: 50 });
+		expect(endSnap.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'end' }
+		]);
+
+		const edgeSnapBox: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 4,
+			y: 50,
+			width: 100,
+			height: 100
+		};
+		const edgeSnap = proposeMoveWithGuides({
+			box: edgeSnapBox,
+			geometry: geometryFor(edgeSnapBox, 0, { scene: sceneSize }),
+			from: { x: 50, y: 100 },
+			to: { x: 50, y: 100 }
+		});
+		expect(edgeSnap.box).toMatchObject({ x: 0, y: 50 });
+		expect(edgeSnap.guides).toEqual([
+			{ axis: 'x', position: 0, target: 'edgeStart', source: 'start' }
+		]);
+
+		// Non-strict: outside tolerance nothing snaps, guides are empty and off-canvas moves are allowed.
+		const farBox: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 220,
+			y: 120,
+			width: 100,
+			height: 100
+		};
+		const far = proposeMoveWithGuides({
+			box: farBox,
+			geometry: geometryFor(farBox, 0, { scene: sceneSize }),
+			from: { x: 250, y: 150 },
+			to: { x: 250, y: 150 }
+		});
+		expect(far.box).toEqual(farBox);
+		expect(far.guides).toEqual([]);
+		// snap: false keeps offers without guides.
+		const noSnap = proposeMoveWithGuides({
+			box: edgeSnapBox,
+			geometry: geometryFor(edgeSnapBox, 0, { scene: sceneSize }),
+			from: { x: 50, y: 100 },
+			to: { x: 50, y: 100 },
+			snap: false
+		});
+		expect(noSnap.box).toEqual(edgeSnapBox);
+		expect(noSnap.guides).toEqual([]);
+	});
+
+	test('centre snapping converts tolerance through the 3D projected basis', () => {
+		const j = { xx: 2, xy: 0, yx: 0, yy: 1 };
+		const project = affineProject(j);
+		const near: ProposedFreeBox = { anchor: 'topLeft', x: 498, y: 50, width: 100, height: 100 };
+		// Left edge at 498 is 2 scene px (4 screen px) from the scene centre line.
+		const snapped = proposeMoveWithGuides({
+			box: near,
+			geometry: geometryFor(near, 0, { scene: sceneSize, project }),
+			from: { x: 500, y: 100 },
+			to: { x: 500, y: 100 }
+		});
+		expect(snapped.box).toMatchObject({ x: 500, y: 50 });
+		expect(snapped.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'start' }
+		]);
+		const far: ProposedFreeBox = { anchor: 'topLeft', x: 495, y: 50, width: 100, height: 100 };
+		// 5 scene px = 10 screen px > 8 -> does not snap.
+		const notSnapped = proposeMoveWithGuides({
+			box: far,
+			geometry: geometryFor(far, 0, { scene: sceneSize, project }),
+			from: { x: 500, y: 100 },
+			to: { x: 500, y: 100 }
+		});
+		expect(notSnapped.box).toEqual(far);
+		expect(notSnapped.guides).toEqual([]);
+	});
+
+	test('free resize snapping keeps centre pivots fixed, keeps outer opposite edges fixed and reports guides', () => {
+		// Centre anchor at x = -100 (pivot 400); right edge near scene centre 500.
+		const centerBox: ProposedFreeBox = {
+			anchor: 'center',
+			x: -100,
+			y: 0,
+			width: 200,
+			height: 100
+		};
+		// Start box spans 300..500; drag right edge left to 497 (du -3 -> proposed width 194, right 497).
+		const rightResized = proposeResizeWithGuides({
+			box: centerBox,
+			geometry: geometryFor(centerBox, 0, { scene: sceneSize }),
+			region: 'e',
+			from: { x: 500, y: 250 },
+			to: { x: 497, y: 250 }
+		});
+		expect(rightResized.box).toEqual({
+			anchor: 'center',
+			x: -100,
+			y: 0,
+			width: 200,
+			height: 100
+		});
+		expect(rightResized.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'end' }
+		]);
+		const rightResolved = resolveTransform(rightResized.box, sceneSize);
+		expect(rightResolved.centerX).toBe(400);
+		expect(rightResolved.x + rightResolved.width).toBe(500);
+
+		// Centre anchor at x = +100 (pivot 600); left edge near scene centre 500.
+		const leftPivot: ProposedFreeBox = {
+			anchor: 'center',
+			x: 100,
+			y: 0,
+			width: 200,
+			height: 100
+		};
+		const leftResized = proposeResizeWithGuides({
+			box: leftPivot,
+			geometry: geometryFor(leftPivot, 0, { scene: sceneSize }),
+			region: 'w',
+			from: { x: 500, y: 250 },
+			to: { x: 503, y: 250 }
+		});
+		expect(leftResized.box).toEqual({
+			anchor: 'center',
+			x: 100,
+			y: 0,
+			width: 200,
+			height: 100
+		});
+		expect(leftResized.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'start' }
+		]);
+		expect(resolveTransform(leftResized.box, sceneSize).centerX).toBe(600);
+
+		// Centre anchor snapping to the scene end edge: pivot 800, proposed right 997 -> 1000.
+		const centerEnd: ProposedFreeBox = {
+			anchor: 'center',
+			x: 300,
+			y: 0,
+			width: 200,
+			height: 100
+		};
+		const endResized = proposeResizeWithGuides({
+			box: centerEnd,
+			geometry: geometryFor(centerEnd, 0, { scene: sceneSize }),
+			region: 'e',
+			from: { x: 900, y: 250 },
+			to: { x: 997, y: 250 }
+		});
+		expect(endResized.box).toEqual({
+			anchor: 'center',
+			x: 300,
+			y: 0,
+			width: 400,
+			height: 100
+		});
+		expect(endResized.guides).toEqual([
+			{ axis: 'x', position: 1000, target: 'edgeEnd', source: 'end' }
+		]);
+		const endResolved = resolveTransform(endResized.box, sceneSize);
+		expect(endResolved.centerX).toBe(800);
+		expect(endResolved.x + endResolved.width).toBe(1000);
+
+		// Corner anchor (topLeft) resizing right edge near scene centre line and bottom edge near scene end edge.
+		const cornerBox: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 400,
+			y: 390,
+			width: 100,
+			height: 100
+		};
+		const cornerResized = proposeResizeWithGuides({
+			box: cornerBox,
+			geometry: geometryFor(cornerBox, 0, { scene: sceneSize }),
+			region: 'se',
+			from: { x: 500, y: 490 },
+			to: { x: 497, y: 497 }
+		});
+		expect(cornerResized.box).toEqual({
+			anchor: 'topLeft',
+			x: 400,
+			y: 390,
+			width: 100,
+			height: 110
+		});
+		expect(cornerResized.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'end' },
+			{ axis: 'y', position: 500, target: 'edgeEnd', source: 'end' }
+		]);
+	});
+
+	test('locked square snapping derives size from dragged-edge targets and preserves the pivot', () => {
+		// Centre anchor at x = 300 (pivot 800); drag right edge to 997 -> snaps to scene end 1000, size 400.
+		const lockedCenter: ProposedLockedBox = {
+			anchor: 'center',
+			x: 300,
+			y: 0,
+			size: 200
+		};
+		const snappedCenter = proposeResizeWithGuides({
+			box: lockedCenter,
+			geometry: geometryFor(lockedCenter, 0, { scene: sceneSize }),
+			region: 'e',
+			from: { x: 900, y: 250 },
+			to: { x: 997, y: 250 }
+		});
+		expect(snappedCenter.box).toEqual({
+			anchor: 'center',
+			x: 300,
+			y: 0,
+			size: 400
+		});
+		expect(snappedCenter.guides).toEqual([
+			{ axis: 'x', position: 1000, target: 'edgeEnd', source: 'end' }
+		]);
+		const resolvedCenter = resolveTransform(snappedCenter.box, sceneSize, {
+			lockedDimensions: true
+		});
+		expect(resolvedCenter.centerX).toBe(800);
+		expect(resolvedCenter.centerY).toBe(250);
+
+		// Outer anchor (topLeft): right edge snaps to scene centre 500 -> size 500 (single delta).
+		const lockedCorner: ProposedLockedBox = {
+			anchor: 'topLeft',
+			x: 0,
+			y: 0,
+			size: 200
+		};
+		const snappedCorner = proposeResizeWithGuides({
+			box: lockedCorner,
+			geometry: geometryFor(lockedCorner, 0, { scene: sceneSize }),
+			region: 'e',
+			from: { x: 200, y: 250 },
+			to: { x: 497, y: 250 }
+		});
+		expect(snappedCorner.box).toEqual({
+			anchor: 'topLeft',
+			x: 0,
+			y: 0,
+			size: 500
+		});
+		expect(snappedCorner.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'end' }
+		]);
+
+		// Locked corner snapping both axes picks the larger candidate; only the edge that aligns reports a guide.
+		const cornerScene = { width: 1000, height: 980 };
+		const cornerLocked: ProposedLockedBox = {
+			anchor: 'topLeft',
+			x: 0,
+			y: 0,
+			size: 100
+		};
+		const cornerSnapped = proposeResizeWithGuides({
+			box: cornerLocked,
+			geometry: geometryFor(cornerLocked, 0, { scene: cornerScene }),
+			region: 'se',
+			from: { x: 100, y: 100 },
+			to: { x: 497, y: 247 }
+		});
+		// Proposed square size 497: x right 497 snaps to centre 500 (candidate 500), y bottom 497 snaps to centre
+		// 490 (candidate 490) -> max size 500; only the x edge lands on its target line.
+		expect(cornerSnapped.box).toEqual({
+			anchor: 'topLeft',
+			x: 0,
+			y: 0,
+			size: 500
+		});
+		expect(cornerSnapped.guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'end' }
+		]);
+	});
+
+	test('snapProposedBoxWithGuides returns box-equivalent snapProposedBox and supports direct tolerance', () => {
+		const box: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 5,
+			y: 50,
+			width: 100,
+			height: 100
+		};
+		const geometry = geometryFor(box, 0, { scene: sceneSize });
+		expect(snapProposedBoxWithGuides({ box, geometry, tolerance: 4 })).toEqual({
+			box,
+			guides: []
+		});
+		const snapped = snapProposedBoxWithGuides({ box, geometry, tolerance: 8 });
+		expect(snapped.box).toEqual(snapProposedBox({ box, geometry, tolerance: 8 }));
+		expect(snapped.guides).toEqual([
+			{ axis: 'x', position: 0, target: 'edgeStart', source: 'start' }
+		]);
+	});
+
+	test('guide shapes are plain JSON-friendly objects with axis/position/target/source', () => {
+		const box: ProposedFreeBox = {
+			anchor: 'topLeft',
+			x: 498,
+			y: 2,
+			width: 100,
+			height: 100
+		};
+		const result = proposeMoveWithGuides({
+			box,
+			geometry: geometryFor(box, 0, { scene: sceneSize }),
+			from: { x: 500, y: 50 },
+			to: { x: 500, y: 50 },
+			snapTolerance: 8
+		});
+		const guides: SnapGuide[] = result.guides;
+		expect(guides).toEqual([
+			{ axis: 'x', position: 500, target: 'center', source: 'start' },
+			{ axis: 'y', position: 0, target: 'edgeStart', source: 'start' }
+		]);
+		expect(JSON.parse(JSON.stringify(guides))).toEqual(guides);
 	});
 });

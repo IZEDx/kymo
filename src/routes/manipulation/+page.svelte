@@ -5,6 +5,7 @@
 		type Anchor,
 		type LayerInteractionEvent,
 		type LayerPointerEvent,
+		type SnapGuide,
 		type Transform,
 		type View3DRotateButton
 	} from '#lib/index.js';
@@ -39,7 +40,11 @@
 		region: string;
 		locked: boolean;
 		box: string;
+		guides: string;
 	} | null>(null);
+	let activeGuides = $state<SnapGuide[]>([]);
+	let panelWidth = $state(0);
+	let panelHeight = $state(0);
 
 	const snapshots: Record<string, Transform> = {};
 
@@ -89,8 +94,18 @@
 			layerId: event.layerId,
 			region: event.region,
 			locked: event.locked,
-			box: JSON.stringify(event.box)
+			box: JSON.stringify(event.box),
+			guides:
+				event.guides.length > 0
+					? event.guides
+							.map(
+								(guide) =>
+									`${guide.axis}:${guide.target}/${guide.source}@${guide.position.toFixed(1)}`
+							)
+							.join(', ')
+					: 'none'
 		};
+		activeGuides = event.phase === 'start' || event.phase === 'change' ? event.guides : [];
 		if (event.layerId !== selectedId) return;
 		if (event.phase === 'start') {
 			snapshots[event.layerId] = cloneTransform(selectedTransform);
@@ -117,6 +132,7 @@
 		radial = { anchor: 'center', x: '12%', y: 0, size: '40%' };
 		selectedId = 'manip-block';
 		lastEvent = null;
+		activeGuides = [];
 	}
 </script>
 
@@ -125,14 +141,18 @@
 		<p class="eyebrow">Kymo sample</p>
 		<h1>Layer manipulation and positioning</h1>
 		<p class="hint">
-			Drag a layer body to move it or its outline edge/corner to resize it. The selected
-			layer's outline enables <code>resizeCursor</code>; <code>onlayermove</code>/<code
-				>onlayerresize</code
-			>
-			propose boxes (with soft scene-edge snapping and preserved px/% units) and this page writes
-			them back. The radial layer is locked-dimension: it resizes with a single square
+			Drag a layer body to move it or its outline edge/corner to resize it. Resize keeps the
+			layer's anchor pivot fixed: outer anchors hold the opposite edge, centre anchors grow or
+			shrink symmetrically, and right/bottom anchors move their anchor edge. The selected
+			layer's outline enables <code>resizeCursor</code>; <code>onlayermove</code>/<code>
+				onlayerresize
+			</code>
+			propose boxes (with soft scene start/centre/end-line snapping, active guides drawn over the
+			panel, preserved px/% units and an <code>event.guides</code> readout) and this page
+			writes them back. The radial layer is locked-dimension: it resizes with a single square
 			<code>size</code>. Enable 3D and orbit with middle-drag or Shift+left-drag; the rotate
-			button combo wins over layer drags.
+			button combo wins over layer drags, and in 3D each outlined layer also draws a muted
+			scene-bounds outline matching its style and thickness.
 		</p>
 	</header>
 	<div class="controls" data-testid="manip-controls" aria-label="Manipulation controls">
@@ -201,6 +221,7 @@
 			<span data-testid="event-region">{lastEvent?.region ?? 'none'}</span>
 			<span data-testid="event-locked">{lastEvent ? String(lastEvent.locked) : 'none'}</span>
 			<span data-testid="event-box">{lastEvent?.box ?? '—'}</span>
+			<span data-testid="event-guides">guides {lastEvent?.guides ?? 'none'}</span>
 		</div>
 		<div class="readout" data-testid="manip-rotate-readout">
 			<span class="readout-label">Rotate</span>
@@ -211,7 +232,7 @@
 		<p class="error" role="alert">Analyzer error: {error.message}</p>
 	{/if}
 	{#if analyzer}
-		<div class="panel">
+		<div class="panel" bind:clientWidth={panelWidth} bind:clientHeight={panelHeight}>
 			<Scene
 				{analyzer}
 				view3d={view3dOptions}
@@ -238,6 +259,29 @@
 						: { style: 'corners', color: '#ffd166', thickness: 2 }}
 				/>
 			</Scene>
+			{#if activeGuides.length > 0}
+				<div class="snap-guides" aria-hidden="true">
+					{#each activeGuides as guide, index (`${guide.axis}:${guide.target}:${guide.source}:${index}`)}
+						{#if guide.axis === 'x'}
+							<span
+								class="snap-guide snap-guide-x"
+								data-testid="snap-guide-x"
+								data-snap-target={guide.target}
+								data-snap-source={guide.source}
+								style={`left: ${panelWidth > 0 ? (guide.position / panelWidth) * 100 : 0}%`}
+							></span>
+						{:else}
+							<span
+								class="snap-guide snap-guide-y"
+								data-testid="snap-guide-y"
+								data-snap-target={guide.target}
+								data-snap-source={guide.source}
+								style={`top: ${panelHeight > 0 ? (guide.position / panelHeight) * 100 : 0}%`}
+							></span>
+						{/if}
+					{/each}
+				</div>
+			{/if}
 		</div>
 	{/if}
 </section>
@@ -347,11 +391,36 @@
 		font-size: 0.85rem;
 	}
 	.panel {
+		position: relative;
 		height: min(64vh, 520px);
 		min-height: 340px;
 		border-radius: 16px;
 		border: 1px solid rgba(255, 255, 255, 0.08);
 		background: linear-gradient(180deg, rgba(16, 18, 34, 0.95), rgba(6, 7, 14, 0.98));
 		overflow: hidden;
+	}
+	.snap-guides {
+		position: absolute;
+		inset: 0;
+		z-index: 4;
+		pointer-events: none;
+	}
+	.snap-guide {
+		position: absolute;
+		display: block;
+		background: rgba(196, 204, 232, 0.42);
+		box-shadow: 0 0 0 1px rgba(124, 140, 248, 0.16);
+	}
+	.snap-guide-x {
+		top: 0;
+		bottom: 0;
+		width: 1px;
+		transform: translateX(-0.5px);
+	}
+	.snap-guide-y {
+		left: 0;
+		right: 0;
+		height: 1px;
+		transform: translateY(-0.5px);
 	}
 </style>

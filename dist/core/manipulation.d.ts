@@ -29,13 +29,41 @@ export type ProposedLockedBox = {
 };
 /** Placement proposal emitted by manipulation helpers and events: free box or locked square box. */
 export type ProposedBox = ProposedFreeBox | ProposedLockedBox;
+/** Axis of a snapping guide in scene CSS pixels. */
+export type SnapGuideAxis = 'x' | 'y';
+/** Scene snap line targeted by a guide: scene start edge (`0`), centre (`size / 2`) or end edge (`size`). */
+export type SnapGuideTarget = 'edgeStart' | 'center' | 'edgeEnd';
+/** Box line aligned with the snapping target: box start edge, box centre or box end edge. */
+export type SnapGuideSource = 'start' | 'center' | 'end';
+/**
+ * Active snapping guide exposed on proposals and interaction events. `position` is the scene CSS pixel coordinate of
+ * the target line (vertical line for `axis: 'x'` at `0`, `W / 2` or `W`; horizontal for `axis: 'y'` at `0`, `H / 2`
+ * or `H`), and `source` names the box line that landed on it (`center` only occurs for move centre-to-centre snaps).
+ */
+export type SnapGuide = {
+    /** Axis of the scene line (`x` is a vertical guide, `y` is a horizontal guide). */
+    axis: SnapGuideAxis;
+    /** Target line position in scene CSS pixels. */
+    position: number;
+    /** Which scene target line was snapped to. */
+    target: SnapGuideTarget;
+    /** Which box line aligned with the target line. */
+    source: SnapGuideSource;
+};
+/** Result of a snapping-aware proposal: the placement box and the guides active for it. */
+export type SnapProposalResult = {
+    /** Proposed placement box after snapping. */
+    box: ProposedBox;
+    /** Active scene-line guides (`[]` when nothing snapped or snapping is disabled). */
+    guides: SnapGuide[];
+};
 /** High-level layer interaction stream kind. */
 export type LayerInteractionKind = 'move' | 'resize';
 /** High-level layer interaction event phase. */
 export type LayerInteractionPhase = 'start' | 'change' | 'end' | 'cancel';
 /** Euclidean movement in CSS pixels required before a layer gesture emits `start`. */
 export declare const LAYER_INTERACTION_SLOP = 5;
-/** Default soft scene-edge snap tolerance in screen CSS pixels. */
+/** Default soft scene-line snap tolerance in screen CSS pixels. */
 export declare const SCENE_SNAP_TOLERANCE = 8;
 /** Default perpendicular edge-resize hit band in CSS pixels. */
 export declare const RESIZE_EDGE_BAND = 8;
@@ -80,7 +108,7 @@ export type ProposalGeometry = {
     /** Whether the layer uses locked-dimension square sizing; default `false`. */
     locked?: boolean;
 };
-/** Input for `proposeMove`. */
+/** Input for `proposeMove` / `proposeMoveWithGuides`. */
 export type MoveProposalInput = {
     /** Pre-gesture placement box (units are preserved in the returned proposal). */
     box: ProposedBox;
@@ -92,23 +120,23 @@ export type MoveProposalInput = {
     to: ScenePoint;
     /** Override locked-dimension mode; defaults to `geometry.locked` or box shape. */
     locked?: boolean;
-    /** Apply soft scene-edge snapping; default `true`. Pass `false` to disable. */
+    /** Apply soft scene-line snapping; default `true`. Pass `false` to disable. */
     snap?: boolean;
-    /** Scene-edge snap tolerance in screen CSS pixels; default `SCENE_SNAP_TOLERANCE` (`8`). */
+    /** Scene-line snap tolerance in screen CSS pixels; default `SCENE_SNAP_TOLERANCE` (`8`). */
     snapTolerance?: number;
 };
-/** Input for `proposeResize`. */
+/** Input for `proposeResize` / `proposeResizeWithGuides`. */
 export type ResizeProposalInput = MoveProposalInput & {
     /** Hit region being dragged (`body` returns the start box unchanged). */
     region: HitRegion;
 };
-/** Input for `snapProposedBox`. */
+/** Input for `snapProposedBox` / `snapProposedBoxWithGuides`. */
 export type SnapProposalInput = {
     /** Proposed placement box to snap. */
     box: ProposedBox;
     /** Geometry/context for projection-aware tolerance; scene size is required. */
     geometry: ProposalGeometry;
-    /** `'move'` translates the box when an edge snaps; `'resize'` moves only dragged edges; default `'move'`. */
+    /** `'move'` translates the box when a line snaps; `'resize'` moves only dragged edges/pivots; default `'move'`. */
     kind?: LayerInteractionKind;
     /** Drag region for resize snapping (determines which edges are dragged); default `'body'`. */
     region?: HitRegion;
@@ -154,26 +182,44 @@ export declare function hitRegionFromHit(hit: HitRegionSource, point?: ScenePoin
  */
 export declare function hitRegionCursor(region: HitRegion, corners: readonly ScenePoint[] | undefined | null): ResizeCursor | null;
 /**
- * Softly snap a proposed box to the four scene edges (left/right/top/bottom) within `tolerance` screen CSS pixels.
- * Never clamps: pointers can leave the snap zone and boxes can pass off-canvas. In 3D the tolerance is converted
- * through the projected plane basis so it stays in screen CSS pixels. `kind: 'move'` translates the box; `'resize'`
- * moves dragged edges only (free boxes change width/height with opposite edges fixed; locked squares recompute the
- * square size with dragged edges fixed and perpendicular growth from the anchor).
+ * Snap a proposed box and report the active scene guides. Scene snap targets per axis are the scene start edge
+ * (`0`), scene centre (`size / 2`) and scene end edge (`size`), chosen near the pointer within `tolerance` screen CSS
+ * pixels (converted through the projected plane basis in 3D). Never clamps: pointers can leave a snap zone and boxes
+ * can pass off-canvas. `kind: 'move'` translates the box so a box edge/centre aligns to a target (start/end edges to
+ * scene start/end edges as before, plus box start/centre/end to the scene centre line). `kind: 'resize'` snaps the
+ * dragged edge(s) to all three targets per axis using the pivot-relative rule: outer-column/row anchors keep the
+ * opposite edge fixed, centre-column/row anchors keep the box centre fixed so the width/height becomes twice the
+ * signed pivot-to-target distance, and locked squares derive one size from the snapped dragged-edge targets (larger
+ * candidate on corners, minimum 1 CSS px) and position it around the anchor pivot. Guides contain only targets whose
+ * box line actually landed on the target line (for example the smaller axis of a locked corner snap does not).
  */
+export declare function snapProposedBoxWithGuides(input: SnapProposalInput): SnapProposalResult;
+/** Softly snap a proposed box to scene start/centre/end lines; see {@link snapProposedBoxWithGuides} for guides. */
 export declare function snapProposedBox(input: SnapProposalInput): ProposedBox;
 /**
- * Propose a moved placement box for the current pointer position. The grabbed point follows the pointer in the
- * layer's local plane (flat and 3D via the inverse projected affine basis), units of `x`/`y` are preserved, sizes
- * are unchanged, and soft scene-edge snapping is applied unless `snap: false`.
+ * Propose a moved placement box and active snap guides for the current pointer position. The grabbed point follows
+ * the pointer in the layer's local plane (flat and 3D via the inverse projected affine basis), units of `x`/`y` are
+ * preserved, sizes are unchanged, and soft scene-line snapping (start/centre/end) is applied unless `snap: false`.
  */
+export declare function proposeMoveWithGuides(input: MoveProposalInput): SnapProposalResult;
+/** Propose a moved placement box; see {@link proposeMoveWithGuides} for the active snap guides. */
 export declare function proposeMove(input: MoveProposalInput): ProposedBox;
 /**
- * Propose a resized placement box for a dragged edge/corner region. Keeps the opposite edge/corner fixed in scene
- * space, works in the layer's local axes for rotated and 3D-projected boxes, preserves stored units and
- * rotation/mirror, clamps dimensions to at least 1 CSS px, and resizes locked-dimension layers as squares with the
- * perpendicular dimension growing from the anchor's growth origin. Soft scene-edge snapping is applied unless
- * `snap: false`. `body` returns the start box unchanged.
+ * Propose a resized placement box and active snap guides for a dragged edge/corner region. The resize is
+ * pivot-relative to the layer's point anchor, per axis:
+ * - outer column/row anchors keep the opposite edge fixed while the dragged edge tracks the pointer (so `x`/`y`
+ *   changes only when the dragged edge is the anchor edge itself: left-column left drags, right-column right drags,
+ *   top-row top drags, bottom-row bottom drags);
+ * - centre column/row anchors keep the box centre (the anchor point) fixed and grow/shrink symmetrically
+ *   (`width`/`height` delta is twice the local pointer delta, so `x`/`y` never changes).
+ * Works in the layer's local axes for rotated and 3D-projected boxes, preserves stored units and rotation/mirror,
+ * and clamps dimensions to at least 1 CSS px. Locked-dimension layers stay square: each dragged axis derives a size
+ * candidate (doubled on centre-column/row axes, single on outer axes), corners pick the larger candidate, and the
+ * perpendicular axis follows the same anchor-pivot positioning rule. Soft scene start/centre/end-line snapping is
+ * applied unless `snap: false`. `body` returns the start box unchanged with no guides.
  */
+export declare function proposeResizeWithGuides(input: ResizeProposalInput): SnapProposalResult;
+/** Propose a resized placement box; see {@link proposeResizeWithGuides} for the pivot rule and active guides. */
 export declare function proposeResize(input: ResizeProposalInput): ProposedBox;
 /** Re-exported helper type alias for consumers that build transforms from proposed boxes. */
 export type ManipulationTransformDefaults = {

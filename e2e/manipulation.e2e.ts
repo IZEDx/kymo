@@ -21,7 +21,9 @@ async function canvasBox(page: Page) {
 
 async function outlinePoints(page: Page, layerId: string): Promise<Point[]> {
 	const d = await page
-		.locator(`svg.kymo-outline-overlay [data-layer-id="${layerId}"]`)
+		.locator(
+			`svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="${layerId}"]`
+		)
 		.getAttribute('d');
 	if (!d) throw new Error(`Missing outline path for ${layerId}.`);
 	return parsePoints(d);
@@ -81,11 +83,19 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await expect(page.getByTestId('rotate-buttons')).toHaveText('middle+shift_left');
 		// Selection outline is dotted; unselected layer uses corners.
 		await expect(
-			page.locator('svg.kymo-outline-overlay [data-layer-id="manip-block"]')
+			page.locator(
+				'svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="manip-block"]'
+			)
 		).toHaveAttribute('data-outline-style', 'dotted');
 		await expect(
-			page.locator('svg.kymo-outline-overlay [data-layer-id="manip-radial"]')
+			page.locator(
+				'svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="manip-radial"]'
+			)
 		).toHaveAttribute('data-outline-style', 'corners');
+		// Flat mode never renders scene-bounds outlines.
+		await expect(
+			page.locator('svg.kymo-outline-overlay [data-outline-scope="scene"]')
+		).toHaveCount(0);
 
 		// Hover body has no resize cursor in flat mode; edge shows resize cursor.
 		const bodyCenter = await outlineMidpoint(page, 'manip-block', 'center');
@@ -119,9 +129,12 @@ test.describe('Layer manipulation and positioning demo', () => {
 		void afterMoveX;
 		void afterMoveY;
 
-		// Resize right edge outward: unit preserved (%), opposite left edge fixed.
+		// Resize right edge outward with the centre anchor: unit preserved (%), centre pivot fixed and symmetric
+		// growth (both edges move, x/y offsets stay unchanged).
 		const leftBefore = await outlineMidpoint(page, 'manip-block', 'left');
+		const centerBefore = await outlineMidpoint(page, 'manip-block', 'center');
 		const currentRight = await outlineMidpoint(page, 'manip-block', 'right');
+		const widthBefore = await page.getByTestId('block-width').textContent();
 		await page.mouse.move(currentRight.x - 1, currentRight.y);
 		await page.mouse.down();
 		await page.mouse.move(currentRight.x + 30, currentRight.y, { steps: 5 });
@@ -129,10 +142,14 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await expect(page.getByTestId('event-kind')).toHaveText('resize');
 		await expect(page.getByTestId('event-region')).toHaveText('e');
 		await expect(page.getByTestId('event-phase')).toHaveText('end');
-		expect(await page.getByTestId('block-width').textContent()).not.toBe('w 28%');
+		await expect(page.getByTestId('block-x')).toHaveText('x -20%');
+		await expect(page.getByTestId('block-y')).toHaveText('y 0');
+		expect(await page.getByTestId('block-width').textContent()).not.toBe(widthBefore);
 		expect(await page.getByTestId('block-width').textContent()).toMatch(/^w [\d.]+%$/);
 		const leftAfter = await outlineMidpoint(page, 'manip-block', 'left');
-		expect(Math.abs(leftAfter.x - leftBefore.x)).toBeLessThan(1.5);
+		const centerAfter = await outlineMidpoint(page, 'manip-block', 'center');
+		expect(Math.abs(centerAfter.x - centerBefore.x)).toBeLessThan(1.5);
+		expect(leftAfter.x).toBeLessThan(leftBefore.x - 10);
 
 		// Anchor switching keeps size and resets x/y to zero, snapping to the scene anchor point.
 		const widthBeforeAnchor = await page.getByTestId('block-width').textContent();
@@ -149,7 +166,8 @@ test.describe('Layer manipulation and positioning demo', () => {
 		expect(Math.abs(anchoredRight.x - (box.x + box.width))).toBeLessThan(2);
 		expect(Math.abs(anchoredBottom.y - (box.y + box.height))).toBeLessThan(2);
 
-		// Snap: drag the bottomRight-anchored block so its left edge lands just inside the scene left edge.
+		// Snap: drag the bottomRight-anchored block so its left edge lands just inside the scene left edge; the
+		// active snapped guide line and event.guides readout appear while dragging and clear on release.
 		const beforeSnapLeft = await outlineMidpoint(page, 'manip-block', 'left');
 		const beforeSnapCenter = await outlineMidpoint(page, 'manip-block', 'center');
 		const targetLeftX = box.x + 4;
@@ -157,8 +175,17 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await page.mouse.move(beforeSnapCenter.x, beforeSnapCenter.y);
 		await page.mouse.down();
 		await page.mouse.move(beforeSnapCenter.x + dx, beforeSnapCenter.y, { steps: 8 });
+		await expect(
+			page.locator(
+				'[data-testid="snap-guide-x"][data-snap-target="edgeStart"][data-snap-source="start"]'
+			)
+		).toHaveCount(1);
+		await expect(page.getByTestId('event-guides')).toContainText('x:edgeStart/start');
 		await page.mouse.up();
 		await expect(page.getByTestId('event-phase')).toHaveText('end');
+		await expect(
+			page.locator('[data-testid="snap-guide-x"], [data-testid="snap-guide-y"]')
+		).toHaveCount(0);
 		const snappedLeft = await outlineMidpoint(page, 'manip-block', 'left');
 		expect(Math.abs(snappedLeft.x - box.x)).toBeLessThan(1.5);
 
@@ -167,11 +194,15 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await page.mouse.click(radialCenter.x, radialCenter.y);
 		await expect(page.getByTestId('selected-layer')).toHaveText('manip-radial');
 		await expect(
-			page.locator('svg.kymo-outline-overlay [data-layer-id="manip-radial"]')
+			page.locator(
+				'svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="manip-radial"]'
+			)
 		).toHaveAttribute('data-outline-style', 'dotted');
 
-		// Locked radial edge resize keeps square size and opposite left edge fixed.
+		// Locked radial edge resize with the centre anchor keeps square size around the fixed centre pivot
+		// (both edges move symmetrically) and leaves x/y unchanged.
 		const radialLeftBefore = await outlineMidpoint(page, 'manip-radial', 'left');
+		const radialCenterBefore = await outlineMidpoint(page, 'manip-radial', 'center');
 		const radialRight = await outlineMidpoint(page, 'manip-radial', 'right');
 		await page.mouse.move(radialRight.x - 1, radialRight.y);
 		expect(await cursor(page)).toBe('ew-resize');
@@ -183,9 +214,13 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await expect(page.getByTestId('event-locked')).toHaveText('true');
 		await expect(page.getByTestId('event-box')).toContainText('"size"');
 		await expect(page.getByTestId('event-box')).not.toContainText('"width"');
+		await expect(page.getByTestId('radial-x')).toHaveText('x 12%');
+		await expect(page.getByTestId('radial-y')).toHaveText('y 0');
 		expect(await page.getByTestId('radial-size').textContent()).not.toBe('size 40%');
 		const radialLeftAfter = await outlineMidpoint(page, 'manip-radial', 'left');
-		expect(Math.abs(radialLeftAfter.x - radialLeftBefore.x)).toBeLessThan(1.5);
+		const radialCenterAfter = await outlineMidpoint(page, 'manip-radial', 'center');
+		expect(Math.abs(radialCenterAfter.x - radialCenterBefore.x)).toBeLessThan(1.5);
+		expect(radialLeftAfter.x).toBeLessThan(radialLeftBefore.x - 10);
 
 		// Locked anchor switch preserves size and resets offsets.
 		const sizeBeforeAnchor = await page.getByTestId('radial-size').textContent();
@@ -213,6 +248,32 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await expect(page.locator('.kymo-scene')).toBeVisible();
 		const box = await canvasBox(page);
 		const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		// 3D shows one muted scene-bounds outline per visible outlined layer, matching each layer's outline style
+		// and thickness while the layer's own projected outline stays present.
+		await expect(
+			page.locator('svg.kymo-outline-overlay [data-outline-scope="scene"]')
+		).toHaveCount(2);
+		const sceneBlock = page.locator(
+			'svg.kymo-outline-overlay [data-outline-scope="scene"][data-layer-id="manip-block"]'
+		);
+		await expect(sceneBlock).toHaveAttribute('data-outline-style', 'dotted');
+		await expect(sceneBlock).toHaveAttribute('stroke-width', '4');
+		expect(await sceneBlock.getAttribute('stroke')).toMatch(/0\.400\)$/);
+		const sceneBlockPoints = parsePoints((await sceneBlock.getAttribute('d')) ?? '');
+		expect(sceneBlockPoints.length).toBe(4);
+		expect(sceneBlockPoints[0]?.x).toBeCloseTo(0, 1);
+		expect(sceneBlockPoints[0]?.y).toBeCloseTo(0, 1);
+		expect(sceneBlockPoints[2]?.x).toBeCloseTo(box.width, 0);
+		expect(sceneBlockPoints[2]?.y).toBeCloseTo(box.height, 0);
+		const sceneRadial = page.locator(
+			'svg.kymo-outline-overlay [data-outline-scope="scene"][data-layer-id="manip-radial"]'
+		);
+		await expect(sceneRadial).toHaveAttribute('data-outline-style', 'corners');
+		await expect(sceneRadial).toHaveAttribute('stroke-width', '2');
+		expect(await sceneRadial.getAttribute('stroke')).toMatch(/0\.400\)$/);
+		await expect(
+			page.locator('svg.kymo-outline-overlay [data-outline-scope="layer"]')
+		).toHaveCount(2);
 		// No unmodified left combo configured: base cursor zoom-in (3D zoomControl on).
 		await page.mouse.move(center.x, center.y);
 		expect(await cursor(page)).toBe('zoom-in');
@@ -248,9 +309,13 @@ test.describe('Layer manipulation and positioning demo', () => {
 		await expect(page.getByTestId('block-x')).toHaveText(blockXBefore ?? '');
 		await page.getByTestId('manip-reset').click();
 
-		// Re-enable 3D? Reset does not turn 3D off; switch to flat for deterministic Escape cancel test.
+		// Reset does not turn 3D off; switch to flat for deterministic Escape cancel test and check scene bounds
+		// disappear in flat mode.
 		await page.getByTestId('manip-3d-toggle').click();
 		await expect(page.getByTestId('manip-3d-toggle')).toHaveAttribute('aria-pressed', 'false');
+		await expect(
+			page.locator('svg.kymo-outline-overlay [data-outline-scope="scene"]')
+		).toHaveCount(0);
 		const bodyCenter = await outlineMidpoint(page, 'manip-block', 'center');
 		const xBeforeCancel = await page.getByTestId('block-x').textContent();
 		await page.mouse.move(bodyCenter.x, bodyCenter.y);

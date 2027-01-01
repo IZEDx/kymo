@@ -400,17 +400,24 @@ uSaturation)`), additive brightness (`rgb += vec3(uBrightness)`), opacity/blend 
   `thickness` clamped `1..16`, `style` `solid`/`dotted`/`corners` and `resizeCursor?: boolean` default `false`;
   `undefined` updates leave it unchanged, `false` clears, objects replace with omitted fields using defaults).
   `Scene.getOutlines()` and `Scene.subscribeOutlines(listener)` expose per-frame resolved geometry
-  (`LayerOutlineGeometry`: layer id/type, resolved 2D box fields center/width/height/rotation, projected TL/TR/BR/BL
-  `corners`, style, thickness, color, `resizeCursor`) for
+  (`LayerOutlineGeometry`: optional `scope` `'layer'` default or `'scene'`, source `layerId`/`type`, resolved 2D box
+  fields center/width/height/rotation, projected TL/TR/BR/BL `corners`, style, thickness, color, `resizeCursor`) for
   visible layers only; corners are the rotated box in flat mode and are projected through the current camera at the
-  layer's depth in 3D (the snapshot key includes corners, so orbit/zoom/resize emit updates). `Scene` tracks an active
-  outline count so idle frames do no overlay work and listeners fire only when the snapshot changes (immediate initial
-  snapshot plus updates, including removal). `Scene` itself renders no DOM; `<Scene>` in
-  `src/lib/svelte/Scene.svelte` renders the canvas, inert hidden per-layer anchors, the non-interactive `aria-hidden`
-  SVG overlay (`pointer-events: none`, above canvas and below debug; visible in flat and 3D) using pure
-  `buildOutlinePrimitive(s)` absolute-coordinate paths in `src/lib/core/outline.ts` (`outlineBoxCorners`,
-  `outlineQuadPath`, `outlineQuadCornersPath` for solid/dotted quads and edge-aligned four L brackets,
-  `outlineDashArray`, round-capped dotted dash) with no per-path transform. The `<Scene debug>` panel
+  layer's depth in 3D (the snapshot key includes corners and scope, so orbit/zoom/resize/3D toggle emit updates).
+  In 3D only, one muted `scope: 'scene'` entry per visible outlined layer is appended after all layer entries (same
+  `layerId`/source order, corners `(0,0),(W,0),(W,H),(0,H)` as the axis-aligned scene frame in scene CSS px,
+  center/width/height of the scene, rotation `0`, same `style`/`thickness`/dash treatment, color muted by
+  `muteOutlineColor` to half-luminance desaturation and 40% alpha, `resizeCursor: false`); flat mode, hidden layers
+  and layers without an outline emit none. `Scene` tracks an active outline count so idle frames do no overlay work
+  and listeners fire only when the snapshot changes (immediate initial snapshot plus updates, including removal).
+  `Scene` itself renders no DOM; `<Scene>` in `src/lib/svelte/Scene.svelte` renders the canvas, inert hidden
+  per-layer anchors, the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`, above canvas and below
+  debug; visible in flat and 3D) using pure `buildOutlinePrimitive(s)` absolute-coordinate paths in
+  `src/lib/core/outline.ts` (`outlineBoxCorners`, `outlineSceneCorners`, `outlineQuadPath`, `outlineQuadCornersPath`
+  for solid/dotted quads and edge-aligned four L brackets, `outlineDashArray`, round-capped dotted dash,
+  `muteOutlineColor`, `SCENE_OUTLINE_ALPHA_FACTOR`/`SCENE_OUTLINE_MUTE_RATIO`) with no per-path transform; paths
+  expose `data-outline-scope` (`layer`/`scene`, keyed by scope+layerId) and scene-bound paths only exist while 3D is
+  active (debug 3D toggle on, panel expanded, or manual `view3d.enabled`). The `<Scene debug>` panel
   (`debug?: boolean | DebugOptions`) polls `Scene.getStats()` at 4 Hz (`DEBUG_REFRESH_MS = 250`, timer disposed
   with the panel/scene) and formats `fps`, `frameMs`, `renderer`, `layerCount`, `drawCalls`, `triangles`,
   `textures`, `geometries`, `resolution`, `dpr` and `frames`, with `'—'` placeholders, two-column grid rows,
@@ -469,25 +476,38 @@ u, v, width, height }`; `hitTest(x,y)` returns the topmost hit or `null`. `Scene
   `kymo/svelte`) own hit-region classification (`classifyHitRegion`/`hitRegionFromHit`; 8 CSS px perpendicular edge
   bands, 12 CSS px corner zones, corners beat edges, tiny/degenerate/edge-on quads fall back to body and
   `enabled: false` forces body), resize cursor mapping (`hitRegionCursor`; nearest `ew`/`ns`/`nwse`/`nesw` through
-  rotation/3D projection), move/resize placement proposals (`proposeMove`/`proposeResize`; flat and 3D inverse
-  projected affine basis, local axes through rotation, opposite edge/corner fixed, anchor compensation, unit-preserving
-  px/% writes, min 1 CSS px, locked square resize with opposite dragged edges fixed and perpendicular growth from the
-  anchor's growth origin), soft scene-edge snapping (`snapProposedBox`; four scene edges only, ~8 CSS px default
-  tolerance converted through projection in 3D, move and resize, never clamps, no suspend modifier in the built-in
-  path) and box helpers (`boxFromTransform`, `normalizeProposedBox`, `resolveProposedBox`, `applyProposedBox`,
-  `isLockedProposedBox`, constants `LAYER_INTERACTION_SLOP` `5`, `SCENE_SNAP_TOLERANCE` `8`, `RESIZE_EDGE_BAND` `8`,
-  `RESIZE_CORNER_SIZE` `12`, `MIN_BOX_SIZE` `1`). `Scene.subscribeLayerMove(listener)` and
+  rotation/3D projection), move/resize placement proposals (`proposeMove`/`proposeResize` plus guide-returning
+  `proposeMoveWithGuides`/`proposeResizeWithGuides`; flat and 3D inverse projected affine basis, local axes through
+  rotation, unit-preserving px/% writes, min 1 CSS px), pivot-relative resize per axis (left-column anchors: LEFT
+  changes x with opposite end fixed, RIGHT leaves x unchanged; right-column anchors: RIGHT changes x with start fixed,
+  LEFT leaves x unchanged; centre-column: x never changes, both edges mirror around the fixed horizontal centre,
+  width delta = 2 * local pointer delta; top-row: TOP changes y with bottom fixed, BOTTOM leaves y unchanged;
+  bottom-row: BOTTOM changes y with top fixed, TOP leaves y unchanged; middle-row: y never changes, top/bottom mirror,
+  height delta = 2 * delta; locked squares derive size candidates per dragged axis doubling on centre-column/row axes
+  and single on outer axes, corners take the larger candidate, perpendicular positioning follows the anchor pivot,
+  min 1px and square preserved), soft scene start/centre/end-line snapping (`snapProposedBox` /
+  `snapProposedBoxWithGuides`; targets `0`, `size / 2`, `size` per axis, ~8 CSS px default tolerance converted through
+  projection in 3D, never clamps, no suspend modifier; move snapping aligns box start/end to scene start/end and box
+  start/centre/end to scene centre; resize snapping aligns dragged edges to all three targets using the pivot rule
+  with outer anchors fixing opposite edges, centre anchors width/height = 2 * signed pivot-to-target distance and
+  locked squares deriving size/position per pivot rule; only actually aligned lines emit guides), `SnapGuide`
+  (`{ axis: 'x' | 'y', position, target: 'edgeStart' | 'center' | 'edgeEnd', source: 'start' | 'center' | 'end' }`)
+  and `SnapProposalResult` (`{ box, guides }`) types, and box helpers (`boxFromTransform`, `normalizeProposedBox`,
+  `resolveProposedBox`, `applyProposedBox`, `isLockedProposedBox`, constants `LAYER_INTERACTION_SLOP` `5`,
+  `SCENE_SNAP_TOLERANCE` `8`, `RESIZE_EDGE_BAND` `8`, `RESIZE_CORNER_SIZE` `12`, `MIN_BOX_SIZE` `1`; plain helpers keep
+  `ProposedBox` return compatibility). `Scene.subscribeLayerMove(listener)` and
   `Scene.subscribeLayerResize(listener)` (plus `<Scene onlayermove onlayerresize>` callback props); a gesture is armed
   only when a matching listener is wired and a primary press hits a layer (body -> move, resize region on an outline
   with `resizeCursor: true` -> resize; layers without `resizeCursor` classify every hit as body). After 5 CSS px
   Euclidean slop the engine captures the pointer and emits `LayerInteractionEvent` `{ kind, phase: start|change|end|cancel,
-layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), start, box, locked }` where `start`/
-  `box` are `ProposedBox` unions (`anchor`/`x`/`y`/`width`/`height` free or `anchor`/`x`/`y`/`size` locked) with
-  snapping and preserved units. A single active pointer owns the gesture (second pointers are ignored, including
-  camera claim); clicks within slop emit no interactions; `cancel` fires on pointercancel, lostpointercapture,
-  Escape, layer removal or scene disposal; presses matching a camera rotate combo are claimed by the camera and emit
-  no layer events. The engine never mutates or reverts transforms (consumer owns commit/cancel restore), and raw
-  pointer events keep firing unchanged.
+layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), start, box, guides, locked }` where
+  `start`/`box` are `ProposedBox` unions (`anchor`/`x`/`y`/`width`/`height` free or `anchor`/`x`/`y`/`size` locked)
+  with snapping and preserved units and `guides` is `SnapGuide[]` (`start`/`change`/`end` carry that proposal's
+  guides, `cancel` keeps the last known guides, `[]` when none). A single active pointer owns the gesture (second
+  pointers are ignored, including camera claim); clicks within slop emit no interactions; `cancel` fires on
+  pointercancel, lostpointercapture, Escape, layer removal or scene disposal; presses matching a camera rotate combo
+  are claimed by the camera and emit no layer events. The engine never mutates or reverts transforms (consumer owns
+  commit/cancel restore), and raw pointer events keep firing unchanged.
 
 ## Svelte and demos
 
@@ -560,10 +580,12 @@ layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), st
 - Demo routes: `/` overview, `/spectrum`, `/radial`, `/oscilloscope`, `/fullscreen`, `/text`, `/image`, `/waveform`,
   `/psyscope`, `/spatial`, `/level`, `/manipulation`. The `/manipulation` route demonstrates flat and 3D layer
   move/resize through `onlayermove`/`onlayerresize` writing proposed boxes back into reactive transforms (with Escape
-  cancel restore), selected-outline `resizeCursor` hover cursors, soft scene-edge snapping, anchor switching, a
-  locked-dimension `RadialSpectrum` resized by square `size`, 3D orbit combos (`middle+shift_left` array default)
-  with camera-claim suppression, modifier grab cursor and live readouts; `/level` keeps its debug/outline/order/3D
-  controls with the updated rotate-combo selector (including `middle+shift_left`). The spectrum/radial/oscilloscope routes expose reactive style and thickness
+  cancel restore), pivot-relative resize, selected-outline `resizeCursor` hover cursors, scene start/centre/end-line
+  snapping with active guide lines positioned from `event.guides` and an event guide readout, muted 3D scene-bounds
+  outlines, anchor switching, a locked-dimension `RadialSpectrum` resized by square `size`, 3D orbit combos
+  (`middle+shift_left` array default) with camera-claim suppression, modifier grab cursor and live readouts; `/level`
+  keeps its debug/outline/order/3D controls with the updated rotate-combo selector (including `middle+shift_left`).
+  The spectrum/radial/oscilloscope routes expose reactive style and thickness
   controls (no removed `smooth`/`arrangement` controls; radial also offers band count for inspecting gapped bars).
   The `/text` route shows gradient, palette and energy-reacted text layers, `/image` shows rounded,
   shadowed image samples and `/level` shows level/shape primitives plus the `<Scene debug>` panel, an outline demo
@@ -640,9 +662,9 @@ layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), st
   a fallback bar until pre-analysis is available.
 - Layer manipulation is an event/helper seam only: Kymo exposes no selection state, editing mode, transform mutation
   or undo stack (hosts filter events to selected layers and own document writes/cancel restore). Soft snapping applies
-  only to the four scene edges with no suspend modifier in the built-in path (pure helpers accept `snap: false` or a
-  custom tolerance); there are no drawn resize handles, rotation handles, layer-to-layer snapping or aspect-ratio lock
-  outside locked-dimension layers.
+  only to scene start/centre/end lines with no suspend modifier in the built-in path (pure helpers accept `snap: false`
+  or a custom tolerance); guide data is exposed but Kymo draws no guides or handles itself, and there are no drawn
+  resize handles, rotation handles, layer-to-layer snapping or aspect-ratio lock outside locked-dimension layers.
 - The docs checker keeps a generous 800-line guardrail shared by active specifications and long documents (no lower
   spec-specific limit; at least 500 lines); split or shorten long documents before tightening it.
 

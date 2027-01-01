@@ -66,7 +66,8 @@ Follow the installed three.js release and `@types/three` for API details.
   material and geometry with the layer. No DOM/SVG visual overlays where the single-canvas contract matters. The
   allowed exceptions live in the `<Scene>` wrapper, not layer rendering: the non-interactive `aria-hidden` SVG
   outline layer driven by engine-resolved `getOutlines()`/`subscribeOutlines()` geometry (pure projected-corner paths in
-  `src/lib/core/outline.ts`, visible in flat and 3D), the `<Scene debug>` stats panel (inline SVG chrome only; no
+  `src/lib/core/outline.ts`, visible in flat and 3D; 3D also appends muted scene-bounds paths per visible outlined
+  layer, flat omits them), the `<Scene debug>` stats panel (inline SVG chrome only; no
   Lucide/icon package in `src/lib/**`) and one inert hidden `<span class="kymo-layer-anchor" hidden
 aria-hidden="true">` per mounted `<Layer>` used only as the document-position signal for Svelte order (no layout,
   pointer, focus or a11y role). The overlay exceptions use CSS above the canvas (outline below debug) and must never
@@ -77,7 +78,8 @@ aria-hidden="true">` per mounted `<Layer>` used only as the document-position si
   expanded `.kymo-debug-layers` toggle (`aria-label`/`title` `3D layers view`, `aria-pressed`) persisted under
   `DEBUG_LAYERS_3D_STORAGE_KEY = 'kymo.debug.layers3d'` with defensive in-memory fallback; with the button enabled
   effective 3D requires button-on + panel mounted/expanded (`debug` off/collapse disables without clearing storage);
-  with `layers3D: false` or no debug prop, `<Scene view3d>` enabled drives 3D manually. Outlines stay visible in 3D.
+  with `layers3D: false` or no debug prop, `<Scene view3d>` enabled drives 3D manually. Outlines stay visible in 3D and
+  muted scene-bounds outlines appear only while effective 3D is enabled.
 - Media cover images load as textures through a stale-load token, clip within the layer's own geometry, use
   aspect-preserving fit (`cover`/`contain`/`fill`/`none` in the standalone `image` layer, cover fit in radial), and
   dispose superseded/failed textures and detach their image sources instead of leaking; report load failures once

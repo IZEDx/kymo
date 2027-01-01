@@ -677,8 +677,13 @@ describe('layer move/resize interaction events', () => {
             locked: false
         });
         expect(start.start).toEqual({ anchor: 'topLeft', x: 90, y: 50, width: 120, height: 80 });
-        // delta (+6,+2) -> x 96, y 52 (not near scene edges, no snap).
-        expect(start.box).toEqual({ anchor: 'topLeft', x: 96, y: 52, width: 120, height: 80 });
+        // delta (+6,+2) -> x 96, y 52, whose centre (156, 92) is within tolerance of the scene centre (160, 90)
+        // -> centre snapping moves it to x 100, y 50 with centre guides on both axes.
+        expect(start.box).toEqual({ anchor: 'topLeft', x: 100, y: 50, width: 120, height: 80 });
+        expect(start.guides).toEqual([
+            { axis: 'x', position: 160, target: 'center', source: 'center' },
+            { axis: 'y', position: 90, target: 'center', source: 'center' }
+        ]);
         expect(start.hit.id).toBe('shape');
         expect(canvas._captured.has(1)).toBe(true);
         // Second pointer is ignored (no events and no camera/layer tracking).
@@ -927,6 +932,78 @@ describe('layer move/resize interaction events', () => {
         canvas._emit('pointermove', at(150, 100, { button: -1, buttons: 1 }));
         canvas._emit('pointerup', at(150, 100));
         expect(events.map((event) => event.phase)).toEqual(['start']);
+        scene.dispose();
+    });
+    test('centre-line snapping emits guides on start/change/end and keeps last guides on cancel', () => {
+        const { scene, canvas, events, disposeListeners } = setup({ outline: true });
+        // Replace default layer geometry by removing and re-adding a layer whose centre aligns with scene centre x.
+        scene.removeLayer('shape');
+        events.length = 0;
+        scene.addLayer({
+            type: 'shape',
+            id: 'shape',
+            outline: { resizeCursor: true },
+            transform: { anchor: 'topLeft', x: 120, y: 20, width: 80, height: 60 }
+        });
+        scene.frame(1);
+        // Canvas is 320x180; box centre is (160, 50) so x aligns with scene centre 160.
+        canvas._emit('pointerdown', at(160, 50));
+        canvas._emit('pointermove', at(166, 50, { button: -1, buttons: 1 }));
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            kind: 'move',
+            phase: 'start',
+            box: { anchor: 'topLeft', x: 120, y: 20, width: 80, height: 60 }
+        });
+        expect(events[0]?.guides).toEqual([
+            { axis: 'x', position: 160, target: 'center', source: 'center' }
+        ]);
+        // Cancel preserves the last known guides for the cancelled gesture.
+        fakeWindow._emit('keydown', keyEvent('Escape'));
+        expect(events.map((event) => event.phase)).toEqual(['start', 'cancel']);
+        expect(events[1]?.guides).toEqual([
+            { axis: 'x', position: 160, target: 'center', source: 'center' }
+        ]);
+        canvas._emit('pointerup', at(166, 50));
+        // Release recomputes guides for the final pointer position (empty when away from all target lines).
+        events.length = 0;
+        canvas._emit('pointerdown', at(160, 50));
+        canvas._emit('pointermove', at(166, 50, { button: -1, buttons: 1 }));
+        expect(events[0]?.guides).toHaveLength(1);
+        canvas._emit('pointermove', at(300, 50, { button: -1, buttons: 1 }));
+        expect(events[1]?.guides).toEqual([]);
+        canvas._emit('pointerup', at(300, 50));
+        expect(events.at(-1)?.phase).toBe('end');
+        expect(events.at(-1)?.guides).toEqual([]);
+        // Resize with a centre anchor keeps x/y fixed and reports the dragged edge guide.
+        scene.removeLayer('shape');
+        events.length = 0;
+        scene.addLayer({
+            type: 'shape',
+            id: 'shape',
+            outline: { resizeCursor: true },
+            // Scene centre x = 160, offset -80 -> pivot x = 80; width 156 spans 2..158 with centre y = 90.
+            transform: { anchor: 'center', x: -80, y: 0, width: 156, height: 60 }
+        });
+        scene.frame(2);
+        // Press on the right edge (157, 90), drag +6: symmetric resize gives width 168 (right 164), which snaps
+        // back to the scene centre line at x = 160 (width 160) while x/y and the pivot stay unchanged.
+        canvas._emit('pointerdown', at(157, 90));
+        canvas._emit('pointermove', at(163, 90, { button: -1, buttons: 1 }));
+        const resizeStart = events.find((event) => event.kind === 'resize' && event.phase === 'start');
+        expect(resizeStart).toBeDefined();
+        expect(resizeStart?.box).toMatchObject({
+            anchor: 'center',
+            x: -80,
+            y: 0,
+            width: 160,
+            height: 60
+        });
+        expect(resizeStart?.guides).toEqual([
+            { axis: 'x', position: 160, target: 'center', source: 'end' }
+        ]);
+        canvas._emit('pointerup', at(163, 90));
+        disposeListeners();
         scene.dispose();
     });
 });

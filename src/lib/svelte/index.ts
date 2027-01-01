@@ -75,8 +75,11 @@ export {
 	hitRegionFromHit,
 	normalizeProposedBox,
 	proposeMove,
+	proposeMoveWithGuides,
 	proposeResize,
+	proposeResizeWithGuides,
 	resolveProposedBox,
-	snapProposedBox
+	snapProposedBox,
+	snapProposedBoxWithGuides
 } from '../core/manipulation.js';
 export type * from './types.js';

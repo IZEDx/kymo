@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { Analyzer } from '../core/analyzer.js';
 import { cloneLayerConfig, createSpectrumViewBinding, resolveLayerPaint, resolveLayerParams, resolveLayerView, syncSpectrumView } from '../core/layer.js';
 import { refreshResolvedColors } from '../core/paint.js';
-import { normalizeOutline } from '../core/outline.js';
+import { muteOutlineColor, normalizeOutline, outlineSceneCorners } from '../core/outline.js';
 import { applyReactionMode, createReactionSignalState, parseReactionTarget, readNumericPath, resolveReaction, writeNumericPath } from '../core/reactions.js';
 import { formatLength, normalizeTransform, parseLength, resolveTransform } from '../core/transform.js';
-import { boxFromTransform, classifyHitRegion, hitRegionCursor, proposeMove, proposeResize, LAYER_INTERACTION_SLOP } from '../core/manipulation.js';
+import { boxFromTransform, classifyHitRegion, hitRegionCursor, proposeMoveWithGuides, proposeResizeWithGuides, LAYER_INTERACTION_SLOP } from '../core/manipulation.js';
 import { applyBlendMode, applyMaterialState } from './gfx.js';
 import { smoothDrawMs, startFrameTimer } from './frame-timing.js';
 import { applyLayerRenderOrder, LAYER_RENDER_ORDER_STRIDE } from './render-order.js';
@@ -370,11 +370,14 @@ export class Scene {
         });
     }
     /**
-     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in ascending
-     * effective `orderId` order (ties by registration sequence), using each layer's resolved transform box/rotation
-     * (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the box's projected
-     * TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D box corners when
-     * flat). Returns an empty array when no visible layer has an outline.
+     * Current per-frame outline geometry snapshot: one `scope: 'layer'` entry per visible layer with an active outline,
+     * in ascending effective `orderId` order (ties by registration sequence), using each layer's resolved transform
+     * box/rotation (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the
+     * box's projected TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D
+     * box corners when flat). When 3D is enabled, one muted `scope: 'scene'` entry per visible outlined layer is
+     * appended after the layer entries (same `layerId`/source order, axis-aligned scene-frame corners
+     * `(0,0),(W,0),(W,H),(0,H)` in scene CSS px, matching style/thickness, muted colour, `resizeCursor: false`); flat
+     * mode emits no scene entries. Returns an empty array when no visible layer has an outline.
      */
     getOutlines() {
         const ordered = this.#orderedLayers();
@@ -384,6 +387,7 @@ export class Scene {
                 total += 1;
         this.#applyCamera(total);
         const outlines = [];
+        const sceneSources = [];
         let visibleIndex = 0;
         for (const live of ordered) {
             if (!live.visible)
@@ -394,6 +398,7 @@ export class Scene {
                 continue;
             const transform = live.resolvedTransform;
             outlines.push({
+                scope: 'layer',
                 layerId: live.id,
                 type: live.type,
                 centerX: transform.centerX,
@@ -407,6 +412,33 @@ export class Scene {
                 color: live.outline.stroke,
                 resizeCursor: live.outline.resizeCursor
             });
+            if (this.#view3D.enabled)
+                sceneSources.push({ live, outline: live.outline });
+        }
+        if (sceneSources.length > 0) {
+            const corners = outlineSceneCorners(this.#width, this.#height);
+            for (const source of sceneSources) {
+                outlines.push({
+                    scope: 'scene',
+                    layerId: source.live.id,
+                    type: source.live.type,
+                    centerX: corners[2].x / 2,
+                    centerY: corners[2].y / 2,
+                    width: corners[2].x,
+                    height: corners[2].y,
+                    rotation: 0,
+                    corners: [
+                        { ...corners[0] },
+                        { ...corners[1] },
+                        { ...corners[2] },
+                        { ...corners[3] }
+                    ],
+                    style: source.outline.style,
+                    thickness: source.outline.thickness,
+                    color: muteOutlineColor(source.outline.stroke),
+                    resizeCursor: false
+                });
+            }
         }
         return outlines;
     }
@@ -478,9 +510,10 @@ export class Scene {
      * Subscribe to high-level layer move gestures (`body` drags on layers after the 5 CSS px slop). Triggered only
      * when a listener is subscribed; the engine never mutates or reverts transforms. Emits `start` when travel crosses
      * `LAYER_INTERACTION_SLOP`, `change` on subsequent moves, `end` on pointerup and `cancel` on
-     * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene-edge
-     * snapping and preserve stored units; presses matching a 3D rotate button combo are claimed by the camera and
-     * emit no layer events. Returns an idempotent unsubscribe.
+     * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene
+     * start/centre/end-line snapping and preserve stored units; `guides` lists the active snapped scene lines for
+     * `start`/`change`/`end` (and the last known guides on `cancel`, `[]` if none). Presses matching a 3D rotate
+     * button combo are claimed by the camera and emit no layer events. Returns an idempotent unsubscribe.
      */
     subscribeLayerMove(listener) {
         this.#moveListeners.add(listener);
@@ -1602,6 +1635,7 @@ export class Scene {
             hit: gesture.hit,
             start: { ...gesture.startBox },
             box: { ...box },
+            guides: gesture.guides.map((guide) => ({ ...guide })),
             locked: gesture.locked
         };
     }
@@ -1619,7 +1653,7 @@ export class Scene {
         const from = gesture.pointerStart;
         const to = { x, y };
         if (gesture.kind === 'move') {
-            return proposeMove({
+            return proposeMoveWithGuides({
                 box: gesture.startBox,
                 geometry,
                 from,
@@ -1627,7 +1661,7 @@ export class Scene {
                 locked: gesture.locked
             });
         }
-        return proposeResize({
+        return proposeResizeWithGuides({
             box: gesture.startBox,
             geometry,
             region: gesture.region,
@@ -1828,6 +1862,7 @@ export class Scene {
                             region,
                             startBox,
                             box: startBox,
+                            guides: [],
                             hit,
                             pointerStart: { x, y },
                             geometry: {
@@ -1879,16 +1914,18 @@ export class Scene {
                 const travelled = Math.hypot(x - gesture.pointerStart.x, y - gesture.pointerStart.y);
                 if (travelled > LAYER_INTERACTION_SLOP) {
                     gesture.started = true;
-                    const box = this.#proposeInteraction(gesture, x, y);
-                    gesture.box = box;
+                    const proposal = this.#proposeInteraction(gesture, x, y);
+                    gesture.box = proposal.box;
+                    gesture.guides = proposal.guides;
                     this.#capturePointer(gesture.pointerId);
-                    this.#emitInteraction(gesture.kind, this.#makeInteractionEvent(gesture, 'start', x, y, box));
+                    this.#emitInteraction(gesture.kind, this.#makeInteractionEvent(gesture, 'start', x, y, proposal.box));
                 }
             }
             else {
-                const box = this.#proposeInteraction(gesture, x, y);
-                gesture.box = box;
-                this.#emitInteraction(gesture.kind, this.#makeInteractionEvent(gesture, 'change', x, y, box));
+                const proposal = this.#proposeInteraction(gesture, x, y);
+                gesture.box = proposal.box;
+                gesture.guides = proposal.guides;
+                this.#emitInteraction(gesture.kind, this.#makeInteractionEvent(gesture, 'change', x, y, proposal.box));
             }
         }
         this.#updateView3DChrome();
@@ -1909,8 +1946,9 @@ export class Scene {
             gesture.lastX = x;
             gesture.lastY = y;
             if (gesture.started) {
-                const box = this.#proposeInteraction(gesture, x, y);
-                gesture.box = box;
+                const proposal = this.#proposeInteraction(gesture, x, y);
+                gesture.box = proposal.box;
+                gesture.guides = proposal.guides;
             }
             const box = gesture.box;
             const started = gesture.started;
@@ -2062,7 +2100,7 @@ export class Scene {
 }
 function outlineSnapshotKey(outlines) {
     return outlines
-        .map((outline) => `${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.corners
+        .map((outline) => `${outline.scope === 'scene' ? 'scene' : 'layer'}:${outline.layerId}:${outline.type}:${outline.centerX.toFixed(3)}:${outline.centerY.toFixed(3)}:${outline.width.toFixed(3)}:${outline.height.toFixed(3)}:${outline.rotation.toFixed(3)}:${outline.corners
         .map((corner) => `${corner.x.toFixed(3)},${corner.y.toFixed(3)}`)
         .join(';')}:${outline.style}:${outline.thickness}:${outline.color}:${outline.resizeCursor ? '1' : '0'}`)
         .join('|');

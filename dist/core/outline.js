@@ -18,6 +18,10 @@ export const OUTLINE_THICKNESS_MAX = 16;
 export const OUTLINE_CORNER_ARM_MIN = 8;
 /** Maximum corner-bracket arm length in CSS pixels (`24`). */
 export const OUTLINE_CORNER_ARM_MAX = 24;
+/** Fraction of the source outline's alpha kept by the muted 3D scene-bounds outline (`0.4`). */
+export const SCENE_OUTLINE_ALPHA_FACTOR = 0.4;
+/** Fraction of neutral luminance mixed into the source outline colour for the muted 3D scene-bounds outline (`0.5`). */
+export const SCENE_OUTLINE_MUTE_RATIO = 0.5;
 /**
  * Resolve a layer outline input: `false`/`null`/`undefined` returns `null` (no outline), `true` returns the defaults,
  * and an object merges over defaults with tolerant fallbacks (`style` unknown -> `'solid'`, thickness clamped
@@ -42,6 +46,39 @@ export function normalizeOutline(input) {
         stroke: colorCss(color, 0.5),
         resizeCursor
     };
+}
+/** Clockwise TL/TR/BR/BL corners of the axis-aligned scene frame in scene CSS pixels `(0,0),(W,0),(W,H),(0,H)`. */
+export function outlineSceneCorners(width, height) {
+    const w = Number.isFinite(width) ? Math.max(0, width) : 0;
+    const h = Number.isFinite(height) ? Math.max(0, height) : 0;
+    return [
+        { x: 0, y: 0 },
+        { x: w, y: 0 },
+        { x: w, y: h },
+        { x: 0, y: h }
+    ];
+}
+/**
+ * Mute an outline `rgba(...)` stroke for the 3D scene-bounds frame: blend RGB halfway toward its neutral luminance
+ * and keep `SCENE_OUTLINE_ALPHA_FACTOR` of the source alpha (rounded to three decimals). Non-matching strings are
+ * returned unchanged.
+ */
+export function muteOutlineColor(stroke) {
+    if (typeof stroke !== 'string')
+        return stroke;
+    const match = /^rgba?\(\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)(?:\s*,\s*([+-]?\d*\.?\d+))?\s*\)$/.exec(stroke.trim());
+    if (!match)
+        return stroke;
+    const r = Math.min(255, Math.max(0, Number(match[1])));
+    const g = Math.min(255, Math.max(0, Number(match[2])));
+    const b = Math.min(255, Math.max(0, Number(match[3])));
+    const alpha = match[4] === undefined ? 1 : Math.min(1, Math.max(0, Number(match[4])));
+    if (![r, g, b, alpha].every(Number.isFinite))
+        return stroke;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const mix = (channel) => Math.round(channel * (1 - SCENE_OUTLINE_MUTE_RATIO) + luma * SCENE_OUTLINE_MUTE_RATIO);
+    const mutedAlpha = Math.round(alpha * SCENE_OUTLINE_ALPHA_FACTOR * 1000) / 1000;
+    return `rgba(${mix(r)}, ${mix(g)}, ${mix(b)}, ${mutedAlpha.toFixed(3)})`;
 }
 function round(value) {
     if (!Number.isFinite(value))
@@ -146,6 +183,7 @@ export function buildOutlinePrimitive(geometry) {
         : outlineQuadPath(corners);
     const dashArray = outlineDashArray(geometry.style, thickness);
     return {
+        scope: geometry.scope === 'scene' ? 'scene' : 'layer',
         layerId: geometry.layerId,
         style: geometry.style,
         d,

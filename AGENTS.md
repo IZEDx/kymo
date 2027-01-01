@@ -59,10 +59,12 @@ drag orbit + wheel zoom, `rotate`/`zoomControl`/`rotateButton` config) with outl
 props) in flat and 3D, the debug panel's persisted 3D layers toggle (`.kymo-debug-layers`, `kymo.debug.layers3d`,
 `DebugOptions.layers3D`), the anchor-anchored box positioning model (nine point anchors, mixed px/% `Length`,
 inward-positive offsets, locked-dimension `size` on radial-spectrum/goniometer, unit-preserving unit-aware reaction
-targets), pure Node-safe manipulation helpers (hit regions/cursors, flat/3D move/resize proposals, scene-edge
-snapping, box helpers), opt-in outline `resizeCursor` hover cursors, rotate-button combo arrays with modifier
-matching/camera arbitration, high-level `layerMove`/`layerResize` event streams (`subscribeLayerMove`/
-`subscribeLayerResize`, `<Scene onlayermove onlayerresize>`) and the `/manipulation` demo, tests and benchmarks. All
+targets), pure Node-safe manipulation helpers (hit regions/cursors, flat/3D pivot-relative move/resize proposals,
+scene start/centre/end-line snapping with `SnapGuide` results, box helpers), opt-in outline `resizeCursor` hover
+cursors, rotate-button combo arrays with modifier matching/camera arbitration, high-level `layerMove`/`layerResize`
+event streams (`subscribeLayerMove`/`subscribeLayerResize`, `<Scene onlayermove onlayerresize>`) with guide payloads,
+3D-only muted scene-bounds outlines per visible outlined layer, and the `/manipulation` demo (guide lines and 3D
+scene bounds), tests and benchmarks. All
 completed specifications, including this positioning/manipulation round, the type-surface compatibility decisions,
 the multi-signal reaction and `energy` refactor and layer ordering, have been promoted into the architecture,
 decisions, conventions and guides and deleted. The only active specification is
@@ -184,12 +186,18 @@ peaks remain backlog extensions via the documented seams.
   `color`/`thickness` clamped `1..16`/`style` `solid`|`dotted`|`corners`/`resizeCursor` default `false`, gradients
   sample midpoint; `undefined` updates leave it unchanged, `false` clears, object replaces with defaults). The engine exposes
   `getOutlines()`/`subscribeOutlines()` using resolved transform boxes/rotations and projected TL/TR/BR/BL `corners`
-  (flat corners or orthographic 3D projection at the layer's depth; snapshot key includes corners), ignoring hidden
-  layers; pure option/geometry helpers in `src/lib/core/outline.ts` (`outlineBoxCorners`, `outlineQuadPath`,
-  `outlineQuadCornersPath`, `outlineDashArray`, `buildOutlinePrimitive(s)`) build absolute-coordinate SVG paths with
-  no transform attribute and export from `kymo`. `resizeCursor: true` only opts into hover resize regions/cursors
-  (8 CSS px edge bands, 12 CSS px corner zones, corners beat edges, tiny/degenerate/edge-on body; no drawn handles/DOM);
-  geometry carries the flag.
+  (flat corners or orthographic 3D projection at the layer's depth; snapshot key includes corners and scope),
+  ignoring hidden layers; pure option/geometry helpers in `src/lib/core/outline.ts` (`outlineBoxCorners`,
+  `outlineQuadPath`, `outlineQuadCornersPath`, `outlineDashArray`, `outlineSceneCorners`, `muteOutlineColor`,
+  `buildOutlinePrimitive(s)`, `SCENE_OUTLINE_ALPHA_FACTOR`/`SCENE_OUTLINE_MUTE_RATIO`) build absolute-coordinate SVG
+  paths with no transform attribute and export from `kymo`. Geometry entries carry optional `scope` (`'layer'`
+  default, `'scene'` for 3D-only scene bounds) and `buildOutlinePrimitive`/SVG paths expose `scope` as
+  `data-outline-scope`; in 3D only, `getOutlines()` appends one muted `scope: 'scene'` entry per visible outlined
+  layer after all layer entries (same `layerId`/order, axis-aligned scene-frame corners `(0,0),(W,0),(W,H),(0,H)` in
+  scene CSS px, same style/thickness/dash, muted colour via `muteOutlineColor`, `resizeCursor: false`, center/size of
+  the scene frame), and emits none in flat mode or for hidden/no-outline layers. `resizeCursor: true` only opts into
+  hover resize regions/cursors (8 CSS px edge bands, 12 CSS px corner zones, corners beat edges,
+  tiny/degenerate/edge-on body; no drawn handles/DOM); geometry carries the flag.
 - Positioning model: `src/lib/core/transform.ts` owns the nine point anchors (`ANCHORS`: `topLeft`, `topCenter`,
   `topRight`, `leftCenter`, `center`, `rightCenter`, `bottomLeft`, `bottomCenter`, `bottomRight`; default `center`;
   `fill`/`top`/`bottom`/`left`/`right` removed, unknown runtime anchors -> `center`), mixed `Length` values (`number`
@@ -208,26 +216,42 @@ scaleY? })` returns `ResolvedTransform` without `scaleX`/`scaleY`; `normalizeTra
   only x/y/size plus total `scale` and ignore width/height/scale.x/scale.y without throwing.
 - Manipulation seam: pure Node-safe helpers in `src/lib/core/manipulation.ts` (exported from `kymo`, most also from
   `kymo/svelte`) own `classifyHitRegion`/`hitRegionFromHit`, `hitRegionCursor`, `proposeMove`/`proposeResize`
-  (flat/3D inverse projected affine basis, local axes through rotation, fixed opposite edge/corner, anchor
-  compensation, unit-preserving writes, min 1px, locked square resize with opposite dragged edges fixed and
-  perpendicular growth from anchor growth origin), `snapProposedBox` (four scene edges only, ~8 CSS px screen
-  tolerance through 3D projection, move+resize, never clamps, no suspend modifier in built-in path; pure helpers take
-  `snap: false`/custom tolerance), `boxFromTransform`/`normalizeProposedBox`/`resolveProposedBox`/`applyProposedBox`,
-  and constants `LAYER_INTERACTION_SLOP` (5), `SCENE_SNAP_TOLERANCE` (8), `RESIZE_EDGE_BAND` (8), `RESIZE_CORNER_SIZE`
-  (12), `MIN_BOX_SIZE` (1). `Scene.subscribeLayerMove`/`subscribeLayerResize` and `<Scene onlayermove onlayerresize>`
-  arm tracking only while a handler is subscribed, apply 5 CSS px slop, single active pointer, capture during started
-  gesture, emit `LayerInteractionEvent` (`kind`, `phase: start|change|end|cancel`, `layerId`, `region`, `pointerId`,
-  `pointerType`, scene `x`/`y`, press `hit`, `start`/`box` free-or-locked `ProposedBox` union with snapping,
-  `locked`), cancel on pointercancel/lostpointercapture/Escape/layer removal/scene disposal, and never mutate/revert
-  transforms (no selection/editing/undo state). Camera arbitration: matching mouse rotate combos are claimed at press
-  before layer events; non-matching presses reach layers; touch/pen never start camera orbit.
+  (flat/3D inverse projected affine basis, local axes through rotation, unit-preserving writes, min 1px),
+  `proposeMoveWithGuides`/`proposeResizeWithGuides`/`snapProposedBoxWithGuides` (same plus `SnapGuide[]` results;
+  plain helpers keep `ProposedBox` returns for compatibility). Resize is anchor-pivot relative per axis:
+  left-column anchors resize from LEFT changes x with opposite end fixed and RIGHT leaves x unchanged; right-column
+  RIGHT changes x with start fixed and LEFT leaves x unchanged; centre-column x never changes and both edges mirror
+  around the fixed horizontal centre (width delta = 2 * local pointer delta); top-row TOP changes y with bottom
+  fixed and BOTTOM leaves y unchanged; bottom-row BOTTOM changes y with top fixed and TOP leaves y unchanged;
+  middle-row y never changes and top/bottom drags mirror symmetrically (height delta = 2 * delta). Locked squares
+  derive size candidates per dragged axis (double on centre-column/row, single on outer axes), corners pick the
+  larger candidate, perpendicular positioning follows the same anchor-pivot rule, min 1px and square preserved.
+  Snapping targets per axis are scene start edge (`0`), centre (`size/2`) and end edge (`size`), ~8 CSS px screen
+  tolerance through 3D projection, non-strict no clamp/no suspend modifier. Move snapping aligns start/end edges to
+  start/end as before and box start/centre/end to scene centre; resize snapping aligns dragged edge(s) to all three
+  targets per axis using the pivot rule (centre anchors width/height = 2 * signed pivot-to-target distance, outer
+  anchors opposite fixed, locked size per pivot rule) and emits only guides whose box line actually landed on the
+  target. `SnapGuide = { axis: 'x'|'y', position, target: 'edgeStart'|'center'|'edgeEnd', source:
+'start'|'center'|'end' }` (`SnapProposalResult = { box, guides }`). Also `boxFromTransform`/`normalizeProposedBox`/
+  `resolveProposedBox`/`applyProposedBox`, constants `LAYER_INTERACTION_SLOP` (5), `SCENE_SNAP_TOLERANCE` (8),
+  `RESIZE_EDGE_BAND` (8), `RESIZE_CORNER_SIZE` (12), `MIN_BOX_SIZE` (1). `Scene.subscribeLayerMove`/
+  `subscribeLayerResize` and `<Scene onlayermove onlayerresize>` arm tracking only while a handler is subscribed,
+  apply 5 CSS px slop, single active pointer, capture during started gesture, emit `LayerInteractionEvent` (`kind`,
+  `phase: start|change|end|cancel`, `layerId`, `region`, `pointerId`, `pointerType`, scene `x`/`y`, press `hit`,
+  `start`/`box` free-or-locked `ProposedBox` union with snapping, `guides` (`start`/`change`/`end` carry that
+  proposal's guides; `cancel` keeps the last known guides; `[]` when none), `locked`), cancel on
+  pointercancel/lostpointercapture/Escape/layer removal/scene disposal, and never mutate/revert transforms (no
+  selection/editing/undo state). Camera arbitration: matching mouse rotate combos are claimed at press before layer
+  events; non-matching presses reach layers; touch/pen never start camera orbit. The `/manipulation` demo draws
+  active snap guide lines/readouts and shows 3D muted scene-bounds outlines.
 - 3D rotate/cursor policy: `view3d.ts` `View3DRotateButton` values are `left`/`middle`/`right` plus `shift_`/`ctrl_`/
   `alt_` variants (`primary`/`secondary` renamed with no aliases); `View3DOptions.rotateButton` accepts one combo or
   array, normalizes to non-empty array (invalid dropped, omitted/empty -> `['left']`), and matches DOM button plus
   exact shift/ctrl/alt set (meta ignored). A change in array content ends active orbit drag in `setView3D`; cursor
   precedence is active orbit `grabbing` > configured modifier/unmodified-left rotate grab > opt-in outline resize
   cursor > existing 3D `zoom-in`/default. The `/level` demo uses the updated combo selector; `/manipulation`
-  demonstrates flat/3D move/resize, snapping, anchor switch, locked radial resize, rotate combos, modifier cursor and
+  demonstrates flat/3D pivot-relative move/resize, centre/edge snapping with drawn guide lines and event guide
+  readouts, 3D muted scene-bounds outlines, anchor switch, locked radial resize, rotate combos, modifier cursor and
   Escape cancel restore.
 - `Scene.getStats()` (`SceneStats = FrameStats & { layerCount, width, height, pixelRatio, drawingBufferWidth,
 drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) reads draw-time-smoothed fps/frame

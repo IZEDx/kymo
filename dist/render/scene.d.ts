@@ -187,11 +187,14 @@ export declare class Scene {
      */
     getStats(): SceneStats;
     /**
-     * Current per-frame outline geometry snapshot: one entry per visible layer with an active outline, in ascending
-     * effective `orderId` order (ties by registration sequence), using each layer's resolved transform box/rotation
-     * (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the box's projected
-     * TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D box corners when
-     * flat). Returns an empty array when no visible layer has an outline.
+     * Current per-frame outline geometry snapshot: one `scope: 'layer'` entry per visible layer with an active outline,
+     * in ascending effective `orderId` order (ties by registration sequence), using each layer's resolved transform
+     * box/rotation (after anchors, scale, reactions and resize) and normalized outline options. `corners` are the
+     * box's projected TL/TR/BR/BL corners through the current camera at the layer's 3D depth (equal to the rotated 2D
+     * box corners when flat). When 3D is enabled, one muted `scope: 'scene'` entry per visible outlined layer is
+     * appended after the layer entries (same `layerId`/source order, axis-aligned scene-frame corners
+     * `(0,0),(W,0),(W,H),(0,H)` in scene CSS px, matching style/thickness, muted colour, `resizeCursor: false`); flat
+     * mode emits no scene entries. Returns an empty array when no visible layer has an outline.
      */
     getOutlines(): LayerOutlineGeometry[];
     /**
@@ -213,9 +216,10 @@ export declare class Scene {
      * Subscribe to high-level layer move gestures (`body` drags on layers after the 5 CSS px slop). Triggered only
      * when a listener is subscribed; the engine never mutates or reverts transforms. Emits `start` when travel crosses
      * `LAYER_INTERACTION_SLOP`, `change` on subsequent moves, `end` on pointerup and `cancel` on
-     * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene-edge
-     * snapping and preserve stored units; presses matching a 3D rotate button combo are claimed by the camera and
-     * emit no layer events. Returns an idempotent unsubscribe.
+     * pointercancel/lostpointercapture/Escape/layer or scene disposal. Proposed boxes include soft scene
+     * start/centre/end-line snapping and preserve stored units; `guides` lists the active snapped scene lines for
+     * `start`/`change`/`end` (and the last known guides on `cancel`, `[]` if none). Presses matching a 3D rotate
+     * button combo are claimed by the camera and emit no layer events. Returns an idempotent unsubscribe.
      */
     subscribeLayerMove(listener: (event: LayerInteractionEvent) => void): () => void;
     /**

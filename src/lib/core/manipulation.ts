@@ -1,5 +1,6 @@
 // Pure layer manipulation geometry: hit-region classification, resize cursors, move/resize placement proposals
-// (flat and 3D projected), locked-depth square resizing and soft scene-edge snapping. Node-safe and shared by the
+// (flat and 3D projected), anchor-pivot locked square resizing and soft scene start/centre/end-line snapping with
+// guides. Node-safe and shared by the
 // render engine and host applications; nothing here mutates a layer or emits events.
 
 import {
@@ -56,6 +57,39 @@ export type ProposedLockedBox = {
 /** Placement proposal emitted by manipulation helpers and events: free box or locked square box. */
 export type ProposedBox = ProposedFreeBox | ProposedLockedBox;
 
+/** Axis of a snapping guide in scene CSS pixels. */
+export type SnapGuideAxis = 'x' | 'y';
+
+/** Scene snap line targeted by a guide: scene start edge (`0`), centre (`size / 2`) or end edge (`size`). */
+export type SnapGuideTarget = 'edgeStart' | 'center' | 'edgeEnd';
+
+/** Box line aligned with the snapping target: box start edge, box centre or box end edge. */
+export type SnapGuideSource = 'start' | 'center' | 'end';
+
+/**
+ * Active snapping guide exposed on proposals and interaction events. `position` is the scene CSS pixel coordinate of
+ * the target line (vertical line for `axis: 'x'` at `0`, `W / 2` or `W`; horizontal for `axis: 'y'` at `0`, `H / 2`
+ * or `H`), and `source` names the box line that landed on it (`center` only occurs for move centre-to-centre snaps).
+ */
+export type SnapGuide = {
+	/** Axis of the scene line (`x` is a vertical guide, `y` is a horizontal guide). */
+	axis: SnapGuideAxis;
+	/** Target line position in scene CSS pixels. */
+	position: number;
+	/** Which scene target line was snapped to. */
+	target: SnapGuideTarget;
+	/** Which box line aligned with the target line. */
+	source: SnapGuideSource;
+};
+
+/** Result of a snapping-aware proposal: the placement box and the guides active for it. */
+export type SnapProposalResult = {
+	/** Proposed placement box after snapping. */
+	box: ProposedBox;
+	/** Active scene-line guides (`[]` when nothing snapped or snapping is disabled). */
+	guides: SnapGuide[];
+};
+
 /** High-level layer interaction stream kind. */
 export type LayerInteractionKind = 'move' | 'resize';
 
@@ -64,7 +98,7 @@ export type LayerInteractionPhase = 'start' | 'change' | 'end' | 'cancel';
 
 /** Euclidean movement in CSS pixels required before a layer gesture emits `start`. */
 export const LAYER_INTERACTION_SLOP = 5;
-/** Default soft scene-edge snap tolerance in screen CSS pixels. */
+/** Default soft scene-line snap tolerance in screen CSS pixels. */
 export const SCENE_SNAP_TOLERANCE = 8;
 /** Default perpendicular edge-resize hit band in CSS pixels. */
 export const RESIZE_EDGE_BAND = 8;
@@ -114,7 +148,7 @@ export type ProposalGeometry = {
 	locked?: boolean;
 };
 
-/** Input for `proposeMove`. */
+/** Input for `proposeMove` / `proposeMoveWithGuides`. */
 export type MoveProposalInput = {
 	/** Pre-gesture placement box (units are preserved in the returned proposal). */
 	box: ProposedBox;
@@ -126,25 +160,25 @@ export type MoveProposalInput = {
 	to: ScenePoint;
 	/** Override locked-dimension mode; defaults to `geometry.locked` or box shape. */
 	locked?: boolean;
-	/** Apply soft scene-edge snapping; default `true`. Pass `false` to disable. */
+	/** Apply soft scene-line snapping; default `true`. Pass `false` to disable. */
 	snap?: boolean;
-	/** Scene-edge snap tolerance in screen CSS pixels; default `SCENE_SNAP_TOLERANCE` (`8`). */
+	/** Scene-line snap tolerance in screen CSS pixels; default `SCENE_SNAP_TOLERANCE` (`8`). */
 	snapTolerance?: number;
 };
 
-/** Input for `proposeResize`. */
+/** Input for `proposeResize` / `proposeResizeWithGuides`. */
 export type ResizeProposalInput = MoveProposalInput & {
 	/** Hit region being dragged (`body` returns the start box unchanged). */
 	region: HitRegion;
 };
 
-/** Input for `snapProposedBox`. */
+/** Input for `snapProposedBox` / `snapProposedBoxWithGuides`. */
 export type SnapProposalInput = {
 	/** Proposed placement box to snap. */
 	box: ProposedBox;
 	/** Geometry/context for projection-aware tolerance; scene size is required. */
 	geometry: ProposalGeometry;
-	/** `'move'` translates the box when an edge snaps; `'resize'` moves only dragged edges; default `'move'`. */
+	/** `'move'` translates the box when a line snaps; `'resize'` moves only dragged edges/pivots; default `'move'`. */
 	kind?: LayerInteractionKind;
 	/** Drag region for resize snapping (determines which edges are dragged); default `'body'`. */
 	region?: HitRegion;
@@ -617,22 +651,110 @@ function placementFromBounds(
 	};
 }
 
+type SceneSnapTarget = {
+	target: SnapGuideTarget;
+	position: number;
+};
+
+type MoveSnapCandidate = {
+	source: SnapGuideSource;
+	target: SnapGuideTarget;
+	position: number;
+	delta: number;
+	distance: number;
+};
+
+function sceneSnapTargets(scene: ManipulationScene, axis: SnapGuideAxis): SceneSnapTarget[] {
+	const size = axis === 'x' ? scene.width : scene.height;
+	return [
+		{ target: 'edgeStart', position: 0 },
+		{ target: 'center', position: size / 2 },
+		{ target: 'edgeEnd', position: size }
+	];
+}
+
+function nearestSceneTarget(
+	edge: number,
+	targets: readonly SceneSnapTarget[],
+	tolerance: number
+): SceneSnapTarget | null {
+	let best: SceneSnapTarget | null = null;
+	let bestDistance = Number.POSITIVE_INFINITY;
+	for (const target of targets) {
+		const distance = Math.abs(edge - target.position);
+		if (distance <= tolerance && distance < bestDistance) {
+			best = target;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
+function nearestMoveSnap(
+	axis: SnapGuideAxis,
+	layout: { start: number; center: number; end: number; size: number },
+	scene: ManipulationScene,
+	tolerance: number
+): MoveSnapCandidate | null {
+	const targets = sceneSnapTargets(scene, axis);
+	const edgeStart = targets[0];
+	const center = targets[1];
+	const edgeEnd = targets[2];
+	// Deterministic candidate order (ties keep the earlier pair): edges first as before, then centre-target
+	// alignments for box start, box centre (key case) and box end.
+	const candidates: Array<{
+		source: SnapGuideSource;
+		target: SnapGuideTarget;
+		position: number;
+		line: number;
+	}> = [
+		{ source: 'start', target: 'edgeStart', position: edgeStart.position, line: layout.start },
+		{ source: 'end', target: 'edgeEnd', position: edgeEnd.position, line: layout.end },
+		{ source: 'start', target: 'center', position: center.position, line: layout.start },
+		{ source: 'center', target: 'center', position: center.position, line: layout.center },
+		{ source: 'end', target: 'center', position: center.position, line: layout.end }
+	];
+	let best: MoveSnapCandidate | null = null;
+	let bestDistance = Number.POSITIVE_INFINITY;
+	for (const candidate of candidates) {
+		const delta = candidate.line - candidate.position;
+		const distance = Math.abs(delta);
+		if (distance <= tolerance && distance < bestDistance) {
+			best = {
+				source: candidate.source,
+				target: candidate.target,
+				position: candidate.position,
+				delta,
+				distance
+			};
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
 /**
- * Softly snap a proposed box to the four scene edges (left/right/top/bottom) within `tolerance` screen CSS pixels.
- * Never clamps: pointers can leave the snap zone and boxes can pass off-canvas. In 3D the tolerance is converted
- * through the projected plane basis so it stays in screen CSS pixels. `kind: 'move'` translates the box; `'resize'`
- * moves dragged edges only (free boxes change width/height with opposite edges fixed; locked squares recompute the
- * square size with dragged edges fixed and perpendicular growth from the anchor).
+ * Snap a proposed box and report the active scene guides. Scene snap targets per axis are the scene start edge
+ * (`0`), scene centre (`size / 2`) and scene end edge (`size`), chosen near the pointer within `tolerance` screen CSS
+ * pixels (converted through the projected plane basis in 3D). Never clamps: pointers can leave a snap zone and boxes
+ * can pass off-canvas. `kind: 'move'` translates the box so a box edge/centre aligns to a target (start/end edges to
+ * scene start/end edges as before, plus box start/centre/end to the scene centre line). `kind: 'resize'` snaps the
+ * dragged edge(s) to all three targets per axis using the pivot-relative rule: outer-column/row anchors keep the
+ * opposite edge fixed, centre-column/row anchors keep the box centre fixed so the width/height becomes twice the
+ * signed pivot-to-target distance, and locked squares derive one size from the snapped dragged-edge targets (larger
+ * candidate on corners, minimum 1 CSS px) and position it around the anchor pivot. Guides contain only targets whose
+ * box line actually landed on the target line (for example the smaller axis of a locked corner snap does not).
  */
-export function snapProposedBox(input: SnapProposalInput): ProposedBox {
+export function snapProposedBoxWithGuides(input: SnapProposalInput): SnapProposalResult {
 	const locked = input.locked ?? input.geometry?.locked ?? isLockedProposedBox(input.box);
 	const normalized = normalizeProposedBox(input.box, locked);
 	const scene = normalizeScene(input.geometry?.scene);
+	const empty: SnapProposalResult = { box: normalized, guides: [] };
 	const tolerance =
 		typeof input.tolerance === 'number' && Number.isFinite(input.tolerance)
 			? input.tolerance
 			: SCENE_SNAP_TOLERANCE;
-	if (!(tolerance > 0)) return normalized;
+	if (!(tolerance > 0)) return empty;
 	const width0 = finiteOr(input.geometry?.width, 0);
 	const height0 = finiteOr(input.geometry?.height, 0);
 	const rotation = finiteOr(input.geometry?.rotation, 0);
@@ -645,51 +767,27 @@ export function snapProposedBox(input: SnapProposalInput): ProposedBox {
 	const top = resolved.y;
 	const right = left + resolved.width;
 	const bottom = top + resolved.height;
+	const point = anchorPoint(normalized.anchor);
 	const kind = input.kind ?? 'move';
 	const region = input.region ?? 'body';
-	const movesLeft = region === 'w' || region === 'nw' || region === 'sw';
-	const movesRight = region === 'e' || region === 'ne' || region === 'se';
-	const movesTop = region === 'n' || region === 'nw' || region === 'ne';
-	const movesBottom = region === 's' || region === 'sw' || region === 'se';
-	const canLeft = kind === 'move' || movesLeft;
-	const canRight = kind === 'move' || movesRight;
-	const canTop = kind === 'move' || movesTop;
-	const canBottom = kind === 'move' || movesBottom;
-
-	const candidatesX: Array<{ side: 'left' | 'right'; distance: number }> = [];
-	if (canLeft) {
-		const delta = left;
-		if (Math.abs(delta) <= toleranceX)
-			candidatesX.push({ side: 'left', distance: Math.abs(delta) });
-	}
-	if (canRight) {
-		const delta = right - scene.width;
-		if (Math.abs(delta) <= toleranceX)
-			candidatesX.push({ side: 'right', distance: Math.abs(delta) });
-	}
-	const candidatesY: Array<{ side: 'top' | 'bottom'; distance: number }> = [];
-	if (canTop) {
-		const delta = top;
-		if (Math.abs(delta) <= toleranceY)
-			candidatesY.push({ side: 'top', distance: Math.abs(delta) });
-	}
-	if (canBottom) {
-		const delta = bottom - scene.height;
-		if (Math.abs(delta) <= toleranceY)
-			candidatesY.push({ side: 'bottom', distance: Math.abs(delta) });
-	}
-	if (candidatesX.length === 0 && candidatesY.length === 0) return normalized;
-	candidatesX.sort((a, b) => a.distance - b.distance);
-	candidatesY.sort((a, b) => a.distance - b.distance);
-	const snapX = candidatesX[0] ?? null;
-	const snapY = candidatesY[0] ?? null;
 
 	if (kind === 'move') {
-		const dx =
-			snapX?.side === 'left' ? -left : snapX?.side === 'right' ? scene.width - right : 0;
-		const dy =
-			snapY?.side === 'top' ? -top : snapY?.side === 'bottom' ? scene.height - bottom : 0;
-		return placementFromBounds(
+		const snapX = nearestMoveSnap(
+			'x',
+			{ start: left, center: resolved.centerX, end: right, size: scene.width },
+			scene,
+			toleranceX
+		);
+		const snapY = nearestMoveSnap(
+			'y',
+			{ start: top, center: resolved.centerY, end: bottom, size: scene.height },
+			scene,
+			toleranceY
+		);
+		if (!snapX && !snapY) return empty;
+		const dx = snapX ? -snapX.delta : 0;
+		const dy = snapY ? -snapY.delta : 0;
+		const box = placementFromBounds(
 			normalized.anchor,
 			{
 				left: left + dx,
@@ -701,62 +799,203 @@ export function snapProposedBox(input: SnapProposalInput): ProposedBox {
 			locked,
 			normalized
 		);
+		const guides: SnapGuide[] = [];
+		if (snapX) {
+			guides.push({
+				axis: 'x',
+				position: snapX.position,
+				target: snapX.target,
+				source: snapX.source
+			});
+		}
+		if (snapY) {
+			guides.push({
+				axis: 'y',
+				position: snapY.position,
+				target: snapY.target,
+				source: snapY.source
+			});
+		}
+		return { box, guides };
 	}
+
+	const flags = regionFlags(region);
+	const movesLeft = flags.left;
+	const movesRight = flags.right;
+	const movesTop = flags.top;
+	const movesBottom = flags.bottom;
+	const horizontalDragged = movesLeft || movesRight;
+	const verticalDragged = movesTop || movesBottom;
+	if (!horizontalDragged && !verticalDragged) return empty;
+
+	const targetsX = sceneSnapTargets(scene, 'x');
+	const targetsY = sceneSnapTargets(scene, 'y');
+	const snapX = horizontalDragged
+		? nearestSceneTarget(movesLeft ? left : right, targetsX, toleranceX)
+		: null;
+	const snapY = verticalDragged
+		? nearestSceneTarget(movesTop ? top : bottom, targetsY, toleranceY)
+		: null;
+	if (!snapX && !snapY) return empty;
+
+	const makeGuide = (
+		axis: SnapGuideAxis,
+		snap: SceneSnapTarget,
+		source: SnapGuideSource
+	): SnapGuide => ({ axis, position: snap.position, target: snap.target, source });
+	const sourceX: SnapGuideSource = movesLeft ? 'start' : 'end';
+	const sourceY: SnapGuideSource = movesTop ? 'start' : 'end';
 
 	if (!locked) {
 		let nextLeft = left;
-		let nextRight = right;
 		let nextTop = top;
-		let nextBottom = bottom;
-		if (snapX?.side === 'left' && movesLeft) nextLeft = 0;
-		if (snapX?.side === 'right' && movesRight) nextRight = scene.width;
-		if (snapY?.side === 'top' && movesTop) nextTop = 0;
-		if (snapY?.side === 'bottom' && movesBottom) nextBottom = scene.height;
-		const nextWidth = Math.max(MIN_BOX_SIZE, nextRight - nextLeft);
-		const nextHeight = Math.max(MIN_BOX_SIZE, nextBottom - nextTop);
-		return placementFromBounds(
+		let nextWidth = resolved.width;
+		let nextHeight = resolved.height;
+		let guideX: SnapGuide | null = null;
+		let guideY: SnapGuide | null = null;
+		if (snapX && horizontalDragged) {
+			let candidateLeft: number;
+			let candidateWidth: number;
+			if (point.x === 0.5) {
+				const pivotX = resolved.centerX;
+				const extent = movesRight ? snapX.position - pivotX : pivotX - snapX.position;
+				candidateWidth = Math.max(MIN_BOX_SIZE, 2 * extent);
+				candidateLeft = pivotX - candidateWidth / 2;
+			} else if (movesLeft) {
+				candidateWidth = Math.max(MIN_BOX_SIZE, right - snapX.position);
+				candidateLeft = right - candidateWidth;
+			} else {
+				candidateWidth = Math.max(MIN_BOX_SIZE, snapX.position - left);
+				candidateLeft = left;
+			}
+			const actualEdge = movesLeft ? candidateLeft : candidateLeft + candidateWidth;
+			if (Math.abs(actualEdge - snapX.position) <= 1e-6) {
+				nextLeft = candidateLeft;
+				nextWidth = candidateWidth;
+				guideX = makeGuide('x', snapX, sourceX);
+			}
+		}
+		if (snapY && verticalDragged) {
+			let candidateTop: number;
+			let candidateHeight: number;
+			if (point.y === 0.5) {
+				const pivotY = resolved.centerY;
+				const extent = movesBottom ? snapY.position - pivotY : pivotY - snapY.position;
+				candidateHeight = Math.max(MIN_BOX_SIZE, 2 * extent);
+				candidateTop = pivotY - candidateHeight / 2;
+			} else if (movesTop) {
+				candidateHeight = Math.max(MIN_BOX_SIZE, bottom - snapY.position);
+				candidateTop = bottom - candidateHeight;
+			} else {
+				candidateHeight = Math.max(MIN_BOX_SIZE, snapY.position - top);
+				candidateTop = top;
+			}
+			const actualEdge = movesTop ? candidateTop : candidateTop + candidateHeight;
+			if (Math.abs(actualEdge - snapY.position) <= 1e-6) {
+				nextTop = candidateTop;
+				nextHeight = candidateHeight;
+				guideY = makeGuide('y', snapY, sourceY);
+			}
+		}
+		if (!guideX && !guideY) return empty;
+		const box = placementFromBounds(
 			normalized.anchor,
 			{ left: nextLeft, top: nextTop, width: nextWidth, height: nextHeight },
 			scene,
 			false,
 			normalized
 		);
+		return {
+			box,
+			guides: [guideX, guideY].filter((guide): guide is SnapGuide => guide !== null)
+		};
 	}
 
-	// Locked square resize snapping.
-	let sizeX: number | null = null;
-	let sizeY: number | null = null;
-	if (snapX?.side === 'left' && movesLeft) sizeX = right;
-	if (snapX?.side === 'right' && movesRight) sizeX = scene.width - left;
-	if (snapY?.side === 'top' && movesTop) sizeY = bottom;
-	if (snapY?.side === 'bottom' && movesBottom) sizeY = scene.height - top;
-	const sizeCandidates: number[] = [];
-	if (sizeX !== null) sizeCandidates.push(sizeX);
-	if (sizeY !== null) sizeCandidates.push(sizeY);
-	if (sizeCandidates.length === 0) sizeCandidates.push(resolved.width);
-	const newSize = Math.max(MIN_BOX_SIZE, ...sizeCandidates);
-	const point = anchorPoint(normalized.anchor);
-	const nextLeft = ((): number => {
-		if (snapX?.side === 'left' && movesLeft) return right - newSize;
-		if (snapX?.side === 'right' && movesRight) return left;
-		if (point.x === 0) return left;
-		if (point.x === 0.5) return left + resolved.width / 2 - newSize / 2;
-		return right - newSize;
-	})();
-	const nextTop = ((): number => {
-		if (snapY?.side === 'top' && movesTop) return bottom - newSize;
-		if (snapY?.side === 'bottom' && movesBottom) return top;
-		if (point.y === 0) return top;
-		if (point.y === 0.5) return top + resolved.height / 2 - newSize / 2;
-		return bottom - newSize;
-	})();
-	return placementFromBounds(
+	// Locked square resize snapping: derive per-axis size candidates from dragged-edge targets, pick the larger
+	// candidate (minimum 1 CSS px), then position around the anchor pivot.
+	let candidateX: number | null = null;
+	if (snapX && horizontalDragged) {
+		if (point.x === 0.5) {
+			const pivotX = resolved.centerX;
+			candidateX = movesRight ? 2 * (snapX.position - pivotX) : 2 * (pivotX - snapX.position);
+		} else if (movesLeft) {
+			candidateX = right - snapX.position;
+		} else {
+			candidateX = snapX.position - left;
+		}
+	}
+	let candidateY: number | null = null;
+	if (snapY && verticalDragged) {
+		if (point.y === 0.5) {
+			const pivotY = resolved.centerY;
+			candidateY = movesBottom
+				? 2 * (snapY.position - pivotY)
+				: 2 * (pivotY - snapY.position);
+		} else if (movesTop) {
+			candidateY = bottom - snapY.position;
+		} else {
+			candidateY = snapY.position - top;
+		}
+	}
+	const rawCandidates: number[] = [];
+	if (candidateX !== null) rawCandidates.push(candidateX);
+	if (candidateY !== null) rawCandidates.push(candidateY);
+	if (rawCandidates.length === 0) return empty;
+	const newSize = Math.max(
+		MIN_BOX_SIZE,
+		...rawCandidates.map((candidate) => finiteOr(candidate, MIN_BOX_SIZE))
+	);
+	let nextLeft: number;
+	if (point.x === 0.5) {
+		nextLeft = resolved.centerX - newSize / 2;
+	} else if (movesLeft) {
+		nextLeft = right - newSize;
+	} else if (movesRight) {
+		nextLeft = left;
+	} else if (point.x === 0) {
+		nextLeft = left;
+	} else {
+		nextLeft = right - newSize;
+	}
+	let nextTop: number;
+	if (point.y === 0.5) {
+		nextTop = resolved.centerY - newSize / 2;
+	} else if (movesTop) {
+		nextTop = bottom - newSize;
+	} else if (movesBottom) {
+		nextTop = top;
+	} else if (point.y === 0) {
+		nextTop = top;
+	} else {
+		nextTop = bottom - newSize;
+	}
+	const guides: SnapGuide[] = [];
+	if (snapX && candidateX !== null) {
+		const actualEdge = movesLeft ? nextLeft : nextLeft + newSize;
+		if (Math.abs(actualEdge - snapX.position) <= 1e-6) {
+			guides.push(makeGuide('x', snapX, sourceX));
+		}
+	}
+	if (snapY && candidateY !== null) {
+		const actualEdge = movesTop ? nextTop : nextTop + newSize;
+		if (Math.abs(actualEdge - snapY.position) <= 1e-6) {
+			guides.push(makeGuide('y', snapY, sourceY));
+		}
+	}
+	if (guides.length === 0) return empty;
+	const box = placementFromBounds(
 		normalized.anchor,
 		{ left: nextLeft, top: nextTop, width: newSize, height: newSize },
 		scene,
 		true,
 		normalized
 	);
+	return { box, guides };
+}
+
+/** Softly snap a proposed box to scene start/centre/end lines; see {@link snapProposedBoxWithGuides} for guides. */
+export function snapProposedBox(input: SnapProposalInput): ProposedBox {
+	return snapProposedBoxWithGuides(input).box;
 }
 
 function regionFlags(region: HitRegion): {
@@ -774,14 +1013,16 @@ function regionFlags(region: HitRegion): {
 }
 
 /**
- * Propose a moved placement box for the current pointer position. The grabbed point follows the pointer in the
- * layer's local plane (flat and 3D via the inverse projected affine basis), units of `x`/`y` are preserved, sizes
- * are unchanged, and soft scene-edge snapping is applied unless `snap: false`.
+ * Propose a moved placement box and active snap guides for the current pointer position. The grabbed point follows
+ * the pointer in the layer's local plane (flat and 3D via the inverse projected affine basis), units of `x`/`y` are
+ * preserved, sizes are unchanged, and soft scene-line snapping (start/centre/end) is applied unless `snap: false`.
  */
-export function proposeMove(input: MoveProposalInput): ProposedBox {
+export function proposeMoveWithGuides(input: MoveProposalInput): SnapProposalResult {
 	const locked = input.locked ?? input.geometry?.locked ?? isLockedProposedBox(input.box);
 	const startBox = normalizeProposedBox(input.box, locked);
-	if (!isFinitePoint(input.from) || !isFinitePoint(input.to)) return startBox;
+	if (!isFinitePoint(input.from) || !isFinitePoint(input.to)) {
+		return { box: startBox, guides: [] };
+	}
 	const scene = normalizeScene(input.geometry?.scene);
 	const startResolved = resolveProposedBox(startBox, scene, locked);
 	const basis = makeBasis(
@@ -826,8 +1067,8 @@ export function proposeMove(input: MoveProposalInput): ProposedBox {
 			height: source.height
 		};
 	}
-	if (input.snap === false) return moved;
-	return snapProposedBox({
+	if (input.snap === false) return { box: moved, guides: [] };
+	return snapProposedBoxWithGuides({
 		box: moved,
 		geometry: { ...input.geometry, scene, locked },
 		kind: 'move',
@@ -836,19 +1077,33 @@ export function proposeMove(input: MoveProposalInput): ProposedBox {
 	});
 }
 
+/** Propose a moved placement box; see {@link proposeMoveWithGuides} for the active snap guides. */
+export function proposeMove(input: MoveProposalInput): ProposedBox {
+	return proposeMoveWithGuides(input).box;
+}
+
 /**
- * Propose a resized placement box for a dragged edge/corner region. Keeps the opposite edge/corner fixed in scene
- * space, works in the layer's local axes for rotated and 3D-projected boxes, preserves stored units and
- * rotation/mirror, clamps dimensions to at least 1 CSS px, and resizes locked-dimension layers as squares with the
- * perpendicular dimension growing from the anchor's growth origin. Soft scene-edge snapping is applied unless
- * `snap: false`. `body` returns the start box unchanged.
+ * Propose a resized placement box and active snap guides for a dragged edge/corner region. The resize is
+ * pivot-relative to the layer's point anchor, per axis:
+ * - outer column/row anchors keep the opposite edge fixed while the dragged edge tracks the pointer (so `x`/`y`
+ *   changes only when the dragged edge is the anchor edge itself: left-column left drags, right-column right drags,
+ *   top-row top drags, bottom-row bottom drags);
+ * - centre column/row anchors keep the box centre (the anchor point) fixed and grow/shrink symmetrically
+ *   (`width`/`height` delta is twice the local pointer delta, so `x`/`y` never changes).
+ * Works in the layer's local axes for rotated and 3D-projected boxes, preserves stored units and rotation/mirror,
+ * and clamps dimensions to at least 1 CSS px. Locked-dimension layers stay square: each dragged axis derives a size
+ * candidate (doubled on centre-column/row axes, single on outer axes), corners pick the larger candidate, and the
+ * perpendicular axis follows the same anchor-pivot positioning rule. Soft scene start/centre/end-line snapping is
+ * applied unless `snap: false`. `body` returns the start box unchanged with no guides.
  */
-export function proposeResize(input: ResizeProposalInput): ProposedBox {
+export function proposeResizeWithGuides(input: ResizeProposalInput): SnapProposalResult {
 	const locked = input.locked ?? input.geometry?.locked ?? isLockedProposedBox(input.box);
 	const startBox = normalizeProposedBox(input.box, locked);
 	const region = input.region;
-	if (region === 'body') return startBox;
-	if (!isFinitePoint(input.from) || !isFinitePoint(input.to)) return startBox;
+	if (region === 'body') return { box: startBox, guides: [] };
+	if (!isFinitePoint(input.from) || !isFinitePoint(input.to)) {
+		return { box: startBox, guides: [] };
+	}
 	const scene = normalizeScene(input.geometry?.scene);
 	const startResolved = resolveProposedBox(startBox, scene, locked);
 	const width0 = startResolved.width;
@@ -859,13 +1114,15 @@ export function proposeResize(input: ResizeProposalInput): ProposedBox {
 		x: input.to.x - input.from.x,
 		y: input.to.y - input.from.y
 	});
-	if (!basis.valid || !localDeltaRaw) return startBox;
+	if (!basis.valid || !localDeltaRaw) return { box: startBox, guides: [] };
 	const du = localDeltaRaw.x;
 	const dv = localDeltaRaw.y;
 	const flags = regionFlags(region);
 	const horizontalDragged = flags.left || flags.right;
 	const verticalDragged = flags.top || flags.bottom;
 	const point = anchorPoint(startBox.anchor);
+	const centerCol = point.x === 0.5;
+	const centerRow = point.y === 0.5;
 
 	let left: number;
 	let top: number;
@@ -874,64 +1131,64 @@ export function proposeResize(input: ResizeProposalInput): ProposedBox {
 	if (!locked) {
 		left = 0;
 		top = 0;
-		let right = width0;
-		let bottom = height0;
-		if (flags.left) {
-			left = Math.min(du, right - MIN_BOX_SIZE);
+		width = width0;
+		height = height0;
+		if (horizontalDragged) {
+			if (centerCol) {
+				const delta = flags.left ? -du : du;
+				width = Math.max(MIN_BOX_SIZE, width0 + 2 * delta);
+				left = width0 / 2 - width / 2;
+			} else if (flags.left) {
+				width = Math.max(MIN_BOX_SIZE, width0 - du);
+				left = width0 - width;
+			} else {
+				width = Math.max(MIN_BOX_SIZE, width0 + du);
+				left = 0;
+			}
 		}
-		if (flags.right) {
-			right = Math.max(width0 + du, left + MIN_BOX_SIZE);
+		if (verticalDragged) {
+			if (centerRow) {
+				const delta = flags.top ? -dv : dv;
+				height = Math.max(MIN_BOX_SIZE, height0 + 2 * delta);
+				top = height0 / 2 - height / 2;
+			} else if (flags.top) {
+				height = Math.max(MIN_BOX_SIZE, height0 - dv);
+				top = height0 - height;
+			} else {
+				height = Math.max(MIN_BOX_SIZE, height0 + dv);
+				top = 0;
+			}
 		}
-		if (flags.top) {
-			top = Math.min(dv, bottom - MIN_BOX_SIZE);
-		}
-		if (flags.bottom) {
-			bottom = Math.max(height0 + dv, top + MIN_BOX_SIZE);
-		}
-		width = right - left;
-		height = bottom - top;
 	} else {
-		let candidateWidth = width0;
-		let candidateHeight = height0;
-		if (flags.left || flags.right) {
-			candidateWidth = flags.left ? width0 - du : width0 + du;
+		const candidates: number[] = [];
+		if (horizontalDragged) {
+			const delta = flags.left ? -du : du;
+			candidates.push(centerCol ? width0 + 2 * delta : width0 + delta);
 		}
-		if (flags.top || flags.bottom) {
-			candidateHeight = flags.top ? height0 - dv : height0 + dv;
+		if (verticalDragged) {
+			const delta = flags.top ? -dv : dv;
+			candidates.push(centerRow ? height0 + 2 * delta : height0 + delta);
 		}
-		candidateWidth = Math.max(MIN_BOX_SIZE, finiteOr(candidateWidth, MIN_BOX_SIZE));
-		candidateHeight = Math.max(MIN_BOX_SIZE, finiteOr(candidateHeight, MIN_BOX_SIZE));
-		let size: number;
-		if (horizontalDragged && verticalDragged) {
-			size = Math.max(candidateWidth, candidateHeight);
-		} else if (horizontalDragged) {
-			size = candidateWidth;
-		} else if (verticalDragged) {
-			size = candidateHeight;
-		} else {
-			size = width0;
-		}
-		if (flags.left) {
-			left = width0 - size;
-		} else if (flags.right) {
-			left = 0;
-		} else if (point.x === 0) {
-			left = 0;
-		} else if (point.x === 0.5) {
+		const size =
+			candidates.length > 0
+				? Math.max(
+						MIN_BOX_SIZE,
+						...candidates.map((candidate) => finiteOr(candidate, MIN_BOX_SIZE))
+					)
+				: width0;
+		if (centerCol) {
 			left = width0 / 2 - size / 2;
+		} else if (horizontalDragged) {
+			left = flags.left ? width0 - size : 0;
 		} else {
-			left = width0 - size;
+			left = point.x === 0 ? 0 : width0 - size;
 		}
-		if (flags.top) {
-			top = height0 - size;
-		} else if (flags.bottom) {
-			top = 0;
-		} else if (point.y === 0) {
-			top = 0;
-		} else if (point.y === 0.5) {
+		if (centerRow) {
 			top = height0 / 2 - size / 2;
+		} else if (verticalDragged) {
+			top = flags.top ? height0 - size : 0;
 		} else {
-			top = height0 - size;
+			top = point.y === 0 ? 0 : height0 - size;
 		}
 		width = size;
 		height = size;
@@ -955,8 +1212,8 @@ export function proposeResize(input: ResizeProposalInput): ProposedBox {
 		locked,
 		startBox
 	);
-	if (input.snap === false) return resized;
-	return snapProposedBox({
+	if (input.snap === false) return { box: resized, guides: [] };
+	return snapProposedBoxWithGuides({
 		box: resized,
 		geometry: { ...input.geometry, scene, locked },
 		kind: 'resize',
@@ -964,6 +1221,11 @@ export function proposeResize(input: ResizeProposalInput): ProposedBox {
 		tolerance: input.snapTolerance,
 		locked
 	});
+}
+
+/** Propose a resized placement box; see {@link proposeResizeWithGuides} for the pivot rule and active guides. */
+export function proposeResize(input: ResizeProposalInput): ProposedBox {
+	return proposeResizeWithGuides(input).box;
 }
 
 /** Re-exported helper type alias for consumers that build transforms from proposed boxes. */

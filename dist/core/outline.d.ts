@@ -39,6 +39,12 @@ export declare const OUTLINE_THICKNESS_MAX = 16;
 export declare const OUTLINE_CORNER_ARM_MIN = 8;
 /** Maximum corner-bracket arm length in CSS pixels (`24`). */
 export declare const OUTLINE_CORNER_ARM_MAX = 24;
+/** Fraction of the source outline's alpha kept by the muted 3D scene-bounds outline (`0.4`). */
+export declare const SCENE_OUTLINE_ALPHA_FACTOR = 0.4;
+/** Fraction of neutral luminance mixed into the source outline colour for the muted 3D scene-bounds outline (`0.5`). */
+export declare const SCENE_OUTLINE_MUTE_RATIO = 0.5;
+/** Outline geometry scope: a layer's own projected box (`'layer'`) or the 3D-only scene frame derived from it (`'scene'`). */
+export type OutlineScope = 'layer' | 'scene';
 /**
  * Normalized outline ready for rendering. `stroke` is a CSS `rgba(...)` color sampled from `color` at `t = 0.5`, so
  * solid and gradient inputs both produce deterministic SVG stroke paint.
@@ -68,6 +74,14 @@ export type OutlinePoint = {
     /** Vertical CSS pixel coordinate from the scene's top edge (y down). */
     y: number;
 };
+/** Clockwise TL/TR/BR/BL corners of the axis-aligned scene frame in scene CSS pixels `(0,0),(W,0),(W,H),(0,H)`. */
+export declare function outlineSceneCorners(width: number, height: number): [OutlinePoint, OutlinePoint, OutlinePoint, OutlinePoint];
+/**
+ * Mute an outline `rgba(...)` stroke for the 3D scene-bounds frame: blend RGB halfway toward its neutral luminance
+ * and keep `SCENE_OUTLINE_ALPHA_FACTOR` of the source alpha (rounded to three decimals). Non-matching strings are
+ * returned unchanged.
+ */
+export declare function muteOutlineColor(stroke: string): string;
 /**
  * Per-frame resolved outline geometry emitted by the render `Scene` for one visible layer with an active outline.
  * Coordinates are CSS pixels in the scene wrapper (origin top-left, y down) matching the canvas box. The box fields
@@ -76,9 +90,14 @@ export type OutlinePoint = {
  * the 3D camera at the layer's depth when 3D is enabled).
  */
 export type LayerOutlineGeometry = {
-    /** Layer id assigned by the scene (configured id or generated `<type>-<n>`). */
+    /**
+     * Geometry scope: `'layer'` (also the default when omitted in literals) is the layer's own projected box;
+     * `'scene'` is the 3D-only muted scene-frame outline derived from this source layer's outline options.
+     */
+    scope?: OutlineScope;
+    /** Source layer id assigned by the scene (configured id or generated `<type>-<n>`). */
     layerId: string;
-    /** Layer type key. */
+    /** Source layer type key. */
     type: string;
     /** Layer box center x in CSS pixels (resolved 2D box). */
     centerX: number;
@@ -101,9 +120,11 @@ export type LayerOutlineGeometry = {
     /** Whether resize cursor/region feedback is enabled for this outline (`resizeCursor: true`). */
     resizeCursor: boolean;
 };
-/** SVG primitive rendered in the scene wrapper's outline overlay for one outlined layer. */
+/** SVG primitive rendered in the scene wrapper's outline overlay for one outlined layer or scene frame. */
 export type OutlinePrimitive = {
-    /** Source layer id; exposed as `data-layer-id` for tests/styling. */
+    /** Geometry scope; exposed as `data-outline-scope` (`'layer'` or `'scene'`). */
+    scope: OutlineScope;
+    /** Source layer id; exposed as `data-layer-id` for tests/styling (shared by a layer entry and its scene entry). */
     layerId: string;
     /** Outline treatment; exposed as `data-outline-style`. */
     style: OutlineStyle;

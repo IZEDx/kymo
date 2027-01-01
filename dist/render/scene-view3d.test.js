@@ -1,7 +1,7 @@
 import * as actualThree from 'three';
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { LayerRegistry } from '../core/layer.js';
-import { outlineBoxCorners } from '../core/outline.js';
+import { muteOutlineColor, outlineBoxCorners, outlineSceneCorners } from '../core/outline.js';
 const createdRenderers = [];
 class FakeWebGLRenderer {
     static last = null;
@@ -566,6 +566,105 @@ describe('Scene outlines in 3D', () => {
             expect(corner.x).toBeCloseTo(flatCorners[index].x, 3);
             expect(corner.y).toBeCloseTo(flatCorners[index].y, 3);
         });
+        scene.dispose();
+    });
+    test('appends muted scene-bounds outlines per visible outlined layer only in 3D', () => {
+        const { scene } = makeScene();
+        const snapshots = [];
+        const unsubscribe = scene.subscribeOutlines((outlines) => snapshots.push(outlines));
+        const a = scene.addLayer({
+            type: 'shape',
+            id: 'a',
+            outline: { style: 'corners', thickness: 4, color: '#ff0000' },
+            transform: { width: '25%', height: '25%' }
+        });
+        const b = scene.addLayer({
+            type: 'shape',
+            id: 'b',
+            outline: { style: 'dotted', thickness: 2, color: '#00ff00' },
+            transform: { width: '25%', height: '25%' }
+        });
+        const hidden = scene.addLayer({
+            type: 'shape',
+            id: 'hidden',
+            outline: true,
+            visible: false,
+            transform: { width: '10%', height: '10%' }
+        });
+        scene.addLayer({
+            type: 'shape',
+            id: 'plain',
+            transform: { width: '10%', height: '10%' }
+        });
+        scene.frame(1);
+        // Flat mode: only layer outlines, no scene entries.
+        const flat = scene.getOutlines();
+        expect(flat.map((entry) => entry.scope ?? 'layer')).toEqual(['layer', 'layer']);
+        expect(flat.some((entry) => entry.scope === 'scene')).toBe(false);
+        // 3D mode: layer entries first, then muted scene frames for each visible outlined layer.
+        scene.setView3D(true);
+        scene.frame(2);
+        const threeD = scene.getOutlines();
+        expect(threeD.map((entry) => `${entry.scope ?? 'layer'}:${entry.layerId}`)).toEqual([
+            'layer:a',
+            'layer:b',
+            'scene:a',
+            'scene:b'
+        ]);
+        const layerA = threeD[0];
+        const sceneA = threeD[2];
+        const layerB = threeD[1];
+        const sceneB = threeD[3];
+        expect(sceneA).toMatchObject({
+            scope: 'scene',
+            layerId: 'a',
+            type: 'shape',
+            centerX: 160,
+            centerY: 90,
+            width: 320,
+            height: 180,
+            rotation: 0,
+            style: 'corners',
+            thickness: 4,
+            color: muteOutlineColor(layerA.color),
+            resizeCursor: false,
+            corners: outlineSceneCorners(320, 180)
+        });
+        expect(sceneA.color).not.toBe(layerA.color);
+        expect(sceneA.color).toContain('0.400)');
+        expect(sceneB).toMatchObject({
+            scope: 'scene',
+            layerId: 'b',
+            style: 'dotted',
+            thickness: 2,
+            color: muteOutlineColor(layerB.color),
+            resizeCursor: false
+        });
+        expect(sceneB.color).not.toBe(layerB.color);
+        // Scene bounds corners stay the axis-aligned scene frame even while layer corners are projected.
+        expect(sceneA.corners).toEqual(outlineSceneCorners(320, 180));
+        expect(layerA.corners).not.toEqual(outlineSceneCorners(320, 180));
+        // Hidden/no-outline layers produce no scene-bounds entries; toggles update the snapshot.
+        hidden.setConfig({ visible: true });
+        expect(scene
+            .getOutlines()
+            .filter((entry) => entry.scope === 'scene')
+            .map((entry) => entry.layerId)).toEqual(['a', 'b', 'hidden']);
+        hidden.setConfig({ visible: false });
+        b.setConfig({ outline: false });
+        const withoutB = scene.getOutlines();
+        expect(withoutB.filter((entry) => entry.scope === 'scene').map((entry) => entry.layerId)).toEqual(['a']);
+        a.setConfig({ outline: false });
+        expect(scene.getOutlines().filter((entry) => entry.scope === 'scene')).toEqual([]);
+        a.setConfig({ outline: true });
+        expect(scene.getOutlines().filter((entry) => entry.scope === 'scene')).toHaveLength(1);
+        // Disabling 3D removes scene bounds again and emits an updated snapshot.
+        const countBeforeFlat = snapshots.length;
+        scene.setView3D(false);
+        expect(snapshots.length).toBeGreaterThan(countBeforeFlat);
+        expect(scene.getOutlines().every((entry) => (entry.scope ?? 'layer') === 'layer')).toBe(true);
+        expect(scene.getOutlines()).toHaveLength(1);
+        unsubscribe();
         scene.dispose();
     });
 });

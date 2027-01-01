@@ -55,7 +55,7 @@ function parseOutlinePath(d: string): Array<{ x: number; y: number }> {
 }
 
 async function outlineCenter(page: Page, layerId: string): Promise<{ x: number; y: number }> {
-	const selector = `svg.kymo-outline-overlay [data-layer-id="${layerId}"]`;
+	const selector = `svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="${layerId}"]`;
 	const d = await page.locator(selector).getAttribute('d');
 	if (!d) throw new Error(`Missing outline path for ${layerId}.`);
 	const points = parseOutlinePath(d);
@@ -83,9 +83,12 @@ test.describe('3D view and pointer interactions on /level', () => {
 		await openLevel(page);
 		const scene = page.locator('.kymo-scene');
 		const overlay = page.locator('svg.kymo-outline-overlay');
-		const solid = overlay.locator('[data-layer-id="outline-solid"]');
+		const solid = overlay.locator(
+			'[data-outline-scope="layer"][data-layer-id="outline-solid"]'
+		);
 		await expect(overlay).toBeVisible();
 		await expect(solid).toHaveCount(1);
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(0);
 		expect(await overlay.evaluate((element) => getComputedStyle(element).pointerEvents)).toBe(
 			'none'
 		);
@@ -97,25 +100,64 @@ test.describe('3D view and pointer interactions on /level', () => {
 		expect(await canvasStyle(page)).toEqual({ cursor: 'default', touchAction: '' });
 
 		await enable3D(page);
-		// Outlines stay visible and project with the layers.
+		// Outlines stay visible and project with the layers; muted scene bounds are added per outlined layer.
 		await expect(overlay).toBeVisible();
 		await expect(solid).toHaveCount(1);
 		await expect.poll(async () => solid.getAttribute('d')).not.toBe(flatPath);
-		const paths = await overlay.locator('path').evaluateAll((nodes) =>
-			nodes.map((node) => ({
-				id: node.getAttribute('data-layer-id'),
-				d: node.getAttribute('d')
-			}))
-		);
-		expect(paths.map((entry) => entry.id).sort()).toEqual([
+		const layerPaths = await overlay
+			.locator('path[data-outline-scope="layer"]')
+			.evaluateAll((nodes) =>
+				nodes.map((node) => ({
+					id: node.getAttribute('data-layer-id'),
+					style: node.getAttribute('data-outline-style'),
+					thickness: node.getAttribute('stroke-width'),
+					color: node.getAttribute('stroke'),
+					d: node.getAttribute('d')
+				}))
+			);
+		expect(layerPaths.map((entry) => entry.id).sort()).toEqual([
 			'level-horizontal',
 			'level-vertical',
 			'outline-solid'
 		]);
-		for (const entry of paths) {
+		for (const entry of layerPaths) {
 			expect(entry.d).not.toBeNull();
 			expect(parseOutlinePath(entry.d ?? '').length).toBeGreaterThanOrEqual(4);
 		}
+		const scenePaths = await overlay
+			.locator('path[data-outline-scope="scene"]')
+			.evaluateAll((nodes) =>
+				nodes.map((node) => ({
+					id: node.getAttribute('data-layer-id'),
+					style: node.getAttribute('data-outline-style'),
+					thickness: node.getAttribute('stroke-width'),
+					color: node.getAttribute('stroke')
+				}))
+			);
+		expect(scenePaths.map((entry) => entry.id).sort()).toEqual([
+			'level-horizontal',
+			'level-vertical',
+			'outline-solid'
+		]);
+		for (const sceneEntry of scenePaths) {
+			const layerEntry = layerPaths.find((entry) => entry.id === sceneEntry.id);
+			expect(sceneEntry.style).toBe(layerEntry?.style);
+			expect(sceneEntry.thickness).toBe(layerEntry?.thickness);
+			expect(sceneEntry.color).toMatch(/0\.400\)$/);
+			expect(sceneEntry.color).not.toBe(layerEntry?.color);
+		}
+		const sceneSolid = overlay.locator(
+			'[data-outline-scope="scene"][data-layer-id="outline-solid"]'
+		);
+		const sceneSolidPoints = parseOutlinePath((await sceneSolid.getAttribute('d')) ?? '');
+		expect(sceneSolidPoints.length).toBe(4);
+		expect(sceneSolidPoints[0]).toEqual({ x: 0, y: 0 });
+		expect(sceneSolidPoints[1]?.x).toBeCloseTo(flatBox.width, 0);
+		expect(sceneSolidPoints[1]?.y).toBe(0);
+		expect(sceneSolidPoints[2]?.x).toBeCloseTo(flatBox.width, 0);
+		expect(sceneSolidPoints[2]?.y).toBeCloseTo(flatBox.height, 0);
+		expect(sceneSolidPoints[3]?.x).toBe(0);
+		expect(sceneSolidPoints[3]?.y).toBeCloseTo(flatBox.height, 0);
 		// Projected corners are absolute path coordinates without a transform attribute.
 		await expect(solid).not.toHaveAttribute('transform', /.+/);
 		expect(await canvasStyle(page)).toEqual({ cursor: 'grab', touchAction: 'none' });
@@ -144,18 +186,21 @@ test.describe('3D view and pointer interactions on /level', () => {
 		await rotateButtonSelect.selectOption('left');
 		await expect(page.getByTestId('view3d-button')).toHaveText('left');
 
-		// Toggling debug off unmounts the panel and disables 3D in button mode; outlines remain visible.
+		// Toggling debug off unmounts the panel and disables 3D in button mode; outlines remain visible and scene
+		// bounds disappear in flat mode.
 		const debugToggle = page.getByTestId('debug-toggle');
 		await debugToggle.click();
 		await expect(page.getByTestId('kymo-debug-panel')).toHaveCount(0);
 		await expect(scene).toHaveAttribute('data-debug-3d', 'false');
 		await expect(page.getByTestId('view3d-enabled')).toHaveText('off');
 		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(0);
 		await debugToggle.click();
 		await expect(page.getByTestId('kymo-debug-panel')).toBeVisible();
 		await expect(scene).toHaveAttribute('data-debug-3d', 'true');
 		await expect(page.getByTestId('view3d-enabled')).toHaveText('on');
 		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(3);
 
 		// Collapsing disables 3D in button mode while keeping the persisted preference; expanding restores it.
 		const panel = page.getByTestId('kymo-debug-panel');
@@ -163,12 +208,14 @@ test.describe('3D view and pointer interactions on /level', () => {
 		await expect(panel).toHaveAttribute('data-collapsed', 'true');
 		await expect(scene).toHaveAttribute('data-debug-3d', 'false');
 		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(0);
 		await expect
 			.poll(async () => page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY))
 			.toBe('true');
 		await panel.getByText('Debug', { exact: true }).click();
 		await expect(scene).toHaveAttribute('data-debug-3d', 'true');
 		await expect(overlay).toBeVisible();
+		await expect(overlay.locator('[data-outline-scope="scene"]')).toHaveCount(3);
 
 		// Persisted on preference survives reload; toggling off persists false.
 		await page.reload({ waitUntil: 'domcontentloaded' });
@@ -197,7 +244,9 @@ test.describe('3D view and pointer interactions on /level', () => {
 		await openLevel(page);
 		await enable3D(page);
 		const center = await canvasCenter(page);
-		const solid = page.locator('svg.kymo-outline-overlay [data-layer-id="outline-solid"]');
+		const solid = page.locator(
+			'svg.kymo-outline-overlay [data-outline-scope="layer"][data-layer-id="outline-solid"]'
+		);
 		const flatPath = await solid.getAttribute('d');
 		const beforeShot = await page.locator('canvas.kymo-canvas').screenshot();
 		await expect(page.getByTestId('view3d-enabled')).toHaveText('on');

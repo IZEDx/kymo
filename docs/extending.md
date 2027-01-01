@@ -676,10 +676,20 @@ The render `Scene` exposes `getOutlines(): LayerOutlineGeometry[]` and
 rotation (including anchors, locked size, transient scale, reactions and resize) and ignores hidden layers and layers
 without an outline. `corners` are the box's projected TL/TR/BR/BL points in scene CSS pixels (flat rotated corners
 when 3D is off, projected through the 3D camera at the layer's depth when on; snapshot updates on orbit/zoom/resize)
-and the geometry carries the normalized `resizeCursor` flag. `<Scene>`
+and the geometry carries the normalized `resizeCursor` flag and optional `scope` (`'layer'` default; `'scene'` for
+the 3D scene bounds described below). `<Scene>`
 renders the non-interactive `aria-hidden` SVG overlay (`pointer-events: none`) above the canvas and below the debug
 panel in both flat and 3D, so all twelve layer types behave identically and layers never draw their own outline.
-If a custom layer needs nothing extra, do not add outline handling to it.
+In 3D only (`Scene.view3D.enabled`; debug toggle on with panel expanded, or manual `view3d.enabled`), `getOutlines()`
+appends one muted `scope: 'scene'` entry per visible layer with an active outline after all layer entries: same
+source `layerId`/type/order, same `style`/`thickness`/dash treatment, axis-aligned scene-frame corners
+`(0,0),(W,0),(W,H),(0,H)` in scene CSS px (`outlineSceneCorners`), scene center/size/rotation `0`, color muted by
+`muteOutlineColor` (half-luminance desaturation, `SCENE_OUTLINE_ALPHA_FACTOR = 0.4` alpha) and `resizeCursor: false`.
+Flat mode, hidden layers and layers without an outline emit no scene entries; layer entries stay first and unchanged.
+`OutlinePrimitive`/SVG paths expose `scope` as `data-outline-scope` (`layer`/`scene`) keyed by scope + `layerId`
+(shared `data-layer-id`), and `buildOutlinePrimitive(s)` accept both scopes; `outlineSceneCorners`, `muteOutlineColor`
+and the mute constants export from `kymo`. The overlay stays visible in both flat and 3D (debug 3D collapse/off
+removes only the scene entries). If a custom layer needs nothing extra, do not add outline handling to it.
 
 Pointer picking and the 3D view are engine/Svelte-owned too: custom layers need no pointer or debug code. The render
 `Scene` exposes `hitTest(x,y)`/`hitTestAll(x,y)` against projected visible layer boxes (topmost-first `hits`) and
@@ -694,18 +704,31 @@ claimed by the camera before layer interaction.
 
 Custom layers need no manipulation code either. Pure Node-safe helpers in `src/lib/core/manipulation.ts` are exported
 from `kymo` (and helpers also from `kymo/svelte`): `boxFromTransform`, `normalizeProposedBox`, `resolveProposedBox`,
-`applyProposedBox`, `classifyHitRegion`/`hitRegionFromHit`, `hitRegionCursor`, `proposeMove`, `proposeResize`,
-`snapProposedBox`, plus constants `LAYER_INTERACTION_SLOP`, `SCENE_SNAP_TOLERANCE`, `RESIZE_EDGE_BAND`,
-`RESIZE_CORNER_SIZE` and `MIN_BOX_SIZE`. `Scene.subscribeLayerMove`/`subscribeLayerResize` and
-`<Scene onlayermove onlayerresize>` emit `LayerInteractionEvent` proposals for host-managed manipulation; engines only
-track/capture while a matching handler is subscribed, never mutate transforms, apply 5 CSS px slop and single-pointer
-capture, emit `start`/`change`/`end`/`cancel` (pointercancel, lostpointercapture, Escape, layer removal, disposal),
-suppress layer events for camera-claimed presses, and always apply soft scene-edge snapping (~8 CSS px, four scene
-edges only, flat and 3D, no clamp and no suspend modifier in the built-in path; call pure `proposeMove`/`proposeResize`
-with `snap: false` or feed `snapProposedBox` with a custom tolerance for host-specific control). Free layers get
-`anchor`/`x`/`y`/`width`/`height` boxes; locked layers get `anchor`/`x`/`y`/`size` with `locked: true`. Write boxes back
-with `applyProposedBox(transform, event.box, event.locked)` and restore the prior transform on `cancel`; hosts own
-selection filtering, document writes and undo.
+`applyProposedBox`, `isLockedProposedBox`, `classifyHitRegion`/`hitRegionFromHit`, `hitRegionCursor`, `proposeMove`,
+`proposeResize`, `snapProposedBox`, plus the guide-returning `proposeMoveWithGuides`, `proposeResizeWithGuides` and
+`snapProposedBoxWithGuides` (plain helpers keep `ProposedBox` returns) and types `SnapGuide`, `SnapProposalResult`,
+`SnapGuideAxis`, `SnapGuideTarget`, `SnapGuideSource`, constants `LAYER_INTERACTION_SLOP`, `SCENE_SNAP_TOLERANCE`,
+`RESIZE_EDGE_BAND`, `RESIZE_CORNER_SIZE` and `MIN_BOX_SIZE`. `SnapGuide = { axis: 'x' | 'y'; position: number;
+target: 'edgeStart' | 'center' | 'edgeEnd'; source: 'start' | 'center' | 'end' }` (`position` is the scene CSS px
+target line; `source: 'center'` only for move centre-to-centre snaps) and `SnapProposalResult = { box, guides }`.
+`Scene.subscribeLayerMove`/`subscribeLayerResize` and `<Scene onlayermove onlayerresize>` emit
+`LayerInteractionEvent` proposals for host-managed manipulation; engines only track/capture while a matching handler is
+subscribed, never mutate transforms, apply 5 CSS px slop and single-pointer capture, emit
+`start`/`change`/`end`/`cancel` (pointercancel, lostpointercapture, Escape, layer removal, disposal), suppress layer
+events for camera-claimed presses, and always apply soft scene start/centre/end-line snapping (~8 CSS px screen
+tolerance through 3D projection, non-strict never clamps and no suspend modifier in the built-in path; call pure
+`proposeMove`/`proposeResize` with `snap: false` or feed `snapProposedBox` with a custom tolerance for host-specific
+control). Events carry `guides: SnapGuide[]`: `start`/`change`/`end` include the guides for that proposal (move aligns
+box start/end to scene start/end plus box start/centre/end to scene centre; resize snaps dragged edges to all three
+targets using the pivot rule and reports only aligned lines), `cancel` keeps the last known guides, and none is `[]`.
+Resize is anchor-pivot relative: outer-column/row anchors fix the opposite edge and move `x`/`y` only when the dragged
+edge is the anchor edge itself; centre-column/row anchors keep the centre fixed and mirror both edges (width/height
+delta = 2 * local pointer delta, `x`/`y` unchanged); locked squares derive per-axis size candidates (double on centre
+axes, single on outer), corners pick the larger candidate, perpendicular positioning follows the anchor pivot, clamp
+to 1 CSS px and stay square. Free layers get `anchor`/`x`/`y`/`width`/`height` boxes; locked layers get
+`anchor`/`x`/`y`/`size` with `locked: true`. Write boxes back with `applyProposedBox(transform, event.box,
+event.locked)` and restore the prior transform on `cancel`; hosts own selection filtering, guide drawing, document
+writes and undo.
 
 Custom layers also need no debug code: `Scene.getStats()` returns a `SceneStats` snapshot (`FrameStats` plus
 `layerCount`, CSS `width`/`height`, `pixelRatio`, drawing-buffer size, `drawCalls`, `triangles`, `geometries`,
@@ -719,7 +742,8 @@ and `style`/`class`/CSS-variable styling hooks and defaults (including the more 
 ## Summary of built-in extension points
 
 - `LayerDefinition.lockedDimensions` for square-box layers, `Anchor`/`Length` placement and pure manipulation helpers
-  (`proposeMove`/`proposeResize`/`snapProposedBox`/hit regions/cursors) with `subscribeLayerMove`/`subscribeLayerResize`.
+  (`proposeMove`/`proposeResize`/`proposeMoveWithGuides`/`proposeResizeWithGuides`/`snapProposedBox`/
+  `snapProposedBoxWithGuides`/hit regions/cursors, `SnapGuide` event guides) with `subscribeLayerMove`/`subscribeLayerResize`.
 - `defineLayer(...)` + `LayerRegistry` (`createDefaultRegistry().register(definition)` or a custom registry) for
   layers with layer-owned params/paint/view schemas and optional spectral data requests.
 - `Reaction` objects or the `<Reaction>` component (with `signals` arrays and/or child `<Signal>` components) for
