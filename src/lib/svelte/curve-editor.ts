@@ -910,9 +910,11 @@ export function setCurveEditorBound(
  * Drag-scrub a bound endpoint vertically. With ascending gesture-start bounds, `startValue`, `startSpan =
  * startHigh - startLow` and inner plot height `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx /
  * plotAxisPx) * startSpan`; callers pass `deltaAxisPx = -deltaY` for both X and Y bounds so dragging up increases
- * the value and dragging down decreases it. With `options.snap`, the target snaps to quarter steps of the
- * gesture-start span anchored at its low bound (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
- * Ascending clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span.
+ * the value and dragging down decreases it. When the gesture starts from equal bounds (`startSpan === 0`), the drag
+ * uses a fallback span of `max(1, |low|, |high|)` so low can still drag downward and high upward; ascending
+ * clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span when crossing. With
+ * `options.snap`, the target snaps to quarter steps of the effective gesture-start span anchored at its low bound
+ * (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
  */
 export function dragCurveEditorBound(
 	startBounds: SignalCurveBounds,
@@ -925,11 +927,15 @@ export function dragCurveEditorBound(
 	const pair = boundPair(base, key);
 	const startValue = boundIsLow(key) ? pair[0] : pair[1];
 	const startSpan = pair[1] - pair[0];
+	const dragSpan =
+		startSpan > 0
+			? startSpan
+			: Math.max(1, Math.abs(finiteOr(pair[0], 0)), Math.abs(finiteOr(pair[1], 0)));
 	const delta = finiteOr(deltaAxisPx, 0);
 	const axis = finiteOr(plotAxisPx, 0);
-	let target = axis > 0 ? startValue + (delta / axis) * startSpan : startValue;
-	if (options?.snap && startSpan > 0) {
-		const step = startSpan / 4;
+	let target = axis > 0 ? startValue + (delta / axis) * dragSpan : startValue;
+	if (options?.snap) {
+		const step = dragSpan / 4;
 		const anchor = pair[0];
 		target = anchor + Math.round((target - anchor) / step) * step;
 	}
@@ -937,8 +943,9 @@ export function dragCurveEditorBound(
 }
 
 /**
- * Step a bound by keyboard (+1/-1 direction): `1%` of the current absolute span (`10%` with `large`/Shift),
- * clamped with `setCurveEditorBound` (zero spans fall back to the minimum span step so an edit never emits zero).
+ * Step a bound by keyboard (+1/-1 direction): `1%` of the current absolute span (`10%` with `large`/Shift);
+ * equal bounds fall back to the minimum span step so an edit never emits zero, and clamping through
+ * `setCurveEditorBound` keeps `low <= high`.
  */
 export function stepCurveEditorBound(
 	bounds: SignalCurveBounds,
@@ -952,8 +959,9 @@ export function stepCurveEditorBound(
 	const span = Math.abs(pair[1] - pair[0]);
 	const minSpan = curveEditorBoundMinSpan(pair[0], pair[1]);
 	const stepSize =
-		(span > 0 ? span : minSpan) *
-		(large ? CURVE_EDITOR_BOUND_STEP_LARGE : CURVE_EDITOR_BOUND_STEP);
+		span > 0
+			? span * (large ? CURVE_EDITOR_BOUND_STEP_LARGE : CURVE_EDITOR_BOUND_STEP)
+			: minSpan;
 	const target = current + direction * stepSize;
 	return setCurveEditorBound(base, key, target);
 }

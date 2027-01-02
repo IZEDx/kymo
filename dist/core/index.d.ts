@@ -1,7 +1,7 @@
 export * from './bands.js';
 export * from './analyzer.js';
-export { DEFAULT_LFO_RATE, DEFAULT_LFO_SHAPE, LFO_RATES, LFO_SHAPES } from './lfo.js';
-export type { LfoRate, LfoShape, LfoSignalParams } from './lfo.js';
+export { DEFAULT_LFO_RATE, DEFAULT_LFO_SHAPE, LFO_NOTE_LENGTHS, LFO_RATE_OPTIONS, LFO_RATES, LFO_SHAPES, getLfoRateOption, lfoCyclesPerBeatToNoteLength, lfoNoteLengthToCyclesPerBeat, lfoRateFactor, lfoRateLabel } from './lfo.js';
+export type { LfoNoteLength, LfoRate, LfoRateOption, LfoShape, LfoSignalParams } from './lfo.js';
 export * from './beat-lock.js';
 export * from './signal-curve.js';
 export * from './signal-curve-presets.js';

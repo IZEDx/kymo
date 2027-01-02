@@ -32,6 +32,8 @@ function checkedSignalRefs() {
         { name: 'lfo' },
         { name: 'lfo', params: {} },
         { name: 'lfo', params: { rate: '1/4' } },
+        { name: 'lfo', params: { rate: '32' } },
+        { name: 'lfo', params: { rate: '1/32' } },
         { name: 'lfo', params: { shape: 'sine' } },
         { name: 'lfo', params: { rate: '1/2', shape: 'triangle' } },
         customSignal('kickDrive'),

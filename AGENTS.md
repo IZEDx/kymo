@@ -38,7 +38,8 @@ All v1 and follow-up work is implemented: in-house pre-analysis, the shared anal
 (including layer-owned `params`/`paint`/`view` schemas, the color/gradient/palette value model, importable presets and
 their metadata registry with a Node-safe `kymo/presets` subpath for server-side validation/catalogues, path-based
 reactions and multi-signal reactions with reaction-level `mode`/`compose`, merged `energy` optional bounds, and the
-tempo-synced `lfo` signal replacing the retired `beatPhase`), per-layer `blur`/`hue`/`brightness`/`saturation`
+tempo-synced `lfo` signal with ordered note-length rate options replacing the retired `beatPhase`), per-layer
+`blur`/`hue`/`brightness`/`saturation`
 effects, three.js rendering with the twelve built-in layers (`video`, `image`, `level`,
 `shape`, `text`, `spectrum`, `radial-spectrum`, `oscilloscope`, `lookahead-waveform`, `psyscope`, `goniometer`,
 `spatial-meters`), a discoverable layer catalogue with flat `params` UI metadata (including the video layer's
@@ -70,8 +71,9 @@ free endpoint heights, sorted control points and geometric per-segment curvature
 `src/lib/core/signal-curve-presets.ts` catalogue `linear`/`exp`/`log`/`ease`/`smoothstep`/`step`/`gate`/`steep` plus
 deterministic SVG icon paths exported from `kymo` and `kymo/presets`; reactions using
 `input`/`curve`/`output`/`attack`/`release` with `ReactionSignalState` holding only `envelope`; compact controlled
-`<CurveEditor>` (editable endpoints default on, ascending bounds, vertical bounds scrub, Shift grid snap,
-aspect-ratio prop/CSS variable) and Lucide-style `<CurvePreview>` from `kymo/svelte` with pure helpers in
+`<CurveEditor>` (editable endpoints default on, ascending bounds, vertical bounds scrub including equal-bounds
+drag apart, Enter commits and blurs bounds, Shift grid snap, muted non-interactive crosshair, aspect-ratio
+prop/CSS variable) and Lucide-style `<CurvePreview>` from `kymo/svelte` with pure helpers in
 `src/lib/svelte/curve-editor.ts`; and the `/curve` demo with a 3/2 editor, insert-only preset previews and toggles),
 tests and benchmarks. All
 completed specifications, including this signal curve mapping round, the positioning/manipulation round, the
@@ -359,11 +361,15 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   Double-click empty adds, double-click interior point deletes (fixed endpoints ignored/announced), single click
   never adds, point drag `move`, editable endpoint drag `ns-resize` vertical y only with x pinned, bend drag
   `ns-resize` changes curvature (symmetric analytic inverse, handle at segment midpoint x and actual curve midpoint
-  y), Escape restores drag/scrub start. Shift drag snaps point x/y, endpoint y and bend pointer height to the 0.25
-  grid and bounds drag to quarter gesture-start span steps; bounds drag is vertical for both axes (`ns-resize`, up
-  increases, down decreases) and bounds edit inside rulers (click selects all/type commit on Enter/blur, invalid
-  reverts `Invalid bounds, reverted`, arrows step 1%/10%). A11y: plot `role="group"`
-  `aria-roledescription="curve editor"` tabindex 0 crosshair + Enter/Space add; points/endpoints `role="button"`
+  y), Escape restores drag/scrub start. Equal bounds drag apart with a fallback span `max(1, |low|, |high|)` (low
+  down, high up) and keyboard steps use the minimum span when the span is zero. Shift drag snaps point x/y, endpoint
+  y and bend pointer height to the 0.25 grid and bounds drag to quarter gesture-start span steps; bounds drag is
+  vertical for both axes (`ns-resize`, up increases, down decreases) and bounds edit inside rulers (click selects
+  all, Enter commits and blurs the field once without double-commit, blur commits, invalid text reverts
+  `Invalid bounds, reverted`, arrows step 1%/10%). A11y: plot `role="group"`
+  `aria-roledescription="curve editor"` tabindex 0 crosshair + Enter/Space add; the `.kymo-curve-crosshair` marker
+  and its arms are `pointer-events: none` and visually muted (`--kymo-curve-crosshair`/`--kymo-curve-crosshair-opacity`
+  default `0.45`) so clicks/drags pass through; points/endpoints `role="button"`
   (endpoints `aria-roledescription="curve endpoint"`), segments `role="slider"` (value text `bowed up`, `bowed down`
   or `straight`), bound inputs `Input low`/etc; live region `.kymo-curve-live`. CSS hooks/classes/variables per
   docs (`--kymo-curve-*` including `--kymo-curve-x-ruler-size` default 18px, `--kymo-curve-y-ruler-size` default
@@ -376,11 +382,19 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   from `kymo/svelte`; `/curve/` demo shows a 3/2 editor, editable bounds/endpoints toggles, insert-only preset
   previews and live mapping.
 - `beatPhase` is removed from `SignalParamsMap`, `BUILTIN_SIGNAL_NAMES`, the analyzer and `LayerFrame` (no alias; use
-  `'lfo'` default rate `'1'`/shape `'saw-up'` or `frame.signal('lfo')`). `lfo` takes optional `rate`
-  (`LFO_RATES` `'1/8'`..`'8'` cycles per beat, default `'1'`) and `shape` (`LFO_SHAPES` `'saw-up'`/`'saw-down'`/
-  `'triangle'`/`'square'`/`'sine'`/`'random'`, default `'saw-up'`), returns `0` without positive BPM, and `random`
-  interpolates a fixed deterministic per-cycle integer hash (no `Math.random` or mutable state). Keep `LFO_RATES`,
-  `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE` and the Lfo types exported from the root.
+  `'lfo'` default rate `'1'`/shape `'saw-up'` or `frame.signal('lfo')`). `lfo` takes optional `rate` stored in
+  cycles per beat (`LFO_RATE_OPTIONS`/`LFO_RATES`, note lengths `1/128`..`8`; default `'1'` = `1/4` note) and
+  `shape` (`LFO_SHAPES` `'saw-up'`/`'saw-down'`/`'triangle'`/`'square'`/`'sine'`/`'random'`, default `'saw-up'`),
+  returns `0` without positive BPM, and `random` interpolates a fixed deterministic per-cycle integer hash (no
+  `Math.random` or mutable state). The single source of truth is the ordered core table `LFO_RATE_OPTIONS`
+  (`rate` stored cycles per beat, `label` note length, computed `noteLength`/`cyclesPerBeat`, note length
+  `L = 1 / (4 * cyclesPerBeat)`); `LFO_RATES`, `LFO_NOTE_LENGTHS`, validation, `lfoRateFactor` and
+  `lfoRateLabel` derive from it. Old stored values (`'1/8'`..`'8'`) keep their cycles-per-beat meaning and map to
+  labels `2`..`1/32`; new stored values are `32` (`1/128`), `16` (`1/64`), `4` (`1/16`), `2` (`1/8`), `1` (`1/4`),
+  `1/2` (`1/2`), `1/4` (`1`), `1/8` (`2`), `1/16` (`4`) and `1/32` (`8`). Keep `LFO_RATE_OPTIONS`,
+  `LFO_RATES`, `LFO_NOTE_LENGTHS`, `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE`,
+  `getLfoRateOption`, `lfoRateLabel`, `lfoRateFactor`, `lfoCyclesPerBeatToNoteLength`,
+  `lfoNoteLengthToCyclesPerBeat` and the Lfo types exported from the root.
 - Rendering order is strictly ascending effective `orderId` for every layer type, blend mode, effect composite and
   material, with ties resolved by ascending scene registration sequence — never sorted by type, role, id or transform
   `z` (transform `z` and `transform:z` reactions are removed; unknown runtime `z` properties are ignored). `OrderId`

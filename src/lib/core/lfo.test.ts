@@ -1,18 +1,58 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_LFO_RATE, DEFAULT_LFO_SHAPE, LFO_RATES, LFO_SHAPES } from '../index.js';
+import {
+	DEFAULT_LFO_RATE,
+	DEFAULT_LFO_SHAPE,
+	LFO_NOTE_LENGTHS,
+	LFO_RATE_OPTIONS,
+	LFO_RATES,
+	LFO_SHAPES,
+	getLfoRateOption,
+	lfoCyclesPerBeatToNoteLength,
+	lfoNoteLengthToCyclesPerBeat,
+	lfoRateFactor,
+	lfoRateLabel
+} from '../index.js';
 import {
 	computeLfoSignal,
 	lfoHashCycle,
-	lfoRateFactor,
 	lfoShapeValue,
 	resolveLfoSignalParams,
+	type LfoNoteLength,
 	type LfoRate,
 	type LfoShape
 } from './lfo.js';
 
+const EXPECTED_OPTIONS = [
+	{ rate: '32', label: '1/128', cyclesPerBeat: 32, noteLength: 1 / 128 },
+	{ rate: '16', label: '1/64', cyclesPerBeat: 16, noteLength: 1 / 64 },
+	{ rate: '8', label: '1/32', cyclesPerBeat: 8, noteLength: 1 / 32 },
+	{ rate: '4', label: '1/16', cyclesPerBeat: 4, noteLength: 1 / 16 },
+	{ rate: '2', label: '1/8', cyclesPerBeat: 2, noteLength: 1 / 8 },
+	{ rate: '1', label: '1/4', cyclesPerBeat: 1, noteLength: 1 / 4 },
+	{ rate: '1/2', label: '1/2', cyclesPerBeat: 0.5, noteLength: 1 / 2 },
+	{ rate: '1/4', label: '1', cyclesPerBeat: 0.25, noteLength: 1 },
+	{ rate: '1/8', label: '2', cyclesPerBeat: 0.125, noteLength: 2 },
+	{ rate: '1/16', label: '4', cyclesPerBeat: 0.0625, noteLength: 4 },
+	{ rate: '1/32', label: '8', cyclesPerBeat: 0.03125, noteLength: 8 }
+] as const;
+
 describe('LFO constants and params', () => {
-	test('exports rate/shape option constants, defaults and types from the root entry', () => {
-		expect(Array.from(LFO_RATES)).toEqual(['1/8', '1/4', '1/2', '1', '2', '4', '8']);
+	test('exports the ordered note-length option table, derived lists, defaults and types from the root entry', () => {
+		expect(LFO_RATE_OPTIONS).toHaveLength(11);
+		expect(Object.isFrozen(LFO_RATE_OPTIONS)).toBe(true);
+		expect(
+			LFO_RATE_OPTIONS.map((option) => ({
+				rate: option.rate,
+				label: option.label,
+				cyclesPerBeat: option.cyclesPerBeat,
+				noteLength: option.noteLength
+			}))
+		).toEqual([...EXPECTED_OPTIONS]);
+		for (const option of LFO_RATE_OPTIONS) expect(Object.isFrozen(option)).toBe(true);
+		expect(Array.from(LFO_RATES)).toEqual(EXPECTED_OPTIONS.map((option) => option.rate));
+		expect(Array.from(LFO_NOTE_LENGTHS)).toEqual(
+			EXPECTED_OPTIONS.map((option) => option.label)
+		);
 		expect(Array.from(LFO_SHAPES)).toEqual([
 			'saw-up',
 			'saw-down',
@@ -23,12 +63,76 @@ describe('LFO constants and params', () => {
 		]);
 		expect(DEFAULT_LFO_RATE).toBe('1');
 		expect(DEFAULT_LFO_SHAPE).toBe('saw-up');
-		const rate: LfoRate = '4';
+		expect(lfoRateLabel(DEFAULT_LFO_RATE)).toBe('1/4');
+		const rate: LfoRate = '32';
+		const noteLength: LfoNoteLength = '1/128';
 		const shape: LfoShape = 'random';
-		expect([rate, shape]).toEqual(['4', 'random']);
+		expect([rate, noteLength, shape]).toEqual(['32', '1/128', 'random']);
 	});
 
-	test('resolves params tolerantly with defaults for missing or invalid fields', () => {
+	test('keeps old stored cycles-per-beat values unchanged and adds the expanded set', () => {
+		// Existing persisted values keep their numeric cycles-per-beat meaning and gain note-length labels.
+		const legacy: Array<[LfoRate, number, LfoNoteLength]> = [
+			['1/8', 0.125, '2'],
+			['1/4', 0.25, '1'],
+			['1/2', 0.5, '1/2'],
+			['1', 1, '1/4'],
+			['2', 2, '1/8'],
+			['4', 4, '1/16'],
+			['8', 8, '1/32']
+		];
+		for (const [rate, factor, label] of legacy) {
+			expect(lfoRateFactor(rate)).toBe(factor);
+			expect(lfoRateLabel(rate)).toBe(label);
+		}
+		// Expanded stored values for 1/128..1/32 and 2..8 note lengths.
+		for (const [rate, factor, label] of [
+			['32', 32, '1/128'],
+			['16', 16, '1/64'],
+			['1/16', 1 / 16, '4'],
+			['1/32', 1 / 32, '8']
+		] as const) {
+			expect(lfoRateFactor(rate)).toBe(factor);
+			expect(lfoRateLabel(rate)).toBe(label);
+		}
+	});
+
+	test('maps every rate option to cycles per beat, labels and note-length conversion helpers', () => {
+		for (const option of EXPECTED_OPTIONS) {
+			const found = getLfoRateOption(option.rate);
+			expect(found).toEqual({
+				rate: option.rate,
+				label: option.label,
+				cyclesPerBeat: option.cyclesPerBeat,
+				noteLength: option.noteLength
+			});
+			expect(lfoRateFactor(option.rate)).toBe(option.cyclesPerBeat);
+			expect(lfoRateLabel(option.rate)).toBe(option.label);
+			expect(lfoCyclesPerBeatToNoteLength(option.cyclesPerBeat)).toBeCloseTo(
+				option.noteLength,
+				12
+			);
+			expect(lfoNoteLengthToCyclesPerBeat(option.noteLength)).toBeCloseTo(
+				option.cyclesPerBeat,
+				12
+			);
+			// L = 1 / (4 * cyclesPerBeat) and cyclesPerBeat = 1 / (4 * L).
+			expect(option.noteLength).toBeCloseTo(1 / (4 * option.cyclesPerBeat), 12);
+		}
+		expect(getLfoRateOption('3')).toBeUndefined();
+		expect(getLfoRateOption(4)).toBeUndefined();
+		expect(getLfoRateOption(null)).toBeUndefined();
+		expect(lfoRateLabel('bogus')).toBe('1/4');
+		expect(lfoRateFactor('bogus' as LfoRate)).toBe(1);
+		expect(lfoCyclesPerBeatToNoteLength(0)).toBe(0);
+		expect(lfoCyclesPerBeatToNoteLength(-2)).toBe(0);
+		expect(lfoCyclesPerBeatToNoteLength(Number.NaN)).toBe(0);
+		expect(lfoNoteLengthToCyclesPerBeat(0)).toBe(0);
+		expect(lfoNoteLengthToCyclesPerBeat(-1)).toBe(0);
+		expect(lfoNoteLengthToCyclesPerBeat(Number.POSITIVE_INFINITY)).toBe(0);
+	});
+
+	test('resolves params tolerantly for all expanded values and persisted JSON round-trips', () => {
 		expect(resolveLfoSignalParams(undefined)).toEqual({ rate: '1', shape: 'saw-up' });
 		expect(resolveLfoSignalParams(null)).toEqual({ rate: '1', shape: 'saw-up' });
 		expect(resolveLfoSignalParams(7)).toEqual({ rate: '1', shape: 'saw-up' });
@@ -50,16 +154,22 @@ describe('LFO constants and params', () => {
 			rate: '1',
 			shape: 'saw-up'
 		});
-	});
-
-	test('maps every rate option to cycles per beat', () => {
-		expect(lfoRateFactor('1/8')).toBe(0.125);
-		expect(lfoRateFactor('1/4')).toBe(0.25);
-		expect(lfoRateFactor('1/2')).toBe(0.5);
-		expect(lfoRateFactor('1')).toBe(1);
-		expect(lfoRateFactor('2')).toBe(2);
-		expect(lfoRateFactor('4')).toBe(4);
-		expect(lfoRateFactor('8')).toBe(8);
+		// Every table value validates, including the new 1/128..1/32 and 2..8 note-length extremes.
+		for (const option of EXPECTED_OPTIONS) {
+			expect(resolveLfoSignalParams({ rate: option.rate, shape: 'random' })).toEqual({
+				rate: option.rate,
+				shape: 'random'
+			});
+			// Persisted JSON params keep the stored cycles-per-beat value and resolve unchanged.
+			const persisted = JSON.parse(
+				JSON.stringify({ name: 'lfo', params: { rate: option.rate, shape: 'sine' } })
+			) as { name: 'lfo'; params: { rate: string; shape: string } };
+			expect(resolveLfoSignalParams(persisted.params)).toEqual({
+				rate: option.rate,
+				shape: 'sine'
+			});
+			expect(lfoRateLabel(persisted.params.rate)).toBe(option.label);
+		}
 	});
 });
 
@@ -86,7 +196,7 @@ describe('LFO shapes and timing', () => {
 		expect(sample('sine', 1)).toBeCloseTo(0, 10);
 	});
 
-	test('rate scales cycles per beat across all seven options', () => {
+	test('rate scales cycles per beat across all eleven options', () => {
 		const bpm = 120;
 		const interval = 60 / bpm;
 		const offset = 0.1;
@@ -103,6 +213,33 @@ describe('LFO shapes and timing', () => {
 		expect(
 			computeLfoSignal({ rate: '1', shape: 'saw-up' }, { playhead, offset, bpm })
 		).toBeCloseTo(legacyPhase, 10);
+	});
+
+	test('evaluates new extreme rates (32 cycles/beat and 1/32 cycle/beat) with correct phase', () => {
+		// 60 BPM -> 1 beat per second; playhead 1.05 s = 1.05 beats.
+		// 32 cycles/beat -> 33.6 cycles -> phase 0.6 (saw-up), triangle 0.8.
+		expect(
+			computeLfoSignal(
+				{ rate: '32', shape: 'saw-up' },
+				{ playhead: 1.05, offset: 0, bpm: 60 }
+			)
+		).toBeCloseTo(0.6, 8);
+		expect(
+			computeLfoSignal(
+				{ rate: '32', shape: 'triangle' },
+				{ playhead: 1.05, offset: 0, bpm: 60 }
+			)
+		).toBeCloseTo(0.8, 8);
+		// 1/32 cycle/beat -> 1.05 / 32 = 0.0328125 cycles -> phase 0.0328125.
+		expect(
+			computeLfoSignal(
+				{ rate: '1/32', shape: 'saw-up' },
+				{ playhead: 1.05, offset: 0, bpm: 60 }
+			)
+		).toBeCloseTo(1.05 / 32, 8);
+		// 1/128 note stored as 32 cycles/beat and 8 note stored as 1/32 cycle/beat.
+		expect(lfoRateLabel('32')).toBe('1/128');
+		expect(lfoRateLabel('1/32')).toBe('8');
 	});
 
 	test('honours bpm, offset and playhead, including negative cycles', () => {

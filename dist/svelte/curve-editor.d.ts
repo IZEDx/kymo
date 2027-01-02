@@ -270,14 +270,17 @@ export declare function setCurveEditorBound(bounds: SignalCurveBounds, key: Curv
  * Drag-scrub a bound endpoint vertically. With ascending gesture-start bounds, `startValue`, `startSpan =
  * startHigh - startLow` and inner plot height `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx /
  * plotAxisPx) * startSpan`; callers pass `deltaAxisPx = -deltaY` for both X and Y bounds so dragging up increases
- * the value and dragging down decreases it. With `options.snap`, the target snaps to quarter steps of the
- * gesture-start span anchored at its low bound (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
- * Ascending clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span.
+ * the value and dragging down decreases it. When the gesture starts from equal bounds (`startSpan === 0`), the drag
+ * uses a fallback span of `max(1, |low|, |high|)` so low can still drag downward and high upward; ascending
+ * clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span when crossing. With
+ * `options.snap`, the target snaps to quarter steps of the effective gesture-start span anchored at its low bound
+ * (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
  */
 export declare function dragCurveEditorBound(startBounds: SignalCurveBounds, key: CurveEditorBoundsKey, deltaAxisPx: number, plotAxisPx: number, options?: CurveEditorEditOptions): CurveEditorBoundResult;
 /**
- * Step a bound by keyboard (+1/-1 direction): `1%` of the current absolute span (`10%` with `large`/Shift),
- * clamped with `setCurveEditorBound` (zero spans fall back to the minimum span step so an edit never emits zero).
+ * Step a bound by keyboard (+1/-1 direction): `1%` of the current absolute span (`10%` with `large`/Shift);
+ * equal bounds fall back to the minimum span step so an edit never emits zero, and clamping through
+ * `setCurveEditorBound` keeps `low <= high`.
  */
 export declare function stepCurveEditorBound(bounds: SignalCurveBounds, key: CurveEditorBoundsKey, direction: 1 | -1, large?: boolean): CurveEditorBoundResult;
 /** Parse trimmed finite decimal bound text on Enter/blur; returns `null` for empty, invalid or non-finite text. */

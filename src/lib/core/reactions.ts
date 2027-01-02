@@ -53,7 +53,8 @@ export interface SignalParamsMap {
 	bpm: undefined;
 	/**
 	 * Tempo-synced unipolar `0..1` LFO from pre-analysis `offset`/BPM and the analyzer playhead. Optional `rate`
-	 * (`'1/8'|'1/4'|'1/2'|'1'|'2'|'4'|'8'` cycles per beat, default `'1'`) scales the tempo phase; optional `shape`
+	 * is stored in cycles per beat (`LFO_RATE_OPTIONS`/`LFO_RATES`, note lengths `1/128`..`8`; default `'1'` = a
+	 * `1/4` note) and scales the tempo phase; optional `shape`
 	 * (`'saw-up'|'saw-down'|'triangle'|'square'|'sine'|'random'`, default `'saw-up'`) selects the waveform. Returns
 	 * `0` for every shape when BPM is unavailable/non-positive. `saw-up` at rate `'1'` matches the retired
 	 * `beatPhase`; `random` linearly interpolates deterministic per-cycle hash targets and is continuous across
@@ -127,7 +128,7 @@ type RequiredParamsSignalName = Exclude<SignalName, OptionalParamsSignalName>;
  * Signals whose params are optional (all built-ins, including `energy` with its optional `minHz`/`maxHz` bounds and
  * `lfo` with optional `rate`/`shape`, plus declaration-merged custom signals whose params are all optional or
  * `undefined`) accept a shorthand string (`'energy'`, `'lfo'`) or a `{ name }` object with optional `params`
- * (`{ name: 'energy', params: { minHz: 40 } }`, `{ name: 'lfo', params: { rate: '1/4', shape: 'sine' } }`). Signals
+ * (`{ name: 'energy', params: { minHz: 40 } }`, `{ name: 'lfo', params: { rate: '1', shape: 'sine' } }`). Signals
  * with required params require an object with `params`; registered custom signals without a declaration-merged name
  * use `customSignal(name)`. Adding unknown keys inside `params` or params on a paramless signal is rejected. The
  * analyzer resolves the same runtime values from shorthand strings and objects; unknown names resolve to `0` at

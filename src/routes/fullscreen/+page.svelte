@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
-	import { RainbowGradient, RainbowPalette, getSignalCurvePreset } from '#lib/index.js';
+	import {
+		LFO_RATE_OPTIONS,
+		RainbowGradient,
+		RainbowPalette,
+		getSignalCurvePreset,
+		type LfoRate
+	} from '#lib/index.js';
 	import {
 		Video,
 		Oscilloscope,
@@ -17,6 +23,7 @@
 	const expCurve = getSignalCurvePreset('exp')!.curve;
 	const easeCurve = getSignalCurvePreset('ease')!.curve;
 	const smoothstepCurve = getSignalCurvePreset('smoothstep')!.curve;
+	let lfoRate = $state<LfoRate>('1/2');
 	const audio = getDemoAudio();
 	const player = getDemoPlayer();
 	const audioContext = getDemoAudioContext();
@@ -47,7 +54,7 @@
 					mode="replace"
 					signals={[
 						{
-							signal: { name: 'lfo', params: { rate: '1/2', shape: 'sine' } },
+							signal: { name: 'lfo', params: { rate: lfoRate, shape: 'sine' } },
 							output: [-0.12, 0.12]
 						}
 					]}
@@ -237,6 +244,18 @@
 			</RadialSpectrum>
 		</Scene>
 	{/if}
+	<label class="lfo-control">
+		<span>LFO note length</span>
+		<select
+			aria-label="LFO note length"
+			value={lfoRate}
+			onchange={(event) => (lfoRate = event.currentTarget.value as LfoRate)}
+		>
+			{#each LFO_RATE_OPTIONS as option (option.rate)}
+				<option value={option.rate}>{option.label}</option>
+			{/each}
+		</select>
+	</label>
 </div>
 
 <style>
@@ -247,6 +266,33 @@
 		width: 100%;
 		overflow: hidden;
 		background: #000;
+	}
+	.lfo-control {
+		position: absolute;
+		top: 16px;
+		right: 16px;
+		z-index: 10;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 10px;
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		border-radius: 9px;
+		background: rgba(8, 10, 20, 0.55);
+		color: #e9ebf7;
+		font-size: 0.78rem;
+	}
+	.lfo-control select {
+		padding: 3px 6px;
+		border: 1px solid rgba(255, 255, 255, 0.2);
+		border-radius: 6px;
+		background: #0a0b18;
+		color: inherit;
+		font: inherit;
+	}
+	.lfo-control select:focus-visible {
+		outline: 2px solid #7cc4ff;
+		outline-offset: 2px;
 	}
 	.stage :global(.kymo-scene) {
 		position: absolute;

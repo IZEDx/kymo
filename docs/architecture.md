@@ -138,10 +138,15 @@ plus a `404.html` fallback. See [operations/deploy.md](operations/deploy.md).
 - Signals are resolved once per pull and cached by canonical reference key: `energy` (with optional
   `minHz`/`maxHz` frequency bounds in Hz), `lfo` (with optional `rate`/`shape`), `onset`, `beat`, `bpm`,
   `waveformPeak`, `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `lfo` is a unipolar `0..1` tempo-synced
-  LFO from pre-analysis `offset`/BPM and the analyzer playhead: `rate` is cycles per beat
-  (`'1/8'|'1/4'|'1/2'|'1'|'2'|'4'|'8'`, default `'1'`) and `shape` is
-  `'saw-up'|'saw-down'|'triangle'|'square'|'sine'|'random'` (default `'saw-up'`); missing/invalid params fall back to
-  the defaults and the signal returns `0` for every shape when BPM is unavailable/non-positive. `random` linearly
+  LFO from pre-analysis `offset`/BPM and the analyzer playhead: `rate` is stored in cycles per beat from the ordered
+  core table `LFO_RATE_OPTIONS` (note lengths `1/128`..`8`; stored values `'32'`, `'16'`, `'8'`, `'4'`, `'2'`,
+  `'1'`, `'1/2'`, `'1/4'`, `'1/8'`, `'1/16'`, `'1/32'`, default `'1'` = `1/4` note) with mapping
+  `noteLength = 1 / (4 * cyclesPerBeat)`; `LFO_RATES`/`LFO_NOTE_LENGTHS` derive from the table, and
+  `lfoRateLabel`, `lfoRateFactor`, `getLfoRateOption`, `lfoCyclesPerBeatToNoteLength` and
+  `lfoNoteLengthToCyclesPerBeat` expose the mapping to consumers. Old stored values (`'1/8'`..`'8'`) keep their
+  cycles-per-beat meaning. `shape` is `'saw-up'|'saw-down'|'triangle'|'square'|'sine'|'random'` (default
+  `'saw-up'`); missing/invalid params fall back to the defaults and the signal returns `0` for every shape when BPM
+  is unavailable/non-positive. `random` linearly
   interpolates deterministic per-cycle integer-hash targets (no `Math.random` or mutable state) and is continuous
   across cycle boundaries, including negative cycle indices. `beatPhase` was removed with no alias; the default
   `lfo` (`rate: '1'`, `shape: 'saw-up'`) matches its old saw ramp. `energy` with no finite bounds is the default-view
@@ -611,11 +616,17 @@ layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), st
   cursor, editable endpoint drag moves y (`ns-resize`), bend-handle drag changes segment curvature with `ns-resize`
   using the symmetric inverse (handle at midpoint x and evaluated curve midpoint y; up/down bends symmetric, extremes
   reach max/min endpoint height), Shift snaps point x/y, endpoint y and bend pointer height to the `0.25` grid and
-  bounds drag to quarter gesture-start span steps, and Escape restores gesture-start curve/bounds. Bounds edit inside
-  ruler endpoint fields when enabled (click selects all, Enter/blur commits, invalid text reverts and announces,
+  bounds drag to quarter gesture-start span steps, and Escape restores gesture-start curve/bounds. Equal bounds drag
+  apart using a fallback span of `max(1, |low|, |high|)` so low can drag down and high can drag up; keyboard steps
+  on equal bounds move by the minimum span. Bounds edit inside
+  ruler endpoint fields when enabled (click selects all, Enter commits and blurs the field once without
+  double-commit, blur commits, invalid text reverts and announces,
   arrows step 1%/10%, vertical drag for both X and Y `ns-resize` scrubs with up increasing and down decreasing,
   ascending `low <= high` and minimum span enforced with no zero spans emitted; Y ruler is 36px so 3+ digit labels
-  fit, top=high/bottom=low). Keyboard/a11y model: focusable plot `role="group"` with crosshair moved by arrows and
+  fit, top=high/bottom=low). The `.kymo-curve-crosshair` marker and its `::before`/`::after` arms are
+  `pointer-events: none` (clicks and drags pass through to plot hit-testing at the centre and arm tips) and muted
+  via `--kymo-curve-crosshair`/`--kymo-curve-crosshair-opacity` (default `0.45`). Keyboard/a11y model: focusable plot
+  `role="group"` with crosshair moved by arrows and
   Enter/Space inserting, points/endpoints `role="button"` (endpoints `aria-roledescription="curve endpoint"`),
   segment controls `role="slider"` with `aria-valuetext` (`bowed up`/`bowed down`/`straight`), bounds inputs
   labelled `Input low`/`Input high`/`Output low`/`Output high`, `aria-live="polite"` `.kymo-curve-live`
@@ -625,7 +636,8 @@ layerId, region, pointerId, pointerType, x, y, hit (press LayerHit snapshot), st
   `data-disabled`/`data-editable-bounds`/`data-editable-endpoints`/`data-editable-endpoint`/`data-fixed`/`data-active`
   attributes and `--kymo-curve-*` CSS variables (compact defaults: `--kymo-curve-x-ruler-size`/`--kymo-curve-ruler-size`
   18px, `--kymo-curve-y-ruler-size` 36px, 10px labels, 4px padding/gap, `--kymo-curve-aspect-ratio` default `1 / 1`
-  with non-square 3/2 layout, 96px minimum inline plot size); no icon package or external font is imported.
+  with non-square 3/2 layout, 96px minimum inline plot size, `--kymo-curve-crosshair-opacity` `0.45`); no icon package
+  or external font is imported.
 - `CurvePreview.svelte` renders any `SignalCurve` as an inline SVG stroke path using `buildSignalCurveIconPath`,
   mirroring Lucide icon props (`curve`, `size` default 24, `color` `'currentColor'`, `strokeWidth` 2,
   `absoluteStrokeWidth` scaling by `24 / size`, forwarded SVG attributes, `class`/`style` and decorative
@@ -691,7 +703,9 @@ curve={preset.curve} />` in their own buttons and insert `preset.curve` on click
   definite height; there is no fixed viewport overlay). Its `Video` layer uses `static/backdrop.mp4` and the radial
   spectrum cover uses `static/pentransgram.png`. Its reactions use `signals` arrays for the energy-driven
   video/spectrum mappings, LFO-driven `effects:brightness`/`effects:saturation` reactions and a child `<Signal>` for
-  the speed onset pulse; the psyscope demo drives its mix hue through a single-entry `signals` array. The `/image`
+  the speed onset pulse; the fullscreen stage also renders an `LFO note length` selector from `LFO_RATE_OPTIONS`
+  (note-length labels with stored cycles-per-beat values) driving the brightness LFO. The psyscope demo drives its
+  mix hue through a single-entry `signals` array. The `/image`
   demo shows the same `static/pentransgram.png` artwork as a
   rounded, bordered, shadowed `cover` album cover with a beat scale reaction plus a wide `contain` sample.
 - `src/routes/demo-audio.ts` caches one browser decode/analyze task per track URL, runs `analyzeAudioAsync` with

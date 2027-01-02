@@ -79,12 +79,15 @@ ColorInput` and `paint` (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `t
   aspect helpers live in `src/lib/svelte/curve-editor.ts` and export from `kymo/svelte` alongside `CurveEditorProps`.
   Keep keyboard/a11y (`role="group"` plot, point/endpoint `role="button"`, segment `role="slider"`, bound inputs,
   `aria-live` `.kymo-curve-live`), double-click add/delete, drag point/bend, editable endpoint heights (`ns-resize`,
-  x pinned), Escape restore, ruler bounds editing (click-select/type/commit/revert/steps, vertical up-increase/
-  down-decrease drag with `ns-resize`, ascending bounds sorted and clamped `low <= high` with min span, Y low
-  bottom/high top, 36px Y ruler fitting 3+ digit labels), Shift 0.25 grid snap for points/endpoints/bend/bounds,
-  symmetric curve bend geometry, controlled draft discard on release and `--kymo-curve-*`/`.kymo-curve-*` hooks
-  (`--kymo-curve-x-ruler-size`, `--kymo-curve-y-ruler-size`, `--kymo-curve-aspect-ratio`, data-editable-endpoints)
-  aligned with the docs. `CurvePreview.svelte` (`CurvePreviewProps` exported) renders any `SignalCurve` with `buildSignalCurveIconPath`
+  x pinned), Escape restore, ruler bounds editing (click-select/type/Enter commit that blurs once without
+  double-commit, blur commit, revert/steps, vertical up-increase/down-decrease drag with `ns-resize`, equal bounds
+  drag apart with fallback span `max(1, |low|, |high|)` and min-span keyboard steps, ascending bounds sorted and
+  clamped `low <= high` with min span, Y low bottom/high top, 36px Y ruler fitting 3+ digit labels), Shift 0.25 grid
+  snap for points/endpoints/bend/bounds, symmetric curve bend geometry, controlled draft discard on release, a muted
+  non-interactive `.kymo-curve-crosshair` (`pointer-events: none` on the marker and arms, clicks/drags pass through)
+  and `--kymo-curve-*`/`.kymo-curve-*` hooks (`--kymo-curve-x-ruler-size`, `--kymo-curve-y-ruler-size`,
+  `--kymo-curve-aspect-ratio`, `--kymo-curve-crosshair`, `--kymo-curve-crosshair-opacity` default `0.45`,
+  data-editable-endpoints) aligned with the docs. `CurvePreview.svelte` (`CurvePreviewProps` exported) renders any `SignalCurve` with `buildSignalCurveIconPath`
   as a Lucide-style inline SVG (`curve`, `size`, `color`, `strokeWidth`, `absoluteStrokeWidth`, forwarded SVG
   attributes, default decorative `aria-hidden="true"`, explicit wins, SSR-safe); neither component imports Lucide or
   another icon package into `src/lib/**`, and there is no preset-row component or active preset matching helper.

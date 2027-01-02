@@ -4,9 +4,10 @@
 // - `signal` is a typed `SignalRef`: paramless built-ins (`'onset'`, `'beat'`, ...) accept shorthand strings or
 //   `{ name }`; `energy` accepts optional `{ name: 'energy', params: { minHz?, maxHz? } }` bounds in Hz (no finite
 //   bounds measures default-view energy; one bound defaults the other to 20/20000; out-of-view bounds clamp to the
-//   nearest edge band; `bandEnergy` is removed); `lfo` accepts optional `{ rate?, shape? }` (`rate` `'1/8'`..`'8'`
-//   cycles per beat default `'1'`, `shape` `'saw-up'`..`'random'` default `'saw-up'`; `beatPhase` is removed, use
-//   default `'lfo'`). Custom signals use `customSignal('name')` or a declaration-merged `SignalParamsMap` name.
+//   nearest edge band; `bandEnergy` is removed); `lfo` accepts optional `{ rate?, shape? }` (`rate` is stored
+//   cycles per beat from `LFO_RATE_OPTIONS`/`LFO_RATES`, note lengths `1/128`..`8`, default `'1'` = `1/4` note;
+//   `shape` `'saw-up'`..`'random'` default `'saw-up'`; `beatPhase` is removed, use default `'lfo'`). Custom signals
+//   use `customSignal('name')` or a declaration-merged `SignalParamsMap` name.
 // - `target` is a string path (`transform:scale`, `effects:blur`, `effects:brightness`, `effects:saturation`,
 //   `paint:foreground.hue`, `param:gain`) or an explicit `{ kind, property }` object.
 // - Each `signals` entry maps independently: `input` bounds remap/clamp -> attack/release follower -> `curve`

@@ -568,7 +568,9 @@
 		}
 		if (event.key === 'Enter') {
 			event.preventDefault();
+			event.stopPropagation();
 			commitBoundText(key);
+			input.blur();
 			return;
 		}
 		if (event.key === ' ') {
@@ -611,6 +613,7 @@
 	}
 
 	function commitBoundText(key: CurveEditorBoundsKey): void {
+		if (editingBound !== key) return;
 		const result = commitCurveEditorBoundText(displayBounds, key, boundDraftText);
 		editingBound = null;
 		boundDraftText = '';
@@ -1050,17 +1053,19 @@
 		inline-size: 9px;
 		block-size: 9px;
 		transform: translate(-50%, -50%);
-		border: 1px solid var(--kymo-curve-muted, rgba(127, 127, 127, 0.7));
+		border: 1px solid
+			var(--kymo-curve-crosshair, var(--kymo-curve-muted, rgba(127, 127, 127, 0.7)));
 		border-radius: 50%;
 		pointer-events: none;
-		opacity: 0.75;
+		opacity: var(--kymo-curve-crosshair-opacity, 0.45);
 	}
 
 	.kymo-curve-crosshair::before,
 	.kymo-curve-crosshair::after {
 		content: '';
 		position: absolute;
-		background: var(--kymo-curve-muted, rgba(127, 127, 127, 0.7));
+		background: var(--kymo-curve-crosshair, var(--kymo-curve-muted, rgba(127, 127, 127, 0.7)));
+		pointer-events: none;
 	}
 	.kymo-curve-crosshair::before {
 		left: 50%;

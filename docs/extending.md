@@ -426,7 +426,7 @@ A `Reaction` binds one numeric target to an ordered `signals` array:
   each entry keeps independent persistent follower `envelope` state, and duplicate entries are allowed and
   independent. Legacy `range`, `to`, scalar `to`, string/tuple curves, `smoothing` and `threshold` are retired
   from runtime types and evaluation. `migrateSignalMapping` converts persisted legacy curve shapes and
-  `range`/`to` → `input`/`output`; `smoothing` and `threshold` are owned by QDD, never folded/converted/warned by
+  `range`/`to` → `input`/`output`; `smoothing` and `threshold` are owned by hosts, never folded/converted/warned by
   Kymo. `serializeSignalMapping` writes version 2 with expanded curve points.
 - `id?` and `layer?` are optional; the scene generates an id when omitted.
 
@@ -562,7 +562,8 @@ Edge and lifecycle semantics:
 ## Add a signal
 
 Signals are computed once per analyzer and shared by every scene and layer. Built-ins include `energy` (optional
-`{ minHz?, maxHz? }` frequency bounds in Hz), `lfo` (optional `{ rate?, shape? }`), `onset`, `beat`, `bpm`,
+`{ minHz?, maxHz? }` frequency bounds in Hz), `lfo` (optional `{ rate?, shape? }` with stored cycles-per-beat `rate` and note-length labels from
+`LFO_RATE_OPTIONS`), `onset`, `beat`, `bpm`,
 `waveformPeak`, `stereoCorrelation`, `sideEnergy`, `width` and `balance`. `energy` without finite bounds is the
 default-view overall mix RMS (`0` in silence); with finite bounds it is the band RMS in the analyzer's default signal
 view (20 Hz..20 kHz clipped to Nyquist, independent of any layer `view`). A missing or non-finite bound defaults to
@@ -573,15 +574,24 @@ built-in. `beatPhase` is also removed with no alias; `'lfo'` with default params
 matches its old saw ramp and layers read it through `frame.signal('lfo')` instead of a dedicated frame field.
 
 `lfo` is tempo-synced from pre-analysis `beat.offset`/`beat.bpm` and the analyzer playhead: `cycles = ((playhead -
-offset) / (60 / bpm)) * rate` where `rate` is cycles per beat (`'1/8' | '1/4' | '1/2' | '1' | '2' | '4' | '8'`,
-default `'1'`), phase is `cycles - floor(cycles)` in `[0, 1)`, and every shape is unipolar `0..1`:
+offset) / (60 / bpm)) * cyclesPerBeat` where `rate` is stored in cycles per beat from the ordered core table
+`LFO_RATE_OPTIONS` (note lengths `1/128`..`8`, stored values `'32'`, `'16'`, `'8'`, `'4'`, `'2'`, `'1'`, `'1/2'`,
+`'1/4'`, `'1/8'`, `'1/16'`, `'1/32'`, default `'1'` = a `1/4` note), phase is `cycles - floor(cycles)` in `[0, 1)`,
+and every shape is unipolar `0..1`:
 `saw-up` = phase (default), `saw-down` = `1 - phase`, `triangle` = `2 * phase` below `0.5` else `2 - 2 * phase`,
 `square` = `1` below `0.5` else `0`, `sine` = `0.5 - 0.5 * cos(2π * phase)`, and `random` linearly interpolates a
 fixed deterministic per-cycle integer hash from `value(floor(cycles))` to `value(floor(cycles) + 1)` by phase (smooth
 ramp between random targets, continuous at cycle boundaries, no `Math.random` or mutable state, deterministic for
-negative cycle indices across seeks/pauses/repeats). Missing/invalid params fall back to `'1'`/`'saw-up`; when BPM is
-missing or `<= 0` every shape returns `0`. Export `LFO_RATES`, `LFO_SHAPES`, `DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE`
-and types `LfoRate`, `LfoShape`, `LfoSignalParams` from `kymo` for UI option lists. `lfo` accepts shorthand `'lfo'`
+negative cycle indices across seeks/pauses/repeats). The single source of truth is `LFO_RATE_OPTIONS` (`rate` stored
+cycles per beat, `label` note-length string, computed `noteLength`/`cyclesPerBeat` with
+`noteLength = 1 / (4 * cyclesPerBeat)` and `cyclesPerBeat = 1 / (4 * noteLength)`); `LFO_RATES` and
+`LFO_NOTE_LENGTHS` derive from it in note-length order, and validation, `lfoRateFactor`, `lfoRateLabel`,
+`getLfoRateOption`, `lfoCyclesPerBeatToNoteLength` and `lfoNoteLengthToCyclesPerBeat` derive from the same table.
+Old stored values (`'1/8'`..`'8'`) retain their cycles-per-beat meaning and map to labels `2`..`1/32`; new stored
+values add the shorter and longer note lengths. Missing/invalid params fall back to `'1'`/`'saw-up`; when BPM is
+missing or `<= 0` every shape returns `0`. Export `LFO_RATE_OPTIONS`, `LFO_RATES`, `LFO_NOTE_LENGTHS`, `LFO_SHAPES`,
+`DEFAULT_LFO_RATE`, `DEFAULT_LFO_SHAPE`, the rate/label/conversion helpers and types `LfoRate`, `LfoNoteLength`,
+`LfoRateOption`, `LfoShape`, `LfoSignalParams` from `kymo` for UI option lists. `lfo` accepts shorthand `'lfo'`
 and `{ name: 'lfo', params: { rate?, shape? } }`; different param refs cache independently.
 
 ```ts

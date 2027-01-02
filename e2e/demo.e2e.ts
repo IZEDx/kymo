@@ -183,11 +183,13 @@ for (const { route, label } of demoRoutes) {
 			expect(surface.container?.classes ?? []).toContain(
 				route === '/fullscreen' ? 'stage' : 'panel'
 			);
-			expect(surface.containerChildren).toHaveLength(1);
+			expect(surface.containerChildren).toHaveLength(route === '/fullscreen' ? 2 : 1);
 			expect(surface.containerChildren[0]).toMatchObject({ tag: 'div' });
 			expect(surface.containerChildren[0]?.classes ?? []).toContain('kymo-scene');
 			expect(surface.videosInSurface).toBe(0);
 			if (route === '/fullscreen') {
+				expect(surface.containerChildren[1]).toMatchObject({ tag: 'label' });
+				expect(surface.containerChildren[1]?.classes ?? []).toContain('lfo-control');
 				expect(surface.bodyVideos).toEqual([
 					{
 						src: '/backdrop.mp4',
@@ -262,6 +264,24 @@ test('fullscreen LFO-driven brightness and saturation effects render after pre-a
 			timeout: 120_000
 		}
 	);
+	// The demo renders the ordered LFO note-length labels from the core option table and updates live.
+	const lfoSelect = page.getByLabel('LFO note length');
+	await expect(lfoSelect).toHaveValue('1/2');
+	expect(await lfoSelect.locator('option').allTextContents()).toEqual([
+		'1/128',
+		'1/64',
+		'1/32',
+		'1/16',
+		'1/8',
+		'1/4',
+		'1/2',
+		'1',
+		'2',
+		'4',
+		'8'
+	]);
+	await lfoSelect.selectOption('32');
+	await expect(lfoSelect).toHaveValue('32');
 	await page.waitForTimeout(1200);
 	expect(await hasActiveWebGLContext(page)).toBe(true);
 	await expect(page.locator('body > video')).toHaveCount(1);

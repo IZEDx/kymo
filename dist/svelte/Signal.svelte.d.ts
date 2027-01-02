@@ -5,7 +5,9 @@ type ComponentProps = {
      * accept shorthand strings (`'energy'`, `'onset'`, `'beat'`) or `{ name }` objects; `energy` and `lfo` also
      * accept optional params (`energy`: `{ minHz?, maxHz? }` frequency bounds in Hz, defaults `20`/`20000` when
      * one bound is finite, analyzer default view when neither is finite, bounds clamped to nearest edge band;
-     * `lfo`: `{ rate?, shape? }`, defaults `'1'`/`'saw-up'`); custom registered signals use `customSignal(name)`
+     * `lfo`: `{ rate?, shape? }`, stored cycles-per-beat `rate` from `LFO_RATES` with note-length labels via
+     * `LFO_RATE_OPTIONS`/`lfoRateLabel`, defaults `'1'` (`1/4` note)/`'saw-up'`); custom registered signals use
+     * `customSignal(name)`
      * or a declaration-merged `SignalParamsMap` name. Trigger signals (`onset`, `beat`) emit `1` for one pull
      * when the playhead crosses an event and emit nothing while paused. Changing `signal` tears down and re-adds
      * the parent reaction, resetting all per-signal state.

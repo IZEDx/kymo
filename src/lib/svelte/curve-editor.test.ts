@@ -174,6 +174,33 @@ describe('CurveEditor hit testing and cursors', () => {
 		).toEqual({ kind: 'empty' });
 	});
 
+	test('hit-tests across the crosshair positions without intercepting points, bends or empty plot', () => {
+		const plot = { curve: linear, plotWidth: 200, plotHeight: 200 };
+		// Default crosshair centre (0.5, 0.5): bend on a linear curve, point when an interior point sits there.
+		expect(hitTestCurveEditor({ ...plot, pointer: { x: 0.5, y: 0.5 } })).toEqual({
+			kind: 'bend',
+			segmentIndex: 0
+		});
+		expect(
+			hitTestCurveEditor({ ...plot, curve: threePoint, pointer: { x: 0.5, y: 0.5 } })
+		).toEqual({ kind: 'point', index: 1, fixed: false });
+		// Along the horizontal and vertical crosshair arms the plot stays targetable (empty where no target sits).
+		for (const pointer of [
+			{ x: 0.5, y: 0.9 },
+			{ x: 0.5, y: 0.1 },
+			{ x: 0.1, y: 0.5 },
+			{ x: 0.9, y: 0.5 }
+		]) {
+			expect(hitTestCurveEditor({ ...plot, pointer })).toEqual({ kind: 'empty' });
+		}
+		// Crosshair centre at a curve endpoint still hits the endpoint and reports its cursor.
+		expect(hitTestCurveEditor({ ...plot, pointer: { x: 0, y: 0 } })).toEqual({
+			kind: 'point',
+			index: 0,
+			fixed: true
+		});
+	});
+
 	test('maps hit types to hover cursors and removes them when disabled', () => {
 		expect(curveHitCursor({ kind: 'point', index: 1, fixed: false })).toBe('move');
 		expect(curveHitCursor({ kind: 'point', index: 0, fixed: true })).toBe('default');
@@ -593,6 +620,73 @@ describe('CurveEditor bounds editing', () => {
 		expect(stepped.bounds.input[1] - stepped.bounds.input[0]).toBeGreaterThanOrEqual(1e-6);
 		expect(stepped.bounds.input[1]).toBeGreaterThan(3);
 		expect(stepped.bounds.input[0]).toBe(3);
+		// Equal bounds step apart in both directions by the minimum span, never zero.
+		const steppedLow = stepCurveEditorBound(zero, 'input-low', -1);
+		expect(steppedLow.bounds.input[0]).toBeLessThan(3);
+		expect(steppedLow.bounds.input[1]).toBe(3);
+		expect(steppedLow.bounds.input[1] - steppedLow.bounds.input[0]).toBeCloseTo(3e-6, 12);
+		const steppedHighLarge = stepCurveEditorBound(zero, 'input-high', 1, true);
+		expect(steppedHighLarge.bounds.input[1]).toBeGreaterThan(3);
+		expect(steppedHighLarge.bounds.input[1] - steppedHighLarge.bounds.input[0]).toBeCloseTo(
+			3e-6,
+			12
+		);
+		// Typed edits on equal bounds work in both directions and clamp against crossing.
+		const typedLow = commitCurveEditorBoundText(zero, 'input-low', '2');
+		expect(typedLow.valid).toBe(true);
+		expect(typedLow.bounds.input).toEqual([2, 3]);
+		const typedHigh = commitCurveEditorBoundText(zero, 'input-high', '4');
+		expect(typedHigh.bounds.input).toEqual([3, 4]);
+		const crossedLow = commitCurveEditorBoundText(zero, 'input-low', '4');
+		expect(crossedLow.clamped).toBe(true);
+		expect(crossedLow.bounds.input[0]).toBeLessThan(3);
+		expect(crossedLow.bounds.input[1]).toBe(3);
+		const crossedHigh = commitCurveEditorBoundText(zero, 'input-high', '2');
+		expect(crossedHigh.clamped).toBe(true);
+		expect(crossedHigh.bounds.input[0]).toBe(3);
+		expect(crossedHigh.bounds.input[1]).toBeGreaterThan(3);
+	});
+
+	test('equal bounds drag apart on both axes, snap, and clamp against crossing', () => {
+		const zero = {
+			input: [3, 3] as [number, number],
+			output: [0, 0] as [number, number]
+		};
+		// Fallback drag span is max(1, |low|, |high|): 3 for [3, 3], 1 for [0, 0].
+		const inputLowDown = dragCurveEditorBound(zero, 'input-low', -25, 100);
+		expect(inputLowDown.changed).toBe(true);
+		expect(inputLowDown.bounds.input[0]).toBeCloseTo(2.25, 10);
+		expect(inputLowDown.bounds.input[1]).toBe(3);
+		const inputHighUp = dragCurveEditorBound(zero, 'input-high', 25, 100);
+		expect(inputHighUp.changed).toBe(true);
+		expect(inputHighUp.bounds.input[0]).toBe(3);
+		expect(inputHighUp.bounds.input[1]).toBeCloseTo(3.75, 10);
+		const outputLowDown = dragCurveEditorBound(zero, 'output-low', -25, 100);
+		expect(outputLowDown.bounds.output[0]).toBeCloseTo(-0.25, 10);
+		expect(outputLowDown.bounds.output[1]).toBe(0);
+		const outputHighUp = dragCurveEditorBound(zero, 'output-high', 25, 100);
+		expect(outputHighUp.bounds.output[0]).toBe(0);
+		expect(outputHighUp.bounds.output[1]).toBeCloseTo(0.25, 10);
+		// Shift snap uses quarter steps of the fallback span anchored at the low bound.
+		const snappedLow = dragCurveEditorBound(zero, 'input-low', -25, 100, { snap: true });
+		expect(snappedLow.bounds.input[0]).toBeCloseTo(2.25, 10);
+		const snappedHigh = dragCurveEditorBound(zero, 'input-high', 25, 100, { snap: true });
+		expect(snappedHigh.bounds.input[1]).toBeCloseTo(3.75, 10);
+		const snappedOutput = dragCurveEditorBound(zero, 'output-high', 13, 100, { snap: true });
+		expect(snappedOutput.bounds.output[1]).toBeCloseTo(0.25, 10);
+		// Crossing clamps to the minimum span while preserving ascending order.
+		const crossedLow = dragCurveEditorBound(zero, 'input-low', 25, 100);
+		expect(crossedLow.clamped).toBe(true);
+		expect(crossedLow.bounds.input[0]).toBeLessThan(3);
+		expect(crossedLow.bounds.input[1]).toBe(3);
+		const crossedHigh = dragCurveEditorBound(zero, 'input-high', -25, 100);
+		expect(crossedHigh.clamped).toBe(true);
+		expect(crossedHigh.bounds.input[0]).toBe(3);
+		expect(crossedHigh.bounds.input[1]).toBeGreaterThan(3);
+		const crossedOutputLow = dragCurveEditorBound(zero, 'output-low', 25, 100);
+		expect(crossedOutputLow.clamped).toBe(true);
+		expect(crossedOutputLow.bounds.output[0]).toBeLessThan(0);
+		expect(crossedOutputLow.bounds.output[1]).toBe(0);
 	});
 
 	test('dragCurveEditorBound maps signed span and vertical axis delta with Shift snapping', () => {

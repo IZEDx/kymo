@@ -1,13 +1,104 @@
-// Tempo-synced LFO signal helpers: rate/shape option constants, tolerant param resolution and deterministic
-// unipolar 0..1 waveform evaluation from pre-analysis BPM/offset and the analyzer playhead.
+// Tempo-synced LFO signal helpers: ordered note-length rate table, shape option constants, tolerant param
+// resolution and deterministic unipolar 0..1 waveform evaluation from pre-analysis BPM/offset and the analyzer
+// playhead.
 
 /**
- * Supported `lfo` rate options in cycles per beat: fractions are slower than one cycle per beat and `'2'`/`'4'`/`'8'`
- * are faster. `'1'` is one cycle per beat.
+ * Ordered `lfo` rate table: stored cycles-per-beat value and its note-length label (whole-note fraction). The
+ * stored value stays cycles per beat for backward compatibility with persisted reaction configs; the label is the
+ * user-facing note length. Note length `L = 1 / (4 * cyclesPerBeat)` and `cyclesPerBeat = 1 / (4 * L)`, so one
+ * cycle per beat is a `1/4` note, two cycles per beat is a `1/8` note, half a cycle per beat is a `1/2` note and a
+ * quarter cycle per beat is a whole note. Order runs from shortest note length (`1/128`) to longest (`8`).
  */
-export const LFO_RATES = ['1/8', '1/4', '1/2', '1', '2', '4', '8'] as const;
-/** One `lfo` rate option: cycles per beat. */
-export type LfoRate = (typeof LFO_RATES)[number];
+const LFO_RATE_DEFINITIONS = [
+	{ rate: '32', label: '1/128' },
+	{ rate: '16', label: '1/64' },
+	{ rate: '8', label: '1/32' },
+	{ rate: '4', label: '1/16' },
+	{ rate: '2', label: '1/8' },
+	{ rate: '1', label: '1/4' },
+	{ rate: '1/2', label: '1/2' },
+	{ rate: '1/4', label: '1' },
+	{ rate: '1/8', label: '2' },
+	{ rate: '1/16', label: '4' },
+	{ rate: '1/32', label: '8' }
+] as const;
+
+/** One `lfo` rate option: stored cycles-per-beat value. */
+export type LfoRate = (typeof LFO_RATE_DEFINITIONS)[number]['rate'];
+/** One `lfo` note-length label (whole-note fraction), e.g. `'1/4'` for one beat. */
+export type LfoNoteLength = (typeof LFO_RATE_DEFINITIONS)[number]['label'];
+
+/** One entry of the ordered `lfo` rate option table. */
+export type LfoRateOption = {
+	/** Stored cycles-per-beat value accepted by `lfo.rate` and persisted configs. */
+	readonly rate: LfoRate;
+	/** User-facing note-length label (`'1/128'`..`'8'`). */
+	readonly label: LfoNoteLength;
+	/** Numeric cycles per beat (`1 / (4 * noteLength)`). */
+	readonly cyclesPerBeat: number;
+	/** Computed whole-note fraction (`1 / (4 * cyclesPerBeat)`). */
+	readonly noteLength: number;
+};
+
+/** Convert a whole-note fraction to cycles per beat (`1 / (4 * noteLength)`); non-positive/non-finite yields `0`. */
+export function lfoNoteLengthToCyclesPerBeat(noteLength: number): number {
+	if (typeof noteLength !== 'number' || !Number.isFinite(noteLength) || noteLength <= 0) return 0;
+	const cyclesPerBeat = 1 / (4 * noteLength);
+	return Number.isFinite(cyclesPerBeat) ? cyclesPerBeat : 0;
+}
+
+/** Convert cycles per beat to a whole-note fraction (`1 / (4 * cyclesPerBeat)`); non-positive/non-finite yields `0`. */
+export function lfoCyclesPerBeatToNoteLength(cyclesPerBeat: number): number {
+	if (typeof cyclesPerBeat !== 'number' || !Number.isFinite(cyclesPerBeat) || cyclesPerBeat <= 0)
+		return 0;
+	const noteLength = 1 / (4 * cyclesPerBeat);
+	return Number.isFinite(noteLength) ? noteLength : 0;
+}
+
+function parseRateCyclesPerBeat(rate: string): number {
+	const parts = rate.split('/');
+	const numerator = Number(parts[0]);
+	const denominator = parts.length === 2 ? Number(parts[1]) : 1;
+	if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return 1;
+	const value = numerator / denominator;
+	return Number.isFinite(value) && value > 0 ? value : 1;
+}
+
+/**
+ * Ordered `lfo` rate options from shortest to longest note length (`1/128`..`8`), each carrying its stored
+ * cycles-per-beat value, note-length label and computed numeric note length/cycles-per-beat. Frozen; the single
+ * source of truth for `LfoRate`, validation, UI option lists and label/rate helpers.
+ */
+export const LFO_RATE_OPTIONS: readonly LfoRateOption[] = Object.freeze(
+	LFO_RATE_DEFINITIONS.map(({ rate, label }) => {
+		const cyclesPerBeat = parseRateCyclesPerBeat(rate);
+		return Object.freeze({
+			rate,
+			label,
+			cyclesPerBeat,
+			noteLength: lfoCyclesPerBeatToNoteLength(cyclesPerBeat)
+		});
+	})
+);
+
+/** Ordered stored cycles-per-beat values derived from `LFO_RATE_OPTIONS` (note lengths `1/128`..`8`). */
+export const LFO_RATES: readonly LfoRate[] = Object.freeze(
+	LFO_RATE_OPTIONS.map((option) => option.rate)
+);
+
+/** Ordered note-length labels derived from `LFO_RATE_OPTIONS` (`'1/128'`..`'8'`). */
+export const LFO_NOTE_LENGTHS: readonly LfoNoteLength[] = Object.freeze(
+	LFO_RATE_OPTIONS.map((option) => option.label)
+);
+
+const LFO_RATE_OPTION_BY_RATE = new Map<string, LfoRateOption>(
+	LFO_RATE_OPTIONS.map((option) => [option.rate, option])
+);
+
+/** Look up an `lfo` rate option by its stored cycles-per-beat value; invalid or non-string input returns `undefined`. */
+export function getLfoRateOption(rate: unknown): LfoRateOption | undefined {
+	return typeof rate === 'string' ? LFO_RATE_OPTION_BY_RATE.get(rate) : undefined;
+}
 
 /** Supported `lfo` waveform shapes, all unipolar `0..1`. */
 export const LFO_SHAPES = ['saw-up', 'saw-down', 'triangle', 'square', 'sine', 'random'] as const;
@@ -16,13 +107,13 @@ export type LfoShape = (typeof LFO_SHAPES)[number];
 
 /** Optional parameters for the built-in `lfo` signal; omitted or invalid fields fall back to the defaults. */
 export type LfoSignalParams = {
-	/** Tempo-synced rate in cycles per beat; defaults to `'1'`. */
+	/** Tempo-synced rate stored in cycles per beat; defaults to `'1'` (a `1/4` note). */
 	rate?: LfoRate;
 	/** Waveform shape; defaults to `'saw-up'`. */
 	shape?: LfoShape;
 };
 
-/** Default `lfo` rate (`'1'`, one cycle per beat, matching the retired `beatPhase` saw ramp). */
+/** Default `lfo` rate (`'1'`, one cycle per beat / `1/4` note, matching the retired `beatPhase` saw ramp). */
 export const DEFAULT_LFO_RATE: LfoRate = '1';
 /** Default `lfo` shape (`'saw-up'`). */
 export const DEFAULT_LFO_SHAPE: LfoShape = 'saw-up';
@@ -35,19 +126,14 @@ export type ResolvedLfoSignalParams = {
 	shape: LfoShape;
 };
 
-const LFO_RATE_FACTORS: Record<LfoRate, number> = {
-	'1/8': 0.125,
-	'1/4': 0.25,
-	'1/2': 0.5,
-	'1': 1,
-	'2': 2,
-	'4': 4,
-	'8': 8
-};
+/** Note-length label for a stored `lfo` rate; unknown runtime values fall back to the default `1/4` label. */
+export function lfoRateLabel(rate: string): LfoNoteLength {
+	return (getLfoRateOption(rate) ?? getLfoRateOption(DEFAULT_LFO_RATE))!.label;
+}
 
 /** Cycles-per-beat multiplier for a validated `lfo` rate; unknown runtime values fall back to `1`. */
 export function lfoRateFactor(rate: LfoRate): number {
-	return LFO_RATE_FACTORS[rate] ?? 1;
+	return getLfoRateOption(rate)?.cyclesPerBeat ?? 1;
 }
 
 /**
@@ -59,10 +145,7 @@ export function resolveLfoSignalParams(input: unknown): ResolvedLfoSignalParams 
 		typeof input === 'object' && input !== null && !Array.isArray(input)
 			? (input as Record<string, unknown>)
 			: {};
-	const rate =
-		typeof raw.rate === 'string' && (LFO_RATES as readonly string[]).includes(raw.rate)
-			? (raw.rate as LfoRate)
-			: DEFAULT_LFO_RATE;
+	const rate = getLfoRateOption(raw.rate)?.rate ?? DEFAULT_LFO_RATE;
 	const shape =
 		typeof raw.shape === 'string' && (LFO_SHAPES as readonly string[]).includes(raw.shape)
 			? (raw.shape as LfoShape)
@@ -126,8 +209,8 @@ export type LfoContext = {
 
 /**
  * Evaluate the built-in `lfo` signal: `0` when BPM is non-finite or `<= 0`; otherwise
- * `cycles = ((playhead - offset) / (60 / bpm)) * rate`, phase `cycles - floor(cycles)` and the selected unipolar
- * shape in `0..1`. Invalid/missing params fall back to rate `'1'`, shape `'saw-up'`.
+ * `cycles = ((playhead - offset) / (60 / bpm)) * cyclesPerBeat`, phase `cycles - floor(cycles)` and the selected
+ * unipolar shape in `0..1`. Invalid/missing params fall back to rate `'1'` (`1/4` note), shape `'saw-up'`.
  */
 export function computeLfoSignal(params: unknown, context: LfoContext): number {
 	const bpm = Number.isFinite(context.bpm) ? context.bpm : 0;

@@ -173,6 +173,14 @@ describe('Analyzer', () => {
         expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'triangle' } })).toBeCloseTo(1, 8);
         expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'square' } })).toBe(0);
         expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1', shape: 'sine' } })).toBeCloseTo(1, 8);
+        // Expanded stored rates: 32 cycles/beat = 16 cycles at half a beat (phase 0); 1/32 cycle/beat = 1/64 phase.
+        expect(analyzer.getSignal({ name: 'lfo', params: { rate: '32', shape: 'saw-up' } })).toBeCloseTo(0, 8);
+        expect(analyzer.getSignal({ name: 'lfo', params: { rate: '1/32', shape: 'saw-up' } })).toBeCloseTo(0.5 / 32, 8);
+        const fastLfo = analyzer.signal({ name: 'lfo', params: { rate: '32', shape: 'saw-up' } });
+        const slowLfo = analyzer.signal({ name: 'lfo', params: { rate: '1/32', shape: 'saw-up' } });
+        expect(fastLfo).not.toBe(slowLfo);
+        expect(fastLfo.value).toBeCloseTo(0, 8);
+        expect(slowLfo.value).toBeCloseTo(0.5 / 32, 8);
         // Invalid/missing runtime params fall back to rate '1', shape 'saw-up'.
         const invalid = {
             name: 'lfo',

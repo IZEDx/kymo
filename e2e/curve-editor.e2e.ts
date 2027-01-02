@@ -51,6 +51,14 @@ const linearCurve: SignalCurve = {
 	],
 	segments: [{ curvature: 0 }]
 };
+const centrePointCurve: SignalCurve = {
+	points: [
+		{ x: 0, y: 0 },
+		{ x: 0.5, y: 0.5 },
+		{ x: 1, y: 1 }
+	],
+	segments: [{ curvature: 0 }, { curvature: 0 }]
+};
 const twoInteriorCurve: SignalCurve = {
 	points: [
 		{ x: 0, y: 0 },
@@ -113,6 +121,14 @@ async function readBounds(page: Page): Promise<SignalCurveBounds> {
 		const harness = (globalThis as { __kymoCurveHarness?: HarnessApi }).__kymoCurveHarness;
 		if (!harness) throw new Error('Curve harness is not ready.');
 		return harness.bounds();
+	});
+}
+
+async function readBoundsChanges(page: Page): Promise<number> {
+	return page.evaluate(() => {
+		const harness = (globalThis as { __kymoCurveHarness?: HarnessApi }).__kymoCurveHarness;
+		if (!harness) throw new Error('Curve harness is not ready.');
+		return harness.boundsChanges();
 	});
 }
 
@@ -210,6 +226,7 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 			const yRuler = document.querySelector('.kymo-curve-ruler-y') as HTMLElement;
 			const plot = document.querySelector('.kymo-curve-plot') as HTMLElement;
 			const path = document.querySelector('.kymo-curve-path') as SVGPathElement;
+			const crosshair = document.querySelector('.kymo-curve-crosshair') as HTMLElement;
 			const editorStyle = getComputedStyle(editor);
 			return {
 				display: editorStyle.display,
@@ -219,7 +236,11 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 				plotPadding: getComputedStyle(plot).paddingTop,
 				plotRadius: getComputedStyle(plot).borderTopLeftRadius,
 				plotBackground: getComputedStyle(plot).backgroundColor,
-				pathStroke: getComputedStyle(path).strokeWidth
+				pathStroke: getComputedStyle(path).strokeWidth,
+				crosshairPointerEvents: getComputedStyle(crosshair).pointerEvents,
+				crosshairBeforePointerEvents: getComputedStyle(crosshair, '::before').pointerEvents,
+				crosshairAfterPointerEvents: getComputedStyle(crosshair, '::after').pointerEvents,
+				crosshairOpacity: Number(getComputedStyle(crosshair).opacity)
 			};
 		});
 		expect(computed.display).toBe('grid');
@@ -230,9 +251,101 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		expect(computed.plotRadius).toBe('8px');
 		expect(computed.plotBackground).toBe('rgba(0, 0, 0, 0)');
 		expect(computed.pathStroke).toBe('2px');
+		expect(computed.crosshairPointerEvents).toBe('none');
+		expect(computed.crosshairBeforePointerEvents).toBe('none');
+		expect(computed.crosshairAfterPointerEvents).toBe('none');
+		expect(computed.crosshairOpacity).toBeLessThan(0.6);
 
 		await callHarness(page, 'setShowGrid', false);
 		await expect(page.locator('.kymo-curve-grid')).toHaveCount(0);
+		expect(errors).toEqual([]);
+	});
+
+	test('crosshair is non-interactive and muted: hit targets, cursors, click-through and drags pass through', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setCurve', linearCurve);
+		const box = await surfaceBox(page);
+		const crosshair = page.locator('.kymo-curve-crosshair');
+		await expect(crosshair).toHaveCount(1);
+
+		// The crosshair element and both arms are non-interactive; elementFromPoint sees the plot surface
+		// across the full crosshair (centre and arm tips).
+		const hitTargets = await page.evaluate(() => {
+			const node = document.querySelector('.kymo-curve-crosshair') as HTMLElement;
+			const rect = node.getBoundingClientRect();
+			const cx = rect.x + rect.width / 2;
+			const cy = rect.y + rect.height / 2;
+			const points = [
+				[cx, cy],
+				[cx, cy - 8],
+				[cx, cy + 8],
+				[cx - 8, cy],
+				[cx + 8, cy]
+			];
+			return {
+				pointerEvents: getComputedStyle(node).pointerEvents,
+				beforePointerEvents: getComputedStyle(node, '::before').pointerEvents,
+				afterPointerEvents: getComputedStyle(node, '::after').pointerEvents,
+				targets: points.map(([x, y]) => {
+					const target = document.elementFromPoint(x, y);
+					return target ? target.classList.contains('kymo-curve-surface') : false;
+				})
+			};
+		});
+		expect(hitTargets.pointerEvents).toBe('none');
+		expect(hitTargets.beforePointerEvents).toBe('none');
+		expect(hitTargets.afterPointerEvents).toBe('none');
+		expect(hitTargets.targets).toEqual([true, true, true, true, true]);
+
+		// Hover cursor over the crosshair centre resolves the curve hit (bend on linear, point with interior point).
+		const centre = pointAt(box, 0.5, 0.5);
+		await page.mouse.move(centre.x, centre.y);
+		expect(
+			await page
+				.locator('.kymo-curve-surface')
+				.evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('ns-resize');
+		await callHarness(page, 'setCurve', centrePointCurve);
+		await page.mouse.move(centre.x, centre.y);
+		expect(
+			await page
+				.locator('.kymo-curve-surface')
+				.evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('move');
+
+		// Move the crosshair to empty space via keyboard and double-click through it to add a point.
+		await callHarness(page, 'setCurve', linearCurve);
+		const plot = page.locator('.kymo-curve-plot');
+		await plot.focus();
+		await page.keyboard.press('Shift+ArrowLeft');
+		await page.keyboard.press('Shift+ArrowUp');
+		await expect(crosshair).toHaveAttribute('style', /left:\s*40%/);
+		await expect(crosshair).toHaveAttribute('style', /top:\s*40%/);
+		const emptyAtCrosshair = pointAt(box, 0.4, 0.6);
+		await page.mouse.move(emptyAtCrosshair.x, emptyAtCrosshair.y);
+		expect(
+			await page
+				.locator('.kymo-curve-surface')
+				.evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('default');
+		await page.mouse.dblclick(emptyAtCrosshair.x, emptyAtCrosshair.y);
+		await expect.poll(async () => (await readCurve(page)).points.length).toBe(3);
+		const added = await readCurve(page);
+		expect(added.points[1].x).toBeCloseTo(0.4, 2);
+		expect(added.points[1].y).toBeCloseTo(0.6, 2);
+
+		// Drag the new point straight through the crosshair centre; pointer events are not intercepted.
+		const target = pointAt(box, 0.7, 0.3);
+		await page.mouse.move(emptyAtCrosshair.x, emptyAtCrosshair.y);
+		await page.mouse.down();
+		await page.mouse.move(target.x, target.y, { steps: 8 });
+		await page.mouse.up();
+		const dragged = await readCurve(page);
+		expect(dragged.points[1].x).toBeCloseTo(0.7, 2);
+		expect(dragged.points[1].y).toBeCloseTo(0.3, 2);
 		expect(errors).toEqual([]);
 	});
 
@@ -654,6 +767,140 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await expect(page.locator('.kymo-curve-bound-input')).toHaveCount(0);
 		await expect(page.locator('.kymo-curve-bound-label')).toHaveCount(4);
 		await expect(page.locator('.kymo-curve-bound[data-bound="input-low"]')).toHaveCount(1);
+		expect(errors).toEqual([]);
+	});
+
+	test('drags equal bounds apart on both axes and clamps crossing while keeping ascending order', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setEditableBounds', true);
+		const box = await surfaceBox(page);
+
+		const dragBound = async (label: string, deltaY: number) => {
+			const input = page.getByLabel(label);
+			const inputBox = await input.boundingBox();
+			if (!inputBox) throw new Error(`Missing bound box for ${label}.`);
+			const x = inputBox.x + inputBox.width / 2;
+			const y = inputBox.y + inputBox.height / 2;
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			await page.mouse.move(x, y + deltaY, { steps: 5 });
+			await page.mouse.up();
+		};
+
+		// Equal X input bounds: low drags down and high drags up from a zero span.
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await expect(page.getByLabel('Input low')).toHaveValue('2');
+		await expect(page.getByLabel('Input high')).toHaveValue('2');
+		await dragBound('Input low', box.height * 0.25);
+		await expect.poll(async () => (await readBounds(page)).input[0]).toBeCloseTo(1.5, 1);
+		expect((await readBounds(page)).input[1]).toBe(2);
+
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await dragBound('Input high', -box.height * 0.25);
+		await expect.poll(async () => (await readBounds(page)).input[1]).toBeCloseTo(2.5, 1);
+		expect((await readBounds(page)).input[0]).toBe(2);
+
+		// Equal Y output bounds: low drags down and high drags up.
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await dragBound('Output low', box.height * 0.25);
+		await expect.poll(async () => (await readBounds(page)).output[0]).toBeCloseTo(3.75, 1);
+		expect((await readBounds(page)).output[1]).toBe(5);
+
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await dragBound('Output high', -box.height * 0.25);
+		await expect.poll(async () => (await readBounds(page)).output[1]).toBeCloseTo(6.25, 1);
+		expect((await readBounds(page)).output[0]).toBe(5);
+
+		// Normal low < high bounds still scrub by their existing span.
+		await callHarness(page, 'setBounds', { input: [1.5, 2], output: [5, 6] });
+		await dragBound('Input high', -box.height * 0.25);
+		await expect.poll(async () => (await readBounds(page)).input[1]).toBeCloseTo(2.125, 1);
+		expect((await readBounds(page)).input[0]).toBe(1.5);
+
+		// Crossing clamps to a non-zero ascending span instead of crossing.
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await dragBound('Input low', -box.height * 0.25);
+		const crossedLow = await readBounds(page);
+		expect(crossedLow.input[0]).toBeLessThan(2);
+		expect(crossedLow.input[0]).toBeGreaterThan(1.999);
+		expect(crossedLow.input[1]).toBe(2);
+		await expect(page.locator('.kymo-curve-live')).toContainText('Input low clamped to');
+		await callHarness(page, 'setBounds', { input: [2, 2], output: [5, 5] });
+		await dragBound('Output high', box.height * 0.25);
+		const crossedHigh = await readBounds(page);
+		expect(crossedHigh.output[0]).toBe(5);
+		expect(crossedHigh.output[1]).toBeGreaterThan(5);
+		expect(crossedHigh.output[1]).toBeLessThan(5.001);
+		expect(errors).toEqual([]);
+	});
+
+	test('Enter commits and blurs bound fields once; blur commits and Escape cancels', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setEditableBounds', true);
+		await callHarness(page, 'setBounds', { input: [0, 10], output: [1, 2] });
+		expect(await readBoundsChanges(page)).toBe(0);
+
+		// X input high: Enter commits, announces once, emits once and blurs.
+		const inputHigh = page.getByLabel('Input high');
+		await inputHigh.click();
+		await expect(inputHigh).toBeFocused();
+		await page.keyboard.type('5');
+		await page.keyboard.press('Enter');
+		await expect.poll(async () => (await readBounds(page)).input).toEqual([0, 5]);
+		await expect(inputHigh).not.toBeFocused();
+		await expect(inputHigh).toHaveValue('5');
+		await expect(page.locator('.kymo-curve-live')).toHaveText('Input high set to 5');
+		expect(await readBoundsChanges(page)).toBe(1);
+		await expect(page.locator('.kymo-curve-plot')).not.toBeFocused();
+		await expect(page.locator('.kymo-curve-crosshair')).toHaveAttribute('style', /left:\s*50%/);
+
+		// Y output high and low: Enter behaves the same on both Y ruler bound inputs.
+		const outputHigh = page.getByLabel('Output high');
+		await outputHigh.click();
+		await page.keyboard.type('2.5');
+		await page.keyboard.press('Enter');
+		await expect.poll(async () => (await readBounds(page)).output).toEqual([1, 2.5]);
+		await expect(outputHigh).not.toBeFocused();
+		expect(await readBoundsChanges(page)).toBe(2);
+
+		const outputLow = page.getByLabel('Output low');
+		await outputLow.click();
+		await page.keyboard.type('1.25');
+		await page.keyboard.press('Enter');
+		await expect.poll(async () => (await readBounds(page)).output).toEqual([1.25, 2.5]);
+		await expect(outputLow).not.toBeFocused();
+		expect(await readBoundsChanges(page)).toBe(3);
+
+		const inputLow = page.getByLabel('Input low');
+		await inputLow.click();
+		await page.keyboard.type('-1');
+		await page.keyboard.press('Enter');
+		await expect.poll(async () => (await readBounds(page)).input).toEqual([-1, 5]);
+		await expect(inputLow).not.toBeFocused();
+		expect(await readBoundsChanges(page)).toBe(4);
+
+		// Blur still commits exactly once.
+		await inputHigh.click();
+		await page.keyboard.type('6');
+		await inputHigh.blur();
+		await expect.poll(async () => (await readBounds(page)).input).toEqual([-1, 6]);
+		expect(await readBoundsChanges(page)).toBe(5);
+
+		// Escape still cancels the draft, leaves bounds unchanged and does not commit on the following blur.
+		await outputLow.click();
+		await page.keyboard.type('9');
+		await page.keyboard.press('Escape');
+		await expect(outputLow).toHaveValue('1.25');
+		await expect.poll(async () => (await readBounds(page)).output).toEqual([1.25, 2.5]);
+		expect(await readBoundsChanges(page)).toBe(5);
+		await outputLow.blur();
+		expect(await readBoundsChanges(page)).toBe(5);
 		expect(errors).toEqual([]);
 	});
 
