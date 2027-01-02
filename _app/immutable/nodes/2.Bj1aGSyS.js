@@ -1,0 +1,4 @@
+import{A as e,M as t,Z as n,_ as r,z as i}from"../chunks/U60DfQYC.js";var a=t(`<section class="page svelte-1uha8ag"><h1 class="svelte-1uha8ag">Kymo</h1> <p class="lede svelte-1uha8ag">Audio analysis and visualization toolkit. Pick a demo from the sidebar to explore the
+		library.</p> <p class="hint svelte-1uha8ag">The player at the bottom of the sidebar keeps one audio element playing across every demo.
+		Target visuals respond to spectrum, waveform and stereo data from the same analyzer, driven
+		by in-house pre-analysis.</p></section>`);function o(t){var o=a();r(`1uha8ag`,e=>{n(()=>{i.title=`Kymo`})}),e(t,o)}export{o as component};
