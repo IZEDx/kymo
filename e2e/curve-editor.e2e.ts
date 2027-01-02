@@ -9,6 +9,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import { getSignalCurvePreset } from '../src/lib/core/signal-curve-presets.js';
 import {
 	buildSignalCurveIconPath,
+	evaluateSignalCurve,
 	type SignalCurve,
 	type SignalCurveBounds
 } from '../src/lib/core/signal-curve.js';
@@ -18,6 +19,9 @@ type HarnessApi = {
 	setCurve(next: SignalCurve): void;
 	setBounds(next: SignalCurveBounds): void;
 	setEditableBounds(value: boolean): void;
+	setEditableEndpoints(value: boolean): void;
+	setAspectRatio(value: number | string | undefined): void;
+	setStyle(value: string): void;
 	setDisabled(value: boolean): void;
 	setShowGrid(value: boolean): void;
 	curve(): SignalCurve;
@@ -28,7 +32,11 @@ type HarnessApi = {
 
 type SvelteServerModule = typeof import('svelte/server');
 type SsrFixture = {
-	default: Component<{ editable?: boolean }>;
+	default: Component<{
+		editable?: boolean;
+		editableEndpoints?: boolean;
+		aspectRatio?: number | string;
+	}>;
 };
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -157,6 +165,7 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await expect(root).toBeVisible();
 		await expect(root).toHaveAttribute('data-disabled', 'false');
 		await expect(root).toHaveAttribute('data-editable-bounds', 'false');
+		await expect(root).toHaveAttribute('data-editable-endpoints', 'true');
 		const plot = page.getByRole('group', { name: 'Test curve' });
 		await expect(plot).toHaveAttribute('aria-roledescription', 'curve editor');
 		await expect(plot).toHaveAttribute('tabindex', '0');
@@ -215,7 +224,7 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		});
 		expect(computed.display).toBe('grid');
 		expect(computed.xHeight).toBe('18px');
-		expect(computed.yWidth).toBe('18px');
+		expect(computed.yWidth).toBe('36px');
 		expect(computed.fontSize).toBe('10px');
 		expect(computed.plotPadding).toBe('4px');
 		expect(computed.plotRadius).toBe('8px');
@@ -299,7 +308,29 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 			await page
 				.locator('.kymo-curve-surface')
 				.evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('ns-resize');
+		expect(
+			await page
+				.locator('.kymo-curve-point[data-editable-endpoint="true"]')
+				.first()
+				.evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('ns-resize');
+		await callHarness(page, 'setEditableEndpoints', false);
+		await expect(page.locator('.kymo-curve-editor')).toHaveAttribute(
+			'data-editable-endpoints',
+			'false'
+		);
+		await page.mouse.move(fixedCorner.x + 1, fixedCorner.y - 1);
+		expect(
+			await page
+				.locator('.kymo-curve-surface')
+				.evaluate((node) => getComputedStyle(node).cursor)
 		).toBe('default');
+		await callHarness(page, 'setEditableEndpoints', true);
+		await expect(page.locator('.kymo-curve-editor')).toHaveAttribute(
+			'data-editable-endpoints',
+			'true'
+		);
 		const emptyHover = pointAt(box, 0.75, 0.25);
 		await page.mouse.move(emptyHover.x, emptyHover.y);
 		expect(
@@ -376,7 +407,7 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		const plot = page.locator('.kymo-curve-plot');
 		await plot.focus();
 		const order: string[] = [];
-		for (let index = 0; index < 9; index += 1) {
+		for (let index = 0; index < 11; index += 1) {
 			await page.keyboard.press('Tab');
 			order.push(
 				await page.evaluate(() => {
@@ -391,8 +422,10 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 			);
 		}
 		expect(order).toEqual([
+			'Point 1 of 4: input 0, output 0',
 			'Point 2 of 4: input 0.3, output 0.4',
 			'Point 3 of 4: input 0.7, output 0.6',
+			'Point 4 of 4: input 1, output 1',
 			'Segment 1 curvature',
 			'Segment 2 curvature',
 			'Segment 3 curvature',
@@ -450,7 +483,7 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await expect(slider).toHaveAttribute('aria-valuemin', '-1');
 		await expect(slider).toHaveAttribute('aria-valuemax', '1');
 		await expect(slider).toHaveAttribute('aria-valuenow', '0.1');
-		await expect(slider).toHaveAttribute('aria-valuetext', 'curvature 0.1, bowed early');
+		await expect(slider).toHaveAttribute('aria-valuetext', 'curvature 0.1, bowed up');
 		await slider.focus();
 		await page.keyboard.press('ArrowUp');
 		await expect(slider).toHaveAttribute('aria-valuenow', '0.15');
@@ -557,19 +590,23 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await page.keyboard.press('Shift+ArrowLeft');
 		await expect.poll(async () => (await readBounds(page)).input[1]).toBeCloseTo(9.09, 2);
 
-		// Drag scrub maps horizontal delta to signed span and keeps opposite end fixed.
+		// Drag scrub uses vertical pointer movement for both X and Y bounds: up increases, down decreases.
 		await callHarness(page, 'setBounds', { input: [0, 10], output: [1, 2] });
 		const box = await surfaceBox(page);
+		expect(
+			await page.getByLabel('Input low').evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('ns-resize');
+		expect(
+			await page.getByLabel('Output high').evaluate((node) => getComputedStyle(node).cursor)
+		).toBe('ns-resize');
 		const lowBox = await page.getByLabel('Input low').boundingBox();
 		if (!lowBox) throw new Error('Missing bound input box.');
 		await page.mouse.move(lowBox.x + lowBox.width / 2, lowBox.y + lowBox.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(
-			lowBox.x + lowBox.width / 2 + box.width * 0.25,
-			lowBox.y + lowBox.height / 2,
-			{
-				steps: 5
-			}
+			lowBox.x + lowBox.width / 2,
+			lowBox.y + lowBox.height / 2 - box.height * 0.25,
+			{ steps: 5 }
 		);
 		await page.mouse.up();
 		const scrubbed = await readBounds(page);
@@ -577,19 +614,23 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		expect(scrubbed.input[1]).toBe(10);
 		await expect(page.locator('.kymo-curve-live')).toHaveText('Input low set to 2.5');
 
-		// Inverted incoming bounds are displayed as-is and edits preserve orientation.
+		// Inverted incoming bounds are sorted ascending in the editor and edits keep low <= high.
 		await callHarness(page, 'setBounds', { input: [10, 0], output: [2, -1] });
-		await expect(page.getByLabel('Input low')).toHaveValue('10');
-		await expect(page.getByLabel('Input high')).toHaveValue('0');
-		await expect(page.getByLabel('Output low')).toHaveValue('2');
-		await expect(page.getByLabel('Output high')).toHaveValue('-1');
+		await expect(page.getByLabel('Input low')).toHaveValue('0');
+		await expect(page.getByLabel('Input high')).toHaveValue('10');
+		await expect(page.getByLabel('Output low')).toHaveValue('-1');
+		await expect(page.getByLabel('Output high')).toHaveValue('2');
 		await page.getByLabel('Input low').click();
 		await page.keyboard.type('-5');
 		await page.keyboard.press('Enter');
-		const invertedEdit = await readBounds(page);
-		expect(invertedEdit.input[0]).toBeGreaterThan(invertedEdit.input[1]);
-		expect(invertedEdit.input[1]).toBe(0);
-		await expect(page.getByLabel('Input high')).toHaveValue('0');
+		const sortedEdit = await readBounds(page);
+		expect(sortedEdit.input).toEqual([-5, 10]);
+		await page.getByLabel('Input low').click();
+		await page.keyboard.type('99');
+		await page.keyboard.press('Enter');
+		const clampedSorted = await readBounds(page);
+		expect(clampedSorted.input[0]).toBeLessThan(clampedSorted.input[1]);
+		expect(clampedSorted.input[1]).toBe(10);
 
 		// Escape during a scrub restores gesture-start bounds.
 		await callHarness(page, 'setBounds', { input: [0, 10], output: [1, 2] });
@@ -598,8 +639,8 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await page.mouse.move(lowBox2.x + lowBox2.width / 2, lowBox2.y + lowBox2.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(
-			lowBox2.x + lowBox2.width / 2 + box.width * 0.3,
-			lowBox2.y + lowBox2.height / 2,
+			lowBox2.x + lowBox2.width / 2,
+			lowBox2.y + lowBox2.height / 2 - box.height * 0.3,
 			{ steps: 4 }
 		);
 		expect((await readBounds(page)).input[0]).toBeGreaterThan(1);
@@ -613,6 +654,353 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		await expect(page.locator('.kymo-curve-bound-input')).toHaveCount(0);
 		await expect(page.locator('.kymo-curve-bound-label')).toHaveCount(4);
 		await expect(page.locator('.kymo-curve-bound[data-bound="input-low"]')).toHaveCount(1);
+		expect(errors).toEqual([]);
+	});
+
+	test('Y output bounds sit high at top/low at bottom, drag vertically and fit 3+ digit labels', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setEditableBounds', true);
+		await callHarness(page, 'setBounds', { input: [-50, 100], output: [-50, 250] });
+		const high = page.getByLabel('Output high');
+		const low = page.getByLabel('Output low');
+		await expect(high).toHaveValue('250');
+		await expect(low).toHaveValue('-50');
+		const highBox = await high.boundingBox();
+		const lowBox = await low.boundingBox();
+		if (!highBox || !lowBox) throw new Error('Missing Y bound boxes.');
+		expect(highBox.y).toBeLessThan(lowBox.y);
+		const highCenter = { x: highBox.x + highBox.width / 2, y: highBox.y + highBox.height / 2 };
+
+		// Drag up increases the high bound; drag down increases the low bound (up would increase it).
+		const box = await surfaceBox(page);
+		await page.mouse.move(highCenter.x, highCenter.y);
+		await page.mouse.down();
+		await page.mouse.move(highCenter.x, highCenter.y - box.height * 0.4, { steps: 4 });
+		await page.mouse.up();
+		const afterUp = await readBounds(page);
+		expect(afterUp.output[1]).toBeGreaterThan(250);
+		expect(afterUp.output[0]).toBe(-50);
+		const highBox2 = await page.getByLabel('Output high').boundingBox();
+		if (!highBox2) throw new Error('Missing moved Y high box.');
+		const highCenter2 = {
+			x: highBox2.x + highBox2.width / 2,
+			y: highBox2.y + highBox2.height / 2
+		};
+		await page.mouse.move(highCenter2.x, highCenter2.y);
+		await page.mouse.down();
+		await page.mouse.move(highCenter2.x, highCenter2.y + box.height * 0.2, { steps: 4 });
+		await page.mouse.up();
+		const afterDown = await readBounds(page);
+		expect(afterDown.output[1]).toBeLessThan(afterUp.output[1]);
+		expect(afterDown.output[1]).toBeGreaterThanOrEqual(afterDown.output[0]);
+		const lowBox2 = await page.getByLabel('Output low').boundingBox();
+		if (!lowBox2) throw new Error('Missing Y low box.');
+		const lowCenter2 = {
+			x: lowBox2.x + lowBox2.width / 2,
+			y: lowBox2.y + lowBox2.height / 2
+		};
+		await page.mouse.move(lowCenter2.x, lowCenter2.y);
+		await page.mouse.down();
+		await page.mouse.move(lowCenter2.x, lowCenter2.y + box.height * 0.2, { steps: 4 });
+		await page.mouse.up();
+		const lowAfter = await readBounds(page);
+		expect(lowAfter.output[0]).toBeLessThan(-50);
+		expect(lowAfter.output[0]).toBeLessThanOrEqual(lowAfter.output[1]);
+
+		// 3+ digit labels fit inside the widened Y ruler without clipping.
+		await callHarness(page, 'setBounds', { input: [-50, 100], output: [-50, 250] });
+		const fit = await page.evaluate(() => {
+			const inputs = Array.from(
+				document.querySelectorAll<HTMLInputElement>(
+					'.kymo-curve-ruler-y .kymo-curve-bound-input'
+				)
+			);
+			const ruler = document.querySelector<HTMLElement>('.kymo-curve-ruler-y');
+			if (!ruler) throw new Error('Missing Y ruler');
+			const measure = (text: string) => {
+				const canvas = document.createElement('canvas');
+				const context = canvas.getContext('2d');
+				if (!context) return Number.POSITIVE_INFINITY;
+				context.font = getComputedStyle(inputs[0]).font;
+				return context.measureText(text).width;
+			};
+			const available = inputs[0].clientWidth - 4;
+			return {
+				rulerWidth: ruler.getBoundingClientRect().width,
+				values: inputs.map((input) => input.value),
+				available,
+				widths: ['-50', '250', '0.125'].map(measure)
+			};
+		});
+		expect(fit.rulerWidth).toBeGreaterThanOrEqual(34);
+		expect(fit.values).toEqual(['-50', '250']);
+		for (const width of fit.widths) expect(width).toBeLessThanOrEqual(fit.available);
+		expect(errors).toEqual([]);
+	});
+
+	test('edits endpoint heights by pointer drag and keyboard, with a toggle to lock them', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setCurve', linearCurve);
+		const root = page.locator('.kymo-curve-editor');
+		await expect(root).toHaveAttribute('data-editable-endpoints', 'true');
+		const endpoints = page.locator(
+			'.kymo-curve-point[data-fixed="true"][data-editable-endpoint="true"]'
+		);
+		await expect(endpoints).toHaveCount(2);
+		await expect(endpoints.first()).toHaveAttribute('aria-roledescription', 'curve endpoint');
+		const box = await surfaceBox(page);
+
+		// Drag the start endpoint up: only y changes, x stays pinned at 0.
+		const start = pointAt(box, 0, 0);
+		await page.mouse.move(start.x + 1, start.y - 1);
+		await page.mouse.down();
+		await page.mouse.move(start.x + 1, start.y - 1 - box.height * 0.4, { steps: 6 });
+		await page.mouse.up();
+		let curve = await readCurve(page);
+		expect(curve.points[0].x).toBe(0);
+		expect(curve.points[0].y).toBeCloseTo(0.4, 1);
+		await expect(page.locator('.kymo-curve-live')).toHaveText('Point moved');
+
+		// Drag the end endpoint down: y decreases while x stays 1.
+		const end = pointAt(box, 1, 1);
+		await page.mouse.move(end.x - 1, end.y + 1);
+		await page.mouse.down();
+		await page.mouse.move(end.x - 1, end.y + 1 + box.height * 0.4, { steps: 6 });
+		await page.mouse.up();
+		curve = await readCurve(page);
+		expect(curve.points[1].x).toBe(1);
+		expect(curve.points[1].y).toBeCloseTo(0.6, 1);
+
+		// Keyboard: ArrowUp/Down steps y; x arrows are no-ops; Delete still ignores endpoints.
+		await endpoints.first().focus();
+		await page.keyboard.press('ArrowUp');
+		await page.keyboard.press('Shift+ArrowUp');
+		await page.keyboard.press('ArrowRight');
+		curve = await readCurve(page);
+		expect(curve.points[0].x).toBe(0);
+		expect(curve.points[0].y).toBeCloseTo(0.51, 2);
+		await page.keyboard.press('Delete');
+		expect((await readCurve(page)).points).toHaveLength(2);
+		await expect(page.locator('.kymo-curve-live')).toHaveText(
+			'Fixed endpoints cannot be deleted'
+		);
+
+		// Locking endpoints renders display-only spans and ignores pointer/keyboard height edits.
+		const beforeLock = await readCurve(page);
+		await callHarness(page, 'setEditableEndpoints', false);
+		await expect(root).toHaveAttribute('data-editable-endpoints', 'false');
+		await expect(endpoints).toHaveCount(0);
+		await expect(page.locator('span.kymo-curve-point[data-fixed="true"]')).toHaveCount(2);
+		const lockedStart = pointAt(box, 0, beforeLock.points[0].y);
+		await page.mouse.move(lockedStart.x + 1, lockedStart.y - 1);
+		await page.mouse.down();
+		await page.mouse.move(lockedStart.x + 1, lockedStart.y - box.height * 0.3, { steps: 5 });
+		await page.mouse.up();
+		expect(await readCurve(page)).toEqual(beforeLock);
+		expect(errors).toEqual([]);
+	});
+
+	test('bends segments symmetrically to extreme top/bottom endpoint heights', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		const box = await surfaceBox(page);
+		const bend = page.locator('.kymo-curve-bend').first();
+
+		// Halfway to the high endpoint height gives k = 0.5 and puts the handle at y = 0.75.
+		await callHarness(page, 'setCurve', linearCurve);
+		let handle = pointAt(box, 0.5, 0.5);
+		await page.mouse.move(handle.x, handle.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.25, { steps: 5 });
+		await page.mouse.up();
+		let curve = await readCurve(page);
+		expect(curve.segments[0].curvature).toBeCloseTo(0.5, 1);
+		expect(evaluateSignalCurve(curve, 0.5)).toBeCloseTo(0.75, 1);
+		expect(await bend.getAttribute('style')).toMatch(/left:\s*50%;\s*top:\s*25%/);
+
+		// Symmetric downward bend puts the handle at y = 0.25 with curvature -0.5.
+		handle = pointAt(box, 0.5, 0.75);
+		await page.mouse.move(handle.x, handle.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.75, { steps: 5 });
+		await page.mouse.up();
+		curve = await readCurve(page);
+		expect(curve.segments[0].curvature).toBeCloseTo(-0.5, 1);
+		expect(evaluateSignalCurve(curve, 0.5)).toBeCloseTo(0.25, 1);
+		expect(await bend.getAttribute('style')).toMatch(/left:\s*50%;\s*top:\s*75%/);
+
+		// Extreme positive bend reaches k = 1 and practically runs along the higher endpoint height.
+		await callHarness(page, 'setCurve', linearCurve);
+		handle = pointAt(box, 0.5, 0.5);
+		await page.mouse.move(handle.x, handle.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.5, box.y - 4, { steps: 5 });
+		await page.mouse.up();
+		curve = await readCurve(page);
+		expect(curve.segments[0].curvature).toBeCloseTo(1, 1);
+		expect(evaluateSignalCurve(curve, 0.1)).toBeGreaterThan(0.99);
+		expect(evaluateSignalCurve(curve, 0.5)).toBeGreaterThan(0.99);
+		expect(await bend.getAttribute('style')).toMatch(/left:\s*50%;\s*top:\s*0%/);
+
+		// Extreme negative bend reaches k = -1 and hugs the lower endpoint height.
+		await callHarness(page, 'setCurve', linearCurve);
+		handle = pointAt(box, 0.5, 0.5);
+		await page.mouse.move(handle.x, handle.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.5, box.y + box.height + 4, { steps: 5 });
+		await page.mouse.up();
+		curve = await readCurve(page);
+		expect(curve.segments[0].curvature).toBeCloseTo(-1, 1);
+		expect(evaluateSignalCurve(curve, 0.1)).toBeLessThan(0.01);
+		expect(evaluateSignalCurve(curve, 0.9)).toBeLessThan(0.01);
+		expect(await bend.getAttribute('style')).toMatch(/left:\s*50%;\s*top:\s*100%/);
+		expect(errors).toEqual([]);
+	});
+
+	test('Shift snaps point drags, endpoint heights, bend handles and bounds to the grid', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setCurve', linearCurve);
+		const box = await surfaceBox(page);
+
+		// Add an interior point, then Shift-drag it to a grid intersection.
+		const addAt = pointAt(box, 0.4, 0.6);
+		await page.mouse.dblclick(addAt.x, addAt.y);
+		await expect.poll(async () => (await readCurve(page)).points.length).toBe(3);
+		const from = pointAt(box, 0.4, 0.6);
+		await page.keyboard.down('Shift');
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.56, box.y + box.height * 0.3, { steps: 6 });
+		await page.mouse.up();
+		await page.keyboard.up('Shift');
+		let curve = await readCurve(page);
+		expect(curve.points[1].x).toBeCloseTo(0.5, 6);
+		expect(curve.points[1].y).toBeCloseTo(0.75, 6);
+
+		// Shift-drag an endpoint height snaps to the nearest grid line.
+		await callHarness(page, 'setCurve', linearCurve);
+		const start = pointAt(box, 0, 0);
+		await page.keyboard.down('Shift');
+		await page.mouse.move(start.x + 1, start.y - 1);
+		await page.mouse.down();
+		await page.mouse.move(start.x + 1, box.y + box.height * 0.68, { steps: 6 });
+		await page.mouse.up();
+		await page.keyboard.up('Shift');
+		curve = await readCurve(page);
+		expect(curve.points[0].x).toBe(0);
+		expect(curve.points[0].y).toBeCloseTo(0.25, 6);
+
+		// Shift-drag the linear bend handle at 0.75 height snaps to 0.5 curvature (pointer y = 0.75).
+		await callHarness(page, 'setCurve', linearCurve);
+		const handle = pointAt(box, 0.5, 0.5);
+		await page.keyboard.down('Shift');
+		await page.mouse.move(handle.x, handle.y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.32, { steps: 6 });
+		await page.mouse.up();
+		await page.keyboard.up('Shift');
+		curve = await readCurve(page);
+		expect(curve.segments[0].curvature).toBeCloseTo(0.5, 1);
+
+		// Shift-drag bounds snaps to quarter steps of the gesture-start span.
+		await callHarness(page, 'setEditableBounds', true);
+		await callHarness(page, 'setBounds', { input: [0, 10], output: [1, 2] });
+		const high = page.getByLabel('Input high');
+		const highBox = await high.boundingBox();
+		if (!highBox) throw new Error('Missing Input high box.');
+		const highCenter = { x: highBox.x + highBox.width / 2, y: highBox.y + highBox.height / 2 };
+		await page.keyboard.down('Shift');
+		await page.mouse.move(highCenter.x, highCenter.y);
+		await page.mouse.down();
+		await page.mouse.move(highCenter.x, highCenter.y - box.height * 0.31, { steps: 6 });
+		await page.mouse.up();
+		await page.keyboard.up('Shift');
+		const bounds = await readBounds(page);
+		expect(bounds.input[1]).toBeCloseTo(12.5, 1);
+		expect(bounds.input[0]).toBe(0);
+		expect(errors).toEqual([]);
+	});
+
+	test('supports non-square 3/2 aspect ratio with aligned rulers and correct pointer math', async ({
+		page
+	}) => {
+		const errors = collectErrors(page);
+		await openHarness(page, 'curve-editor-harness');
+		await callHarness(page, 'setAspectRatio', '3 / 2');
+		await expect(page.locator('.kymo-curve-editor')).toHaveAttribute(
+			'style',
+			/--kymo-curve-aspect-ratio:\s*3 \/ 2/
+		);
+		const box = await surfaceBox(page);
+		expect(box.width / box.height).toBeCloseTo(1.5, 1);
+		const alignment = await page.evaluate(() => {
+			const rect = (selector: string) => {
+				const node = document.querySelector(selector);
+				if (!node) throw new Error(`Missing ${selector}`);
+				const box = node.getBoundingClientRect();
+				return { left: box.left, top: box.top, width: box.width, height: box.height };
+			};
+			return {
+				surface: rect('.kymo-curve-surface'),
+				xTrack: rect('.kymo-curve-ruler-x .kymo-curve-ruler-track'),
+				yTrack: rect('.kymo-curve-ruler-y .kymo-curve-ruler-track')
+			};
+		});
+		expect(Math.abs(alignment.xTrack.left - alignment.surface.left)).toBeLessThan(1.5);
+		expect(Math.abs(alignment.xTrack.width - alignment.surface.width)).toBeLessThan(1.5);
+		expect(Math.abs(alignment.yTrack.top - alignment.surface.top)).toBeLessThan(1.5);
+		expect(Math.abs(alignment.yTrack.height - alignment.surface.height)).toBeLessThan(1.5);
+
+		// Double-click add and pointer drag use the real non-square rect.
+		const add = pointAt(box, 0.3, 0.7);
+		await page.mouse.dblclick(add.x, add.y);
+		await expect.poll(async () => (await readCurve(page)).points.length).toBe(3);
+		let curve = await readCurve(page);
+		expect(curve.points[1].x).toBeCloseTo(0.3, 2);
+		expect(curve.points[1].y).toBeCloseTo(0.7, 2);
+		const movedTo = pointAt(box, 0.6, 0.4);
+		await page.mouse.move(add.x, add.y);
+		await page.mouse.down();
+		await page.mouse.move(movedTo.x, movedTo.y, { steps: 6 });
+		await page.mouse.up();
+		curve = await readCurve(page);
+		expect(curve.points[1].x).toBeCloseTo(0.6, 2);
+		expect(curve.points[1].y).toBeCloseTo(0.4, 2);
+
+		// Bounds scrub still uses vertical travel over the surface height at 3/2.
+		await callHarness(page, 'setEditableBounds', true);
+		await callHarness(page, 'setBounds', { input: [0, 1], output: [0, 1] });
+		const high = page.getByLabel('Output high');
+		const highBox = await high.boundingBox();
+		if (!highBox) throw new Error('Missing Output high box.');
+		await page.mouse.move(highBox.x + highBox.width / 2, highBox.y + highBox.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(
+			highBox.x + highBox.width / 2,
+			highBox.y + highBox.height / 2 - box.height * 0.25,
+			{ steps: 5 }
+		);
+		await page.mouse.up();
+		const bounds = await readBounds(page);
+		expect(bounds.output[1]).toBeCloseTo(1.25, 1);
+		expect(bounds.output[0]).toBe(0);
+
+		// A direct --kymo-curve-aspect-ratio CSS variable overrides the default when no prop is passed.
+		await callHarness(page, 'setAspectRatio', undefined);
+		await callHarness(page, 'setStyle', '--kymo-curve-aspect-ratio: 2 / 1');
+		const wideBox = await surfaceBox(page);
+		expect(wideBox.width / wideBox.height).toBeCloseTo(2, 1);
 		expect(errors).toEqual([]);
 	});
 
@@ -692,8 +1080,10 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		expect(editable.body).toContain('aria-label="Input low"');
 		expect(editable.body).toContain('aria-label="Output high"');
 		expect(editable.body).toContain('data-editable-bounds="true"');
+		expect(editable.body).toContain('data-editable-endpoints="true"');
 		expect(editable.body).toContain('kymo-curve-point');
 		expect(editable.body).toContain('data-fixed="true"');
+		expect(editable.body).toContain('aria-roledescription="curve endpoint"');
 		expect(editable.body).toContain('kymo-curve-segment');
 		expect(editable.body).toContain('role="slider"');
 		expect(editable.body).toContain('kymo-curve-live');
@@ -706,6 +1096,13 @@ test.describe('CurveEditor and CurvePreview component harness', () => {
 		expect(readOnly.body).toContain('data-editable-bounds="false"');
 		expect(readOnly.body).toContain('kymo-curve-bound-label');
 		expect(readOnly.body).not.toContain('kymo-curve-bound-input');
+
+		const locked = await svelteServer.render(fixture.default, {
+			props: { editable: false, editableEndpoints: false, aspectRatio: '3 / 2' }
+		});
+		expect(locked.body).toContain('data-editable-endpoints="false"');
+		expect(locked.body).toContain('--kymo-curve-aspect-ratio: 3 / 2');
+		expect(locked.body).not.toContain('aria-roledescription="curve endpoint"');
 
 		expect(editable.body).toContain('<svg');
 		expect(editable.body).toContain('kymo-curve-preview');
@@ -746,9 +1143,15 @@ test.describe('Curve editor demo route', () => {
 		const editor = page.locator('.kymo-curve-editor');
 		await expect(editor).toBeVisible();
 		await expect(editor).toHaveAttribute('data-editable-bounds', 'true');
+		await expect(editor).toHaveAttribute('data-editable-endpoints', 'true');
+		await expect(editor).toHaveAttribute('style', /--kymo-curve-aspect-ratio:\s*3 \/ 2/);
 		await expect(page.locator('.kymo-curve-bound-input')).toHaveCount(4);
+		await expect(page.getByTestId('editable-endpoints')).toBeChecked();
 		await expect(page.locator('.preset')).toHaveCount(8);
 		await expect(page.locator('.preset .kymo-curve-preview')).toHaveCount(8);
+		const demoSurface = await page.locator('.kymo-curve-surface').boundingBox();
+		if (!demoSurface) throw new Error('Missing demo curve surface box.');
+		expect(demoSurface.width / demoSurface.height).toBeCloseTo(1.5, 1);
 
 		// Preset buttons insert curves without active/selected highlighting.
 		const beforePath = await page.locator('.kymo-curve-path').getAttribute('d');
@@ -778,6 +1181,16 @@ test.describe('Curve editor demo route', () => {
 		await page.getByTestId('editable-bounds').uncheck();
 		await expect(page.locator('.kymo-curve-bound-input')).toHaveCount(0);
 		await expect(page.locator('.kymo-curve-bound-label')).toHaveCount(4);
+
+		// Editable endpoints toggle switches endpoint buttons to display-only fixed spans.
+		await page.getByTestId('editable-endpoints').uncheck();
+		await expect(editor).toHaveAttribute('data-editable-endpoints', 'false');
+		await expect(page.locator('.kymo-curve-point[data-editable-endpoint="true"]')).toHaveCount(
+			0
+		);
+		await expect(page.locator('span.kymo-curve-point[data-fixed="true"]')).toHaveCount(2);
+		await page.getByTestId('editable-endpoints').check();
+		await expect(editor).toHaveAttribute('data-editable-endpoints', 'true');
 
 		// Pointer add inside the demo editor updates readout, and disabled removes interaction.
 		const box = await page.locator('.kymo-curve-surface').boundingBox();

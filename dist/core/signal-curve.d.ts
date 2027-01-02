@@ -3,18 +3,24 @@ import type { ReactionSignalMap } from './reactions.js';
 export type SignalCurvePoint = {
     /** Normalised input position; endpoints are fixed at `0` and `1`, interior points are strictly increasing. */
     x: number;
-    /** Normalised output value; interior points may be anywhere in `0..1` (dips, plateaus and pulses allowed). */
+    /** Normalised output value; endpoints and interior points may be anywhere in `0..1` (dips, pulses, offset ends). */
     y: number;
 };
 /** One segment between two adjacent control points. */
 export type SignalCurveSegment = {
-    /** Signed curvature in `-1..1`; `0` is straight, positive bows above the chord, negative below. */
+    /**
+     * Geometric curvature in `-1..1`; `0` is straight, positive bends toward `max(y0, y1)` (the higher endpoint
+     * height) and negative toward `min(y0, y1)` (the lower endpoint height). `|curvature| -> 1` approaches that
+     * endpoint level, so `+1`/`-1` hug the higher/lower endpoint height; equal magnitudes bend symmetrically.
+     */
     curvature: number;
 };
 /**
- * Self-contained mapping curve from normalised input `0..1` to normalised output `0..1`. The first point is fixed
- * at `(0, 0)` and the last at `(1, 1)`; `segments.length === points.length - 1`. For `x` in a segment's endpoints:
- * `u = (x - x0) / (x1 - x0)`, `v = u + curvature * u * (1 - u)`, `y = y0 + (y1 - y0) * v`. With `|curvature| <= 1`
+ * Self-contained mapping curve from normalised input `0..1` to normalised output `0..1`. The first point is pinned
+ * at x = 0 and the last at x = 1, while every y is free in `0..1`; `segments.length === points.length - 1`. For a
+ * segment from `(x0, y0)` to `(x1, y1)` with `dy = y1 - y0`:
+ * `u = (x - x0) / (x1 - x0)`, `p = 1 / (1 - |k|)` (finite cap), `s = sign(dy)`, `q = k * s`,
+ * `v = q >= 0 ? 1 - (1 - u)^p : u^p`, `y = y0 + dy * v`; flat segments (`dy = 0`) stay at `y0`. With `|k| <= 1`
  * every segment is monotone and stays between its endpoint `y` values.
  */
 export type SignalCurve = {
@@ -106,17 +112,17 @@ export declare const DEFAULT_SIGNAL_CURVE_BOUNDS: SignalCurveBounds;
 /**
  * Validate and normalise an unknown curve value into a fresh `SignalCurve` copy. Never maps legacy strings or
  * cubic-bezier tuples (those migrate only through `migrateSignalMapping`). Missing/malformed input falls back to
- * `DEFAULT_SIGNAL_CURVE`; points are sorted by x, non-finite coordinates dropped, endpoints pinned to `(0,0)` and
- * `(1,1)`, interior x clamped away from endpoints, y clamped to `0..1`, near-duplicate x dropped, interior count
- * capped at `64 - 2`, and curvatures clamped to `-1..1` with missing entries `0`. Always returns a new mutable
- * object so caller mutations never leak into snapshots.
+ * `DEFAULT_SIGNAL_CURVE`; points are sorted by x, non-finite coordinates dropped, endpoint x pinned to `0`/`1`
+ * while endpoint y stays free (clamped to `0..1`), interior x clamped away from endpoints, y clamped to `0..1`,
+ * near-duplicate x dropped, interior count capped at `64 - 2`, and curvatures clamped to `-1..1` with missing
+ * entries `0`. Always returns a new mutable object so caller mutations never leak into snapshots.
  */
 export declare function normalizeSignalCurve(input: unknown): SignalCurve;
 /**
- * Evaluate a `SignalCurve` exactly at normalised input `x`. `x` is clamped to `0..1`; `0` returns `0`, `1`
- * returns `1` and non-finite `x` returns `0`. Malformed curves are normalised to `DEFAULT_SIGNAL_CURVE` first;
- * already-normalised curves are evaluated with no allocation (linear scan for up to 8 points, binary search above).
- * Output is always finite and within `0..1` for normalised curves.
+ * Evaluate a `SignalCurve` exactly at normalised input `x`. `x` is clamped to `0..1`; `x <= 0` returns the first
+ * point's y, `x >= 1` returns the last point's y and non-finite `x` returns `0`. Malformed curves are normalised to
+ * `DEFAULT_SIGNAL_CURVE` first; already-normalised curves are evaluated with no allocation (linear scan for up to 8
+ * points, binary search above). Output is always finite and within `0..1` for normalised curves.
  */
 export declare function evaluateSignalCurve(curve: SignalCurve, x: number): number;
 /**

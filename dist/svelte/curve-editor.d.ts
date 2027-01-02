@@ -3,8 +3,12 @@ import { type SignalCurve, type SignalCurveBounds } from '../core/signal-curve.j
 export declare const CURVE_EDITOR_POINTER_SLOP = 3;
 /** Hit radius in CSS px for point and bend-handle pointer targets (16 CSS px diameter, above the 12 px minimum). */
 export declare const CURVE_EDITOR_HIT_RADIUS = 8;
-/** Minimum curvature fallback term for the bend drag formula. */
-export declare const CURVE_EDITOR_BEND_MIN_TERM = 0.005;
+/** Visible grid positions in normalised plot coordinates (0, 0.25, 0.5, 0.75, 1). */
+export declare const CURVE_EDITOR_GRID_STEPS: readonly [0, 0.25, 0.5, 0.75, 1];
+/** Shift grid-snap step in normalised plot coordinates. */
+export declare const CURVE_EDITOR_SNAP_STEP = 0.25;
+/** Default aspect ratio for the plot surface (`1 / 1`). */
+export declare const CURVE_EDITOR_DEFAULT_ASPECT_RATIO = "1 / 1";
 /** Normalised keyboard step for crosshair/point arrows. */
 export declare const CURVE_EDITOR_KEY_STEP = 0.01;
 /** Normalised keyboard step with Shift held. */
@@ -19,6 +23,13 @@ export declare const CURVE_EDITOR_BOUND_STEP = 0.01;
 export declare const CURVE_EDITOR_BOUND_STEP_LARGE = 0.1;
 /** Default double-click interval in milliseconds. */
 export declare const CURVE_EDITOR_DOUBLE_CLICK_MS = 400;
+/** Options shared by pointer drag/edit helpers. */
+export type CurveEditorEditOptions = {
+    /** Snap normalised positions or bound values to the Shift grid. */
+    snap?: boolean;
+    /** Allow endpoint y edits (x stays pinned at `0`/`1`). */
+    editableEndpoints?: boolean;
+};
 /** Hit-test result for a pointer position in the plot. */
 export type CurveEditorHit = {
     kind: 'point';
@@ -106,7 +117,18 @@ export type CurveEditorBoundCommit = CurveEditorBoundResult & {
  * trailing zeros trimmed and negative zero rendered as `0`.
  */
 export declare function formatCurveNumber(value: number): string;
-/** Compute the normalised bend handle position for a segment midpoint (`u = 0.5`) or `null` when out of range. */
+/** Snap a normalised value to the nearest visible grid step (`0.25`) and clamp to `0..1`. */
+export declare function snapCurveEditorValue(value: number): number;
+/**
+ * Normalise the `--kymo-curve-aspect-ratio` value from the `aspectRatio` prop: positive finite numbers become
+ * `"<n>"`, `"a / b"` ratios (with optional whitespace) become `"a / b"`; anything else falls back to `1 / 1`.
+ */
+export declare function normalizeCurveEditorAspectRatio(value: number | string | null | undefined): string;
+/**
+ * Compute the normalised bend handle position for a segment at its midpoint `x = (x0 + x1) / 2` and the actual
+ * evaluated curve midpoint height `y = y(xMid)` (so the handle sits on the curve, above the chord for positive
+ * curvature and below for negative), or `null` when the segment index is out of range.
+ */
 export declare function curveBendPoint(curve: SignalCurve, segmentIndex: number): {
     x: number;
     y: number;
@@ -126,8 +148,11 @@ export declare function hitTestCurveEditor(input: {
     plotHeight: number;
     hitRadius?: number;
 }): CurveEditorHit;
-/** Resolve the hover cursor for a hit: interior points `move`, bends `ns-resize`, fixed endpoints/empty `default`. */
-export declare function curveHitCursor(hit: CurveEditorHit, disabled?: boolean): 'move' | 'ns-resize' | 'default';
+/**
+ * Resolve the hover cursor for a hit: interior points `move`, bends `ns-resize`, editable endpoints `ns-resize`,
+ * locked endpoints/empty `default`.
+ */
+export declare function curveHitCursor(hit: CurveEditorHit, disabled?: boolean, editableEndpoints?: boolean): 'move' | 'ns-resize' | 'default';
 /** Convert a client pointer position into normalised plot coordinates (x right, y up, both clamped `0..1`). */
 export declare function curvePointerNormalized(clientX: number, clientY: number, rect: {
     left: number;
@@ -163,30 +188,34 @@ export declare function insertCurvePoint(curve: SignalCurve, x: number, y: numbe
  */
 export declare function deleteCurvePoint(curve: SignalCurve, index: number): CurveEditorDeleteResult;
 /**
- * Move an interior point to normalised `(x, y)`, clamping x between neighbours by `SIGNAL_CURVE_MIN_POINT_GAP` and
- * y to `0..1`. Fixed endpoints and invalid indices return `changed: false` with `reason: 'fixed'`/`'invalid'`.
+ * Move a point to normalised `(x, y)`. Interior points clamp x between neighbours by `SIGNAL_CURVE_MIN_POINT_GAP`
+ * and y to `0..1`; with `options.snap` both x and y snap to the nearest `0.25` grid step before clamping. Endpoints
+ * keep x pinned at `0`/`1` and are edit-only in y when `options.editableEndpoints` is true (`options.snap` snaps
+ * endpoint y too); otherwise they return `changed: false` with `reason: 'fixed'`. Invalid indices return
+ * `'invalid'`.
  */
-export declare function moveCurvePoint(curve: SignalCurve, index: number, x: number, y: number): CurveEditorCurveEdit;
+export declare function moveCurvePoint(curve: SignalCurve, index: number, x: number, y: number, options?: CurveEditorEditOptions): CurveEditorCurveEdit;
 /** Set one segment's curvature, clamped to `-1..1`, returning a normalised curve. */
 export declare function setSegmentCurvature(curve: SignalCurve, segmentIndex: number, curvature: number): CurveEditorCurvatureResult;
-/** Gesture-start values captured when a bend handle drag begins. */
-export type CurveEditorSegmentDragStart = {
-    curvature: number;
-    pointerY: number;
-};
 /**
- * Drag a segment bend handle at normalised pointer `(x, y)` (y up). Uses `u = clamp((px - x0) / (x1 - x0), 0.05,
- * 0.95)`, `yChord = y0 + (y1 - y0) * u`; when `|(y1 - y0) * u * (1 - u)| >= 0.005`, sets
- * `curvature = clamp((py - yChord) / ((y1 - y0) * u * (1 - u)), -1, 1)` so the segment passes through the pointer.
- * Otherwise falls back to `k0 + 4 * (py - py0) / signedDy` using gesture-start values and
- * `signedDy = sign(dy) * max(|dy|, 0.05)` (`sign(0) = 1`). Curvature clamps to `-1..1`.
+ * Drag a segment bend handle from the vertical pointer position `pointer.y` (x is ignored; the handle stays at the
+ * segment midpoint x). For a segment with `dy = y1 - y0`, the handle displacement from the chord midpoint is
+ * normalised by `|dy| / 2` (its maximum possible travel): `r = clamp((py - yChord) / (|dy| / 2), -1, 1)`.
+ * With `options.snap` the pointer y snaps to the nearest `0.25` grid step first. The exact geometric inverse
+ * `p = 1 - log2(1 - |r|)` and `|k| = 1 - 1 / p` (with `k = ±1` at `|r| = 1`) is symmetric for positive/negative
+ * bends and clamped to `-1..1`; flat segments (`dy = 0`) have no vertical span and return unchanged.
  */
 export declare function dragSegmentCurvature(curve: SignalCurve, segmentIndex: number, pointer: {
     x: number;
     y: number;
-}, gestureStart: CurveEditorSegmentDragStart): CurveEditorCurvatureResult;
-/** Move a focused point by keyboard arrows (`0.01`, Shift `0.1`) clamped to neighbours and `0..1`. */
-export declare function moveCurvePointByKey(curve: SignalCurve, index: number, key: string, shift?: boolean): CurveEditorKeyboardEdit;
+}, options?: CurveEditorEditOptions): CurveEditorCurvatureResult;
+/**
+ * Move a focused point by keyboard arrows (`0.01`, Shift `0.1`) clamped to neighbours and `0..1`. Editable endpoints
+ * respond only vertically (ArrowUp/Down; ArrowLeft/Right handled as no-ops with x pinned).
+ */
+export declare function moveCurvePointByKey(curve: SignalCurve, index: number, key: string, shift?: boolean, options?: {
+    editableEndpoints?: boolean;
+}): CurveEditorKeyboardEdit;
 /** Step a segment's curvature by keyboard: arrows ±`0.05` (Shift `0.25`), Home `-1`, End `1`, `0` resets to `0`. */
 export declare function stepCurveSegmentByKey(curve: SignalCurve, segmentIndex: number, key: string, shift?: boolean): CurveEditorSegmentKeyResult;
 /** Move the plot insertion crosshair with arrows by `0.01` (Shift `0.1`) clamped to `0..1`. */
@@ -199,14 +228,17 @@ export declare function moveCurveEditorCrosshair(position: {
     handled: boolean;
 };
 /**
- * Resolve a click/double-click action at happened hit. Single clicks only select/clear; double-click on empty space
- * inserts at `pointer`; double-click on an interior point deletes it; double-click on a bend selects the segment;
- * double-click on a fixed endpoint is ignored and announces `Fixed endpoints cannot be deleted`; insertion at the
- * 64-point cap is ignored and announces `Maximum points reached`.
+ * Resolve a click/double-click action at happened hit. Single clicks only select/clear (selecting fixed endpoints
+ * only when `options.editableEndpoints` is true); double-click on empty space inserts at `pointer`; double-click on
+ * an interior point deletes it; double-click on a bend selects the segment; double-click on a fixed endpoint is
+ * ignored and announces `Fixed endpoints cannot be deleted`; insertion at the 64-point cap is ignored and announces
+ * `Maximum points reached`.
  */
 export declare function applyCurveEditorClick(curve: SignalCurve, hit: CurveEditorHit, clickCount: number, pointer: {
     x: number;
     y: number;
+}, options?: {
+    editableEndpoints?: boolean;
 }): CurveEditorClickResult;
 /** True when both bounds pairs match exactly for input and output. */
 export declare function signalCurveBoundsEqual(a: SignalCurveBounds, b: SignalCurveBounds): boolean;
@@ -223,20 +255,26 @@ export declare function normalizedFromCurveOutput(bounds: SignalCurveBounds, val
 /** Minimum allowed non-zero span for an edited bound pair: `1e-6 * max(1, |low|, |high|)`. */
 export declare function curveEditorBoundMinSpan(low: number, high: number): number;
 /**
- * Set one bound endpoint value, clamping to keep a non-zero span of at least
- * `1e-6 * max(1, |low|, |high|)` and preserving the current orientation. Ascending pairs clamp low to
- * `high - minSpan` and high to `low + minSpan`; inverted pairs clamp low to `high + minSpan` and high to
- * `low - minSpan`. Never sorts or flips an inverted incoming pair; crossing values clamp to the nearest allowed
- * value still ordered in the current direction. Non-finite proposed values leave bounds unchanged.
+ * Coerce bounds for the editor UI: finite fallbacks from `normalizeSignalCurveBounds`, then each pair sorted
+ * ascending so `low <= high` (top >= bottom for output, right >= left for input). The core bounds helper still
+ * preserves inverted pairs for reaction/migration APIs; the editor always works in ascending order.
+ */
+export declare function normalizeCurveEditorBounds(input: unknown): SignalCurveBounds;
+/**
+ * Set one bound endpoint value, sorting incoming bounds ascending and clamping to keep `low <= high` with a
+ * non-zero span of at least `1e-6 * max(1, |low|, |high|)`: low clamps to `high - minSpan` and high clamps to
+ * `low + minSpan`. Non-finite proposed values leave bounds unchanged.
  */
 export declare function setCurveEditorBound(bounds: SignalCurveBounds, key: CurveEditorBoundsKey, value: number): CurveEditorBoundResult;
 /**
- * Drag-scrub a bound endpoint. With gesture-start `startValue` and signed `startSpan = startHigh - startLow` and
- * inner plot axis length `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx / plotAxisPx) * startSpan`, where
- * `deltaAxisPx` is pointer movement along the ruler's increasing normalised direction (right-positive for X,
- * up-positive for Y). Clamping preserves orientation and non-zero span through `setCurveEditorBound`.
+ * Drag-scrub a bound endpoint vertically. With ascending gesture-start bounds, `startValue`, `startSpan =
+ * startHigh - startLow` and inner plot height `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx /
+ * plotAxisPx) * startSpan`; callers pass `deltaAxisPx = -deltaY` for both X and Y bounds so dragging up increases
+ * the value and dragging down decreases it. With `options.snap`, the target snaps to quarter steps of the
+ * gesture-start span anchored at its low bound (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
+ * Ascending clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span.
  */
-export declare function dragCurveEditorBound(startBounds: SignalCurveBounds, key: CurveEditorBoundsKey, deltaAxisPx: number, plotAxisPx: number): CurveEditorBoundResult;
+export declare function dragCurveEditorBound(startBounds: SignalCurveBounds, key: CurveEditorBoundsKey, deltaAxisPx: number, plotAxisPx: number, options?: CurveEditorEditOptions): CurveEditorBoundResult;
 /**
  * Step a bound by keyboard (+1/-1 direction): `1%` of the current absolute span (`10%` with `large`/Shift),
  * clamped with `setCurveEditorBound` (zero spans fall back to the minimum span step so an edit never emits zero).
@@ -255,12 +293,12 @@ export declare function boundKeyLabel(key: CurveEditorBoundsKey): string;
 export declare function curvePointAriaLabel(curve: SignalCurve, index: number, bounds?: SignalCurveBounds): string;
 /** Accessible label for a segment curvature slider: `Segment N curvature` (1-based). */
 export declare function curveSegmentAriaLabel(segmentIndex: number): string;
-/** Accessible value text for a segment curvature slider, e.g. `curvature 0.35, bowed early`. */
+/** Accessible value text for a segment curvature slider, e.g. `curvature 0.35, bowed up`. */
 export declare function formatCurveCurvatureText(curvature: number): string;
 /**
  * Build the plot SVG path for a curve in a `width x height` coordinate box (default `100 x 100`), sampling exact
  * evaluated points at up to `samplesPerSegment` (default 24) per segment with total points capped at `maxPoints`
- * (default 256) and endpoints pinned to `(0, height)` and `(width, 0)`. Coordinates round to three decimals.
+ * (default 256), including the actual endpoint y values at `x = 0` and `x = 1`. Coordinates round to three decimals.
  */
 export declare function buildCurveEditorPath(curve: SignalCurve, options?: {
     width?: number;

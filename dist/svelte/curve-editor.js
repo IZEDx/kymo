@@ -5,8 +5,12 @@ import { DEFAULT_SIGNAL_CURVE_BOUNDS, SIGNAL_CURVE_CURVATURE_MAX, SIGNAL_CURVE_C
 export const CURVE_EDITOR_POINTER_SLOP = 3;
 /** Hit radius in CSS px for point and bend-handle pointer targets (16 CSS px diameter, above the 12 px minimum). */
 export const CURVE_EDITOR_HIT_RADIUS = 8;
-/** Minimum curvature fallback term for the bend drag formula. */
-export const CURVE_EDITOR_BEND_MIN_TERM = 0.005;
+/** Visible grid positions in normalised plot coordinates (0, 0.25, 0.5, 0.75, 1). */
+export const CURVE_EDITOR_GRID_STEPS = [0, 0.25, 0.5, 0.75, 1];
+/** Shift grid-snap step in normalised plot coordinates. */
+export const CURVE_EDITOR_SNAP_STEP = 0.25;
+/** Default aspect ratio for the plot surface (`1 / 1`). */
+export const CURVE_EDITOR_DEFAULT_ASPECT_RATIO = '1 / 1';
 /** Normalised keyboard step for crosshair/point arrows. */
 export const CURVE_EDITOR_KEY_STEP = 0.01;
 /** Normalised keyboard step with Shift held. */
@@ -42,7 +46,39 @@ export function formatCurveNumber(value) {
         return '0';
     return rounded.toFixed(3).replace(/\.?0+$/, '');
 }
-/** Compute the normalised bend handle position for a segment midpoint (`u = 0.5`) or `null` when out of range. */
+/** Snap a normalised value to the nearest visible grid step (`0.25`) and clamp to `0..1`. */
+export function snapCurveEditorValue(value) {
+    const finite = finiteOr(value, 0);
+    return clamp01(Math.round(finite / CURVE_EDITOR_SNAP_STEP) * CURVE_EDITOR_SNAP_STEP);
+}
+/**
+ * Normalise the `--kymo-curve-aspect-ratio` value from the `aspectRatio` prop: positive finite numbers become
+ * `"<n>"`, `"a / b"` ratios (with optional whitespace) become `"a / b"`; anything else falls back to `1 / 1`.
+ */
+export function normalizeCurveEditorAspectRatio(value) {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) && value > 0
+            ? String(value)
+            : CURVE_EDITOR_DEFAULT_ASPECT_RATIO;
+    }
+    if (typeof value === 'string') {
+        const match = /^(\d*\.?\d+)\s*(?:\/\s*(\d*\.?\d+))?$/.exec(value.trim());
+        if (!match)
+            return CURVE_EDITOR_DEFAULT_ASPECT_RATIO;
+        const first = Number(match[1]);
+        const second = match[2] === undefined ? 1 : Number(match[2]);
+        if (!Number.isFinite(first) || !Number.isFinite(second) || first <= 0 || second <= 0) {
+            return CURVE_EDITOR_DEFAULT_ASPECT_RATIO;
+        }
+        return match[2] === undefined ? String(first) : `${first} / ${second}`;
+    }
+    return CURVE_EDITOR_DEFAULT_ASPECT_RATIO;
+}
+/**
+ * Compute the normalised bend handle position for a segment at its midpoint `x = (x0 + x1) / 2` and the actual
+ * evaluated curve midpoint height `y = y(xMid)` (so the handle sits on the curve, above the chord for positive
+ * curvature and below for negative), or `null` when the segment index is out of range.
+ */
 export function curveBendPoint(curve, segmentIndex) {
     const normalized = normalizeSignalCurve(curve);
     const segments = normalized.points.length - 1;
@@ -50,9 +86,8 @@ export function curveBendPoint(curve, segmentIndex) {
         return null;
     const p0 = normalized.points[segmentIndex];
     const p1 = normalized.points[segmentIndex + 1];
-    const curvature = normalized.segments[segmentIndex]?.curvature ?? 0;
-    const y = p0.y + (p1.y - p0.y) * (0.5 + curvature / 4);
-    return { x: (p0.x + p1.x) / 2, y: clamp01(y) };
+    const x = (p0.x + p1.x) / 2;
+    return { x, y: clamp01(evaluateSignalCurve(normalized, x)) };
 }
 /**
  * Hit-test a normalised plot position (x left-to-right, y bottom-to-top) against points first, then bend handles,
@@ -111,12 +146,15 @@ export function hitTestCurveEditor(input) {
         return { kind: 'bend', segmentIndex: bestSegment };
     return { kind: 'empty' };
 }
-/** Resolve the hover cursor for a hit: interior points `move`, bends `ns-resize`, fixed endpoints/empty `default`. */
-export function curveHitCursor(hit, disabled = false) {
+/**
+ * Resolve the hover cursor for a hit: interior points `move`, bends `ns-resize`, editable endpoints `ns-resize`,
+ * locked endpoints/empty `default`.
+ */
+export function curveHitCursor(hit, disabled = false, editableEndpoints = false) {
     if (disabled)
         return 'default';
     if (hit.kind === 'point')
-        return hit.fixed ? 'default' : 'move';
+        return hit.fixed ? (editableEndpoints ? 'ns-resize' : 'default') : 'move';
     if (hit.kind === 'bend')
         return 'ns-resize';
     return 'default';
@@ -240,17 +278,32 @@ export function deleteCurvePoint(curve, index) {
     return { curve: result, changed: true, focusIndex };
 }
 /**
- * Move an interior point to normalised `(x, y)`, clamping x between neighbours by `SIGNAL_CURVE_MIN_POINT_GAP` and
- * y to `0..1`. Fixed endpoints and invalid indices return `changed: false` with `reason: 'fixed'`/`'invalid'`.
+ * Move a point to normalised `(x, y)`. Interior points clamp x between neighbours by `SIGNAL_CURVE_MIN_POINT_GAP`
+ * and y to `0..1`; with `options.snap` both x and y snap to the nearest `0.25` grid step before clamping. Endpoints
+ * keep x pinned at `0`/`1` and are edit-only in y when `options.editableEndpoints` is true (`options.snap` snaps
+ * endpoint y too); otherwise they return `changed: false` with `reason: 'fixed'`. Invalid indices return
+ * `'invalid'`.
  */
-export function moveCurvePoint(curve, index, x, y) {
+export function moveCurvePoint(curve, index, x, y, options) {
     const normalized = normalizeSignalCurve(curve);
     const last = normalized.points.length - 1;
     if (!Number.isInteger(index) || index < 0 || index > last) {
         return { curve: normalized, changed: false, reason: 'invalid' };
     }
     if (index === 0 || index === last) {
-        return { curve: normalized, changed: false, reason: 'fixed' };
+        if (!options?.editableEndpoints) {
+            return { curve: normalized, changed: false, reason: 'fixed' };
+        }
+        const point = normalized.points[index];
+        let nextY = clamp01(finiteOr(y, point.y));
+        if (options.snap)
+            nextY = snapCurveEditorValue(nextY);
+        if (Math.abs(nextY - point.y) <= 1e-12) {
+            return { curve: normalized, changed: false };
+        }
+        const points = normalized.points.map((entry, pointIndex) => pointIndex === index ? { x: point.x, y: nextY } : { ...entry });
+        const segments = normalized.segments.map((segment) => ({ ...segment }));
+        return { curve: normalizeSignalCurve({ points, segments }), changed: true };
     }
     const point = normalized.points[index];
     const gap = SIGNAL_CURVE_MIN_POINT_GAP;
@@ -259,8 +312,14 @@ export function moveCurvePoint(curve, index, x, y) {
     if (high < low - 1e-12) {
         return { curve: normalized, changed: false, reason: 'no-room' };
     }
-    const nextX = clampValue(finiteOr(x, point.x), low, Math.max(low, high));
-    const nextY = clamp01(finiteOr(y, point.y));
+    let rawX = finiteOr(x, point.x);
+    let rawY = clamp01(finiteOr(y, point.y));
+    if (options?.snap) {
+        rawX = snapCurveEditorValue(rawX);
+        rawY = snapCurveEditorValue(rawY);
+    }
+    const nextX = clampValue(rawX, low, Math.max(low, high));
+    const nextY = rawY;
     if (Math.abs(nextX - point.x) <= 1e-12 && Math.abs(nextY - point.y) <= 1e-12) {
         return { curve: normalized, changed: false };
     }
@@ -288,42 +347,49 @@ export function setSegmentCurvature(curve, segmentIndex, curvature) {
     };
 }
 /**
- * Drag a segment bend handle at normalised pointer `(x, y)` (y up). Uses `u = clamp((px - x0) / (x1 - x0), 0.05,
- * 0.95)`, `yChord = y0 + (y1 - y0) * u`; when `|(y1 - y0) * u * (1 - u)| >= 0.005`, sets
- * `curvature = clamp((py - yChord) / ((y1 - y0) * u * (1 - u)), -1, 1)` so the segment passes through the pointer.
- * Otherwise falls back to `k0 + 4 * (py - py0) / signedDy` using gesture-start values and
- * `signedDy = sign(dy) * max(|dy|, 0.05)` (`sign(0) = 1`). Curvature clamps to `-1..1`.
+ * Drag a segment bend handle from the vertical pointer position `pointer.y` (x is ignored; the handle stays at the
+ * segment midpoint x). For a segment with `dy = y1 - y0`, the handle displacement from the chord midpoint is
+ * normalised by `|dy| / 2` (its maximum possible travel): `r = clamp((py - yChord) / (|dy| / 2), -1, 1)`.
+ * With `options.snap` the pointer y snaps to the nearest `0.25` grid step first. The exact geometric inverse
+ * `p = 1 - log2(1 - |r|)` and `|k| = 1 - 1 / p` (with `k = ±1` at `|r| = 1`) is symmetric for positive/negative
+ * bends and clamped to `-1..1`; flat segments (`dy = 0`) have no vertical span and return unchanged.
  */
-export function dragSegmentCurvature(curve, segmentIndex, pointer, gestureStart) {
+export function dragSegmentCurvature(curve, segmentIndex, pointer, options) {
     const normalized = normalizeSignalCurve(curve);
     const count = normalized.segments.length;
     if (!Number.isInteger(segmentIndex) || segmentIndex < 0 || segmentIndex >= count) {
         return { curve: normalized, changed: false, curvature: 0, reason: 'invalid' };
     }
+    const current = normalized.segments[segmentIndex].curvature;
     const p0 = normalized.points[segmentIndex];
     const p1 = normalized.points[segmentIndex + 1];
-    const px = finiteOr(pointer?.x, p0.x);
-    const py = finiteOr(pointer?.y, p0.y);
-    const dx = p1.x - p0.x;
     const dy = p1.y - p0.y;
-    const u = clampValue(dx > 0 ? (px - p0.x) / dx : 0.5, 0.05, 0.95);
-    const yChord = p0.y + dy * u;
-    const term = dy * u * (1 - u);
-    let curvature;
-    if (Math.abs(term) >= CURVE_EDITOR_BEND_MIN_TERM) {
-        curvature = clampValue((py - yChord) / term, SIGNAL_CURVE_CURVATURE_MIN, SIGNAL_CURVE_CURVATURE_MAX);
+    const halfSpan = Math.abs(dy) / 2;
+    if (!(halfSpan > 1e-9)) {
+        return { curve: normalized, changed: false, curvature: current };
     }
-    else {
-        const k0 = finiteOr(gestureStart?.curvature, normalized.segments[segmentIndex].curvature);
-        const py0 = finiteOr(gestureStart?.pointerY, p0.y);
-        const sign = dy >= 0 ? 1 : -1;
-        const signedDy = sign * Math.max(Math.abs(dy), 0.05);
-        curvature = clampValue(k0 + (4 * (py - py0)) / signedDy, SIGNAL_CURVE_CURVATURE_MIN, SIGNAL_CURVE_CURVATURE_MAX);
-    }
+    const yChord = (p0.y + p1.y) / 2;
+    let py = finiteOr(pointer?.y, yChord);
+    if (options?.snap)
+        py = snapCurveEditorValue(py);
+    const r = clampValue((py - yChord) / halfSpan, -1, 1);
+    const magnitude = Math.abs(r);
+    const curvature = magnitude >= 1
+        ? r >= 0
+            ? SIGNAL_CURVE_CURVATURE_MAX
+            : SIGNAL_CURVE_CURVATURE_MIN
+        : (() => {
+            const p = 1 - Math.log2(1 - magnitude);
+            const k = clampValue(1 - 1 / p, 0, 1);
+            return r < 0 ? -k : k;
+        })();
     return setSegmentCurvature(normalized, segmentIndex, curvature);
 }
-/** Move a focused point by keyboard arrows (`0.01`, Shift `0.1`) clamped to neighbours and `0..1`. */
-export function moveCurvePointByKey(curve, index, key, shift = false) {
+/**
+ * Move a focused point by keyboard arrows (`0.01`, Shift `0.1`) clamped to neighbours and `0..1`. Editable endpoints
+ * respond only vertically (ArrowUp/Down; ArrowLeft/Right handled as no-ops with x pinned).
+ */
+export function moveCurvePointByKey(curve, index, key, shift = false, options) {
     const normalized = normalizeSignalCurve(curve);
     const point = normalized.points[index];
     if (!point)
@@ -350,7 +416,9 @@ export function moveCurvePointByKey(curve, index, key, shift = false) {
     }
     if (!handled)
         return { curve: normalized, changed: false, handled: false };
-    const result = moveCurvePoint(normalized, index, x, y);
+    const result = moveCurvePoint(normalized, index, x, y, {
+        editableEndpoints: options?.editableEndpoints
+    });
     return { ...result, handled: true };
 }
 /** Step a segment's curvature by keyboard: arrows ±`0.05` (Shift `0.25`), Home `-1`, End `1`, `0` resets to `0`. */
@@ -417,12 +485,13 @@ export function moveCurveEditorCrosshair(position, key, shift = false) {
     return { x: clamp01(x), y: clamp01(y), handled: true };
 }
 /**
- * Resolve a click/double-click action at happened hit. Single clicks only select/clear; double-click on empty space
- * inserts at `pointer`; double-click on an interior point deletes it; double-click on a bend selects the segment;
- * double-click on a fixed endpoint is ignored and announces `Fixed endpoints cannot be deleted`; insertion at the
- * 64-point cap is ignored and announces `Maximum points reached`.
+ * Resolve a click/double-click action at happened hit. Single clicks only select/clear (selecting fixed endpoints
+ * only when `options.editableEndpoints` is true); double-click on empty space inserts at `pointer`; double-click on
+ * an interior point deletes it; double-click on a bend selects the segment; double-click on a fixed endpoint is
+ * ignored and announces `Fixed endpoints cannot be deleted`; insertion at the 64-point cap is ignored and announces
+ * `Maximum points reached`.
  */
-export function applyCurveEditorClick(curve, hit, clickCount, pointer) {
+export function applyCurveEditorClick(curve, hit, clickCount, pointer, options) {
     const normalized = normalizeSignalCurve(curve);
     if (clickCount >= 2) {
         if (hit.kind === 'empty') {
@@ -491,7 +560,7 @@ export function applyCurveEditorClick(curve, hit, clickCount, pointer) {
         };
     }
     if (hit.kind === 'point') {
-        if (hit.fixed) {
+        if (hit.fixed && !options?.editableEndpoints) {
             return { curve: normalized, changed: false, action: 'ignored', selection: null };
         }
         return {
@@ -564,14 +633,22 @@ function boundValue(bounds, key) {
     return boundIsLow(key) ? pair[0] : pair[1];
 }
 /**
- * Set one bound endpoint value, clamping to keep a non-zero span of at least
- * `1e-6 * max(1, |low|, |high|)` and preserving the current orientation. Ascending pairs clamp low to
- * `high - minSpan` and high to `low + minSpan`; inverted pairs clamp low to `high + minSpan` and high to
- * `low - minSpan`. Never sorts or flips an inverted incoming pair; crossing values clamp to the nearest allowed
- * value still ordered in the current direction. Non-finite proposed values leave bounds unchanged.
+ * Coerce bounds for the editor UI: finite fallbacks from `normalizeSignalCurveBounds`, then each pair sorted
+ * ascending so `low <= high` (top >= bottom for output, right >= left for input). The core bounds helper still
+ * preserves inverted pairs for reaction/migration APIs; the editor always works in ascending order.
+ */
+export function normalizeCurveEditorBounds(input) {
+    const base = normalizeSignalCurveBounds(input);
+    const sortPair = (pair) => pair[0] <= pair[1] ? [pair[0], pair[1]] : [pair[1], pair[0]];
+    return { input: sortPair(base.input), output: sortPair(base.output) };
+}
+/**
+ * Set one bound endpoint value, sorting incoming bounds ascending and clamping to keep `low <= high` with a
+ * non-zero span of at least `1e-6 * max(1, |low|, |high|)`: low clamps to `high - minSpan` and high clamps to
+ * `low + minSpan`. Non-finite proposed values leave bounds unchanged.
  */
 export function setCurveEditorBound(bounds, key, value) {
-    const base = normalizeSignalCurveBounds(bounds);
+    const base = normalizeCurveEditorBounds(bounds);
     const pair = boundPair(base, key);
     const low = pair[0];
     const high = pair[1];
@@ -579,40 +656,21 @@ export function setCurveEditorBound(bounds, key, value) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         return { bounds: base, value: current, changed: false, clamped: false };
     }
-    const inverted = low > high;
     const minSpan = curveEditorBoundMinSpan(low, high);
     let next = value;
     let clamped = false;
     if (boundIsLow(key)) {
-        if (inverted) {
-            const limit = high + minSpan;
-            if (next < limit) {
-                next = limit;
-                clamped = true;
-            }
-        }
-        else {
-            const limit = high - minSpan;
-            if (next > limit) {
-                next = limit;
-                clamped = true;
-            }
+        const limit = high - minSpan;
+        if (next > limit) {
+            next = limit;
+            clamped = true;
         }
     }
     else {
-        if (inverted) {
-            const limit = low - minSpan;
-            if (next > limit) {
-                next = limit;
-                clamped = true;
-            }
-        }
-        else {
-            const limit = low + minSpan;
-            if (next < limit) {
-                next = limit;
-                clamped = true;
-            }
+        const limit = low + minSpan;
+        if (next < limit) {
+            next = limit;
+            clamped = true;
         }
     }
     const nextPair = boundIsLow(key) ? [next, high] : [low, next];
@@ -627,19 +685,26 @@ export function setCurveEditorBound(bounds, key, value) {
     };
 }
 /**
- * Drag-scrub a bound endpoint. With gesture-start `startValue` and signed `startSpan = startHigh - startLow` and
- * inner plot axis length `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx / plotAxisPx) * startSpan`, where
- * `deltaAxisPx` is pointer movement along the ruler's increasing normalised direction (right-positive for X,
- * up-positive for Y). Clamping preserves orientation and non-zero span through `setCurveEditorBound`.
+ * Drag-scrub a bound endpoint vertically. With ascending gesture-start bounds, `startValue`, `startSpan =
+ * startHigh - startLow` and inner plot height `plotAxisPx` (CSS px), `next = startValue + (deltaAxisPx /
+ * plotAxisPx) * startSpan`; callers pass `deltaAxisPx = -deltaY` for both X and Y bounds so dragging up increases
+ * the value and dragging down decreases it. With `options.snap`, the target snaps to quarter steps of the
+ * gesture-start span anchored at its low bound (`startLow + round((target - startLow) / (span / 4)) * (span / 4)`).
+ * Ascending clamping through `setCurveEditorBound` keeps `low <= high` and a non-zero span.
  */
-export function dragCurveEditorBound(startBounds, key, deltaAxisPx, plotAxisPx) {
-    const base = normalizeSignalCurveBounds(startBounds);
+export function dragCurveEditorBound(startBounds, key, deltaAxisPx, plotAxisPx, options) {
+    const base = normalizeCurveEditorBounds(startBounds);
     const pair = boundPair(base, key);
     const startValue = boundIsLow(key) ? pair[0] : pair[1];
     const startSpan = pair[1] - pair[0];
     const delta = finiteOr(deltaAxisPx, 0);
     const axis = finiteOr(plotAxisPx, 0);
-    const target = axis > 0 ? startValue + (delta / axis) * startSpan : startValue;
+    let target = axis > 0 ? startValue + (delta / axis) * startSpan : startValue;
+    if (options?.snap && startSpan > 0) {
+        const step = startSpan / 4;
+        const anchor = pair[0];
+        target = anchor + Math.round((target - anchor) / step) * step;
+    }
     return setCurveEditorBound(base, key, target);
 }
 /**
@@ -647,7 +712,7 @@ export function dragCurveEditorBound(startBounds, key, deltaAxisPx, plotAxisPx) 
  * clamped with `setCurveEditorBound` (zero spans fall back to the minimum span step so an edit never emits zero).
  */
 export function stepCurveEditorBound(bounds, key, direction, large = false) {
-    const base = normalizeSignalCurveBounds(bounds);
+    const base = normalizeCurveEditorBounds(bounds);
     const pair = boundPair(base, key);
     const current = boundIsLow(key) ? pair[0] : pair[1];
     const span = Math.abs(pair[1] - pair[0]);
@@ -674,7 +739,7 @@ export function parseCurveEditorBoundText(text) {
  * `Invalid bounds, reverted`; valid text clamps through `setCurveEditorBound` and announces commit/clamp changes.
  */
 export function commitCurveEditorBoundText(bounds, key, text) {
-    const base = normalizeSignalCurveBounds(bounds);
+    const base = normalizeCurveEditorBounds(bounds);
     const parsed = parseCurveEditorBoundText(text);
     if (parsed === null) {
         return {
@@ -726,16 +791,16 @@ export function curvePointAriaLabel(curve, index, bounds = DEFAULT_SIGNAL_CURVE_
 export function curveSegmentAriaLabel(segmentIndex) {
     return `Segment ${segmentIndex + 1} curvature`;
 }
-/** Accessible value text for a segment curvature slider, e.g. `curvature 0.35, bowed early`. */
+/** Accessible value text for a segment curvature slider, e.g. `curvature 0.35, bowed up`. */
 export function formatCurveCurvatureText(curvature) {
     const value = clampValue(finiteOr(curvature, 0), SIGNAL_CURVE_CURVATURE_MIN, SIGNAL_CURVE_CURVATURE_MAX);
-    const style = value > 0 ? 'bowed early' : value < 0 ? 'bowed late' : 'straight';
+    const style = value > 0 ? 'bowed up' : value < 0 ? 'bowed down' : 'straight';
     return `curvature ${formatCurveNumber(value)}, ${style}`;
 }
 /**
  * Build the plot SVG path for a curve in a `width x height` coordinate box (default `100 x 100`), sampling exact
  * evaluated points at up to `samplesPerSegment` (default 24) per segment with total points capped at `maxPoints`
- * (default 256) and endpoints pinned to `(0, height)` and `(width, 0)`. Coordinates round to three decimals.
+ * (default 256), including the actual endpoint y values at `x = 0` and `x = 1`. Coordinates round to three decimals.
  */
 export function buildCurveEditorPath(curve, options) {
     const normalized = normalizeSignalCurve(curve);
@@ -771,11 +836,7 @@ export function buildCurveEditorPath(curve, options) {
             const x = segmentIndex === segmentCount - 1 && step === perSegment
                 ? 1
                 : p0.x + (p1.x - p0.x) * t;
-            const yRef = segmentIndex === 0 && step === 0
-                ? 0
-                : segmentIndex === segmentCount - 1 && step === perSegment
-                    ? 1
-                    : evaluateSignalCurve(normalized, x);
+            const yRef = evaluateSignalCurve(normalized, x);
             const px = x * width;
             const py = (1 - yRef) * height;
             commands.push(`${commands.length === 0 ? 'M' : 'L'} ${format(px)} ${format(py)}`);

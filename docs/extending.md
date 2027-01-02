@@ -516,9 +516,12 @@ then combines the composed value with the layer's base value once (`multiply` pu
 `add` offsets such as hue rotation, `replace` overwrites). Both compose operations are commutative, so signal order
 only affects floating-point association.
 
-Curves are arbitrary `SignalCurve` values (`points` with fixed `(0,0)`/`(1,1)` endpoints, up to 64 sorted points,
-interior `y` free in `0..1`; one signed curvature per segment in `-1..1`; exact evaluation `v = u + k·u(1-u)`,
-`y = y0 + (y1-y0)·v`, clamped `0..1`). `src/lib/core/signal-curve.ts` exports `DEFAULT_SIGNAL_CURVE`,
+Curves are arbitrary `SignalCurve` values (`points` with endpoint x fixed at `0`/`1` and endpoint/interior `y` free
+in `0..1`, up to 64 sorted points; one geometric curvature per segment in `-1..1`; exact evaluation for
+`u = (x-x0)/(x1-x0)`, `dy = y1-y0`: `p = 1/(1-|k|)` capped 10000, `q = k·sign(dy)`, `v = q >= 0 ? 1 - (1-u)^p : u^p`,
+`y = y0 + dy·v`; flat segments stay `y0`, positive bends toward max endpoint height, negative toward min, `|k| -> 1`
+hugs that level, clamped `0..1`; `x <= 0` returns first point y and `x >= 1` last point y).
+`src/lib/core/signal-curve.ts` exports `DEFAULT_SIGNAL_CURVE`,
 `SignalCurve`/point/segment/bounds types, `normalizeSignalCurve`, `evaluateSignalCurve`, `signalCurvesEqual`,
 `normalizeSignalCurveBounds`, `buildSignalCurveIconPath`, `migrateSignalMapping`, `serializeSignalMapping` and
 constants via `kymo`. Built-in presets live in `SIGNAL_CURVE_PRESETS`/`listSignalCurvePresets()`/
@@ -526,8 +529,9 @@ constants via `kymo`. Built-in presets live in `SIGNAL_CURVE_PRESETS`/`listSigna
 `log` (exact `2x - x²`), `ease` (cubic ease-in-out approximation), `smoothstep` (quintic smoothstep approximation),
 plus `step`, `gate` and `steep`. Presets are frozen data with deterministic `iconPath` strings; there is no active
 preset matching state. For custom UI, render `<CurvePreview curve={preset.curve} />` from `kymo/svelte` in your own
-insert-only preset buttons and `<CurveEditor {curve} {bounds} editableBounds onchange={...} onboundschange={...} />`
-for compact plot + axis-ruler editing (see `README.md` for props, CSS hooks and accessibility). QDD owns
+insert-only preset buttons and `<CurveEditor {curve} {bounds} editableBounds editableEndpoints aspectRatio="3 / 2" onchange={...} onboundschange={...} />`
+for compact plot + axis-ruler editing (editable endpoints default true, ascending bounds, vertical bounds scrub,
+Shift 0.25 grid snap; see `README.md` for props, CSS hooks and accessibility). QDD owns
 `smoothing`/`threshold` migration from old presets; Kymo runtime types omit those fields.
 
 Edge and lifecycle semantics:

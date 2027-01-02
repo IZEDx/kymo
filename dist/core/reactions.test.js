@@ -7,14 +7,14 @@ const expCurve = {
         { x: 0, y: 0 },
         { x: 1, y: 1 }
     ],
-    segments: [{ curvature: -1 }]
+    segments: [{ curvature: -0.5 }]
 };
 const logCurve = {
     points: [
         { x: 0, y: 0 },
         { x: 1, y: 1 }
     ],
-    segments: [{ curvature: 1 }]
+    segments: [{ curvature: 0.5 }]
 };
 /** Type-checked valid and invalid SignalRef literals; executed to prove runtime values are unchanged. */
 function checkedSignalRefs() {

@@ -307,6 +307,8 @@ describe('CurveEditor and CurvePreview prop types', () => {
             curve: easeCurve,
             bounds: { input: [0, 10], output: [-1, 1] },
             editableBounds: true,
+            editableEndpoints: false,
+            aspectRatio: '3 / 2',
             disabled: false,
             showGrid: true,
             label: 'Signal curve',

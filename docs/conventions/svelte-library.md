@@ -73,14 +73,18 @@ ColorInput` and `paint` (`WaveformSeekerPaint`: `wave`, `played`, `buffered`, `t
   compatible), renders supplied gradients as sampled SVG `<linearGradient>` stops/CSS `linear-gradient` across the
   full seeker width, and doubles as a fallback seek bar when `peaks` is empty.
 - `CurveEditor.svelte` is a compact controlled editor exported from `kymo/svelte` (props `curve`, `bounds`,
-  `editableBounds` default false, `disabled`, `showGrid` default true, `label`, `description`, `class`, `style`,
-  required `onchange`, optional `onboundschange`) rendering only the plot plus bottom X and right Y rulers; pure
-  interaction/hit-testing/edit/label/bounds/path helpers live in `src/lib/svelte/curve-editor.ts` and export from
-  `kymo/svelte` alongside `CurveEditorProps`. Keep keyboard/a11y (`role="group"` plot, point `role="button"` segment
-  `role="slider"`, bound inputs, `aria-live` `.kymo-curve-live`), double-click add/delete, drag point/bend, Escape
-  restore, ruler bounds editing (click-select/type/commit/revert/steps/drag, orientation/min span preserved, inverted
-  bounds passthrough), controlled draft discard on release and `--kymo-curve-*`/`.kymo-curve-*` hooks aligned with the
-  docs. `CurvePreview.svelte` (`CurvePreviewProps` exported) renders any `SignalCurve` with `buildSignalCurveIconPath`
+  `editableBounds` default false, `editableEndpoints` default true, `aspectRatio` default `1 / 1`, `disabled`,
+  `showGrid` default true, `label`, `description`, `class`, `style`, required `onchange`, optional `onboundschange`)
+  rendering only the plot plus bottom X and right Y rulers; pure interaction/hit-testing/edit/label/bounds/path/snap/
+  aspect helpers live in `src/lib/svelte/curve-editor.ts` and export from `kymo/svelte` alongside `CurveEditorProps`.
+  Keep keyboard/a11y (`role="group"` plot, point/endpoint `role="button"`, segment `role="slider"`, bound inputs,
+  `aria-live` `.kymo-curve-live`), double-click add/delete, drag point/bend, editable endpoint heights (`ns-resize`,
+  x pinned), Escape restore, ruler bounds editing (click-select/type/commit/revert/steps, vertical up-increase/
+  down-decrease drag with `ns-resize`, ascending bounds sorted and clamped `low <= high` with min span, Y low
+  bottom/high top, 36px Y ruler fitting 3+ digit labels), Shift 0.25 grid snap for points/endpoints/bend/bounds,
+  symmetric curve bend geometry, controlled draft discard on release and `--kymo-curve-*`/`.kymo-curve-*` hooks
+  (`--kymo-curve-x-ruler-size`, `--kymo-curve-y-ruler-size`, `--kymo-curve-aspect-ratio`, data-editable-endpoints)
+  aligned with the docs. `CurvePreview.svelte` (`CurvePreviewProps` exported) renders any `SignalCurve` with `buildSignalCurveIconPath`
   as a Lucide-style inline SVG (`curve`, `size`, `color`, `strokeWidth`, `absoluteStrokeWidth`, forwarded SVG
   attributes, default decorative `aria-hidden="true"`, explicit wins, SSR-safe); neither component imports Lucide or
   another icon package into `src/lib/**`, and there is no preset-row component or active preset matching helper.

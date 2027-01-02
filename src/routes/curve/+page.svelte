@@ -15,6 +15,7 @@
 	let curve = $state<SignalCurve>(normalizeSignalCurve(getSignalCurvePreset('ease')!.curve));
 	let bounds = $state<SignalCurveBounds>({ input: [0, 1], output: [0, 1] });
 	let editableBounds = $state(true);
+	let editableEndpoints = $state(true);
 	let sample = $state(0.5);
 	let disabled = $state(false);
 
@@ -44,6 +45,8 @@
 	function reset(): void {
 		curve = normalizeSignalCurve(getSignalCurvePreset('ease')!.curve);
 		bounds = { input: [0, 1], output: [0, 1] };
+		editableBounds = true;
+		editableEndpoints = true;
 		sample = 0.5;
 	}
 </script>
@@ -54,9 +57,10 @@
 		<h1>Signal curve editor</h1>
 		<p class="hint">
 			Compact controlled editor with only the plot, bottom X input ruler and right Y output
-			ruler. Double-click empty space to add a point, double-click a point to delete it, drag
-			points or bend handles, and edit ruler bounds when enabled. Presets insert a curve on
-			click with no active selection state.
+			ruler, shown at a non-square 3 / 2 aspect ratio. Double-click empty space to add a
+			point, double-click a point to delete it, drag points or bend handles (hold Shift to
+			snap to the 0.25 grid), drag endpoint heights when enabled, and drag or type ruler
+			bounds vertically. Presets insert a curve on click with no active selection state.
 		</p>
 	</header>
 
@@ -72,6 +76,14 @@
 					Editable bounds
 				</label>
 				<label class="toggle">
+					<input
+						type="checkbox"
+						bind:checked={editableEndpoints}
+						data-testid="editable-endpoints"
+					/>
+					Editable endpoints
+				</label>
+				<label class="toggle">
 					<input type="checkbox" bind:checked={disabled} data-testid="disabled-toggle" />
 					Disabled
 				</label>
@@ -84,9 +96,11 @@
 					{curve}
 					{bounds}
 					{editableBounds}
+					{editableEndpoints}
+					aspectRatio="3 / 2"
 					{disabled}
 					label="Demo signal curve"
-					description="Edit the signal mapping curve and optionally its input and output bounds."
+					description="Edit the signal mapping curve, endpoint heights and optionally its ascending input and output bounds."
 					onchange={handleCurveChange}
 					onboundschange={handleBoundsChange}
 				/>
@@ -131,6 +145,12 @@
 				<dd data-testid="mapped-output">{formatCurveNumber(readout.mapped)}</dd>
 				<dt>Points</dt>
 				<dd data-testid="point-count">{curve.points.length}</dd>
+				<dt>Endpoints</dt>
+				<dd data-testid="endpoints-readout">
+					{formatCurveNumber(curve.points[0].y)} → {formatCurveNumber(
+						curve.points[curve.points.length - 1].y
+					)}
+				</dd>
 				<dt>Bounds</dt>
 				<dd data-testid="bounds-readout">
 					in [{formatCurveNumber(bounds.input[0])}, {formatCurveNumber(bounds.input[1])}]

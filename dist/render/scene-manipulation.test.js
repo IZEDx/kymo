@@ -346,7 +346,7 @@ describe('locked-dimension transforms and reactions', () => {
                 { x: 0, y: 0 },
                 { x: 1, y: 1 }
             ],
-            segments: [{ curvature: -1 }]
+            segments: [{ curvature: -0.5 }]
         });
         const input = [0, 1];
         handle.addReaction({
@@ -371,7 +371,7 @@ describe('locked-dimension transforms and reactions', () => {
         input[0] = -100;
         curve.points[0].y = 0.5;
         scene.frame(1);
-        // exp-like curve (curvature -1) at 0.5 -> 0.25 -> width 125; malformed curve falls back linear -> height 75.
+        // exp-like curve (curvature -0.5) at 0.5 -> 0.25 -> width 125; malformed curve falls back linear -> height 75.
         expect(frames.get('shape').transform).toMatchObject({ width: 125, height: 75 });
         scene.dispose();
     });

@@ -1,8 +1,10 @@
 // Pure, Node-safe signal mapping curve model, evaluation, bounds, legacy migration and icon path generation.
 //
 // A SignalCurve maps normalised input x in 0..1 to normalised output y in 0..1 through sorted control points
-// (fixed endpoints (0,0) and (1,1), interior y free) and one signed curvature per segment: v = u + k * u * (1 - u)
-// with |k| <= 1. Curves are exact piecewise evaluations with no cubic solver, cache or DOM dependency.
+// (endpoints fixed at x = 0 and x = 1 with free y in 0..1, interior y free) and one geometric curvature per segment.
+// Curvature sign selects the higher (+) or lower (-) endpoint height and |k| drives the exponent
+// p = 1 / (1 - |k|) (capped to stay finite): v = 1 - (1 - u)^p or v = u^p, with |k| <= 1. Curves are exact
+// piecewise evaluations with no cubic solver, cache or DOM dependency.
 
 import type { ReactionSignalMap } from './reactions.js';
 
@@ -10,20 +12,26 @@ import type { ReactionSignalMap } from './reactions.js';
 export type SignalCurvePoint = {
 	/** Normalised input position; endpoints are fixed at `0` and `1`, interior points are strictly increasing. */
 	x: number;
-	/** Normalised output value; interior points may be anywhere in `0..1` (dips, plateaus and pulses allowed). */
+	/** Normalised output value; endpoints and interior points may be anywhere in `0..1` (dips, pulses, offset ends). */
 	y: number;
 };
 
 /** One segment between two adjacent control points. */
 export type SignalCurveSegment = {
-	/** Signed curvature in `-1..1`; `0` is straight, positive bows above the chord, negative below. */
+	/**
+	 * Geometric curvature in `-1..1`; `0` is straight, positive bends toward `max(y0, y1)` (the higher endpoint
+	 * height) and negative toward `min(y0, y1)` (the lower endpoint height). `|curvature| -> 1` approaches that
+	 * endpoint level, so `+1`/`-1` hug the higher/lower endpoint height; equal magnitudes bend symmetrically.
+	 */
 	curvature: number;
 };
 
 /**
- * Self-contained mapping curve from normalised input `0..1` to normalised output `0..1`. The first point is fixed
- * at `(0, 0)` and the last at `(1, 1)`; `segments.length === points.length - 1`. For `x` in a segment's endpoints:
- * `u = (x - x0) / (x1 - x0)`, `v = u + curvature * u * (1 - u)`, `y = y0 + (y1 - y0) * v`. With `|curvature| <= 1`
+ * Self-contained mapping curve from normalised input `0..1` to normalised output `0..1`. The first point is pinned
+ * at x = 0 and the last at x = 1, while every y is free in `0..1`; `segments.length === points.length - 1`. For a
+ * segment from `(x0, y0)` to `(x1, y1)` with `dy = y1 - y0`:
+ * `u = (x - x0) / (x1 - x0)`, `p = 1 / (1 - |k|)` (finite cap), `s = sign(dy)`, `q = k * s`,
+ * `v = q >= 0 ? 1 - (1 - u)^p : u^p`, `y = y0 + dy * v`; flat segments (`dy = 0`) stay at `y0`. With `|k| <= 1`
  * every segment is monotone and stays between its endpoint `y` values.
  */
 export type SignalCurve = {
@@ -159,10 +167,10 @@ function cloneCurve(curve: SignalCurve): SignalCurve {
 /**
  * Validate and normalise an unknown curve value into a fresh `SignalCurve` copy. Never maps legacy strings or
  * cubic-bezier tuples (those migrate only through `migrateSignalMapping`). Missing/malformed input falls back to
- * `DEFAULT_SIGNAL_CURVE`; points are sorted by x, non-finite coordinates dropped, endpoints pinned to `(0,0)` and
- * `(1,1)`, interior x clamped away from endpoints, y clamped to `0..1`, near-duplicate x dropped, interior count
- * capped at `64 - 2`, and curvatures clamped to `-1..1` with missing entries `0`. Always returns a new mutable
- * object so caller mutations never leak into snapshots.
+ * `DEFAULT_SIGNAL_CURVE`; points are sorted by x, non-finite coordinates dropped, endpoint x pinned to `0`/`1`
+ * while endpoint y stays free (clamped to `0..1`), interior x clamped away from endpoints, y clamped to `0..1`,
+ * near-duplicate x dropped, interior count capped at `64 - 2`, and curvatures clamped to `-1..1` with missing
+ * entries `0`. Always returns a new mutable object so caller mutations never leak into snapshots.
  */
 export function normalizeSignalCurve(input: unknown): SignalCurve {
 	const candidate =
@@ -200,14 +208,16 @@ export function normalizeSignalCurve(input: unknown): SignalCurve {
 		lastX = x;
 	}
 
-	const points: SignalCurvePoint[] = [{ x: 0, y: 0 }];
-	const sourceIndices: number[] = [seen[0].index];
+	const firstSeen = seen[0];
+	const lastSeen = seen[seen.length - 1];
+	const points: SignalCurvePoint[] = [{ x: 0, y: clamp01(firstSeen.y) }];
+	const sourceIndices: number[] = [firstSeen.index];
 	for (const point of interior) {
 		points.push({ x: point.x, y: point.y });
 		sourceIndices.push(point.index);
 	}
-	points.push({ x: 1, y: 1 });
-	sourceIndices.push(seen[seen.length - 1].index);
+	points.push({ x: 1, y: clamp01(lastSeen.y) });
+	sourceIndices.push(lastSeen.index);
 
 	const segments: SignalCurveSegment[] = [];
 	for (let index = 0; index < points.length - 1; index += 1) {
@@ -245,7 +255,7 @@ function isWellFormedCurve(curve: unknown): curve is SignalCurve {
 	}
 	const first = points[0];
 	const last = points[points.length - 1];
-	if (first.x !== 0 || first.y !== 0 || last.x !== 1 || last.y !== 1) return false;
+	if (first.x !== 0 || last.x !== 1) return false;
 	const segments = (curve as SignalCurve).segments;
 	if (!Array.isArray(segments) || segments.length !== points.length - 1) return false;
 	for (let index = 0; index < segments.length; index += 1) {
@@ -287,22 +297,30 @@ function evaluateNormalized(curve: SignalCurve, x: number): number {
 	const dx = p1.x - p0.x;
 	const u = dx > 0 ? (x - p0.x) / dx : 0;
 	const curvature = curve.segments[segmentIndex]?.curvature ?? 0;
-	const v = u + curvature * u * (1 - u);
-	const y = p0.y + (p1.y - p0.y) * v;
+	const dy = p1.y - p0.y;
+	if (dy === 0) return clamp01(p0.y);
+	const absK = Math.min(Math.abs(curvature), 1);
+	const exponent = absK >= 1 ? BEND_EXPONENT_MAX : Math.min(BEND_EXPONENT_MAX, 1 / (1 - absK));
+	const q = curvature * (dy > 0 ? 1 : -1);
+	const v = q >= 0 ? 1 - Math.pow(1 - u, exponent) : Math.pow(u, exponent);
+	const y = p0.y + dy * v;
 	return clamp01(y);
 }
 
+/** Finite cap for the geometric bend exponent so `|curvature| = 1` stays finite and endpoint-exact. */
+const BEND_EXPONENT_MAX = 10000;
+
 /**
- * Evaluate a `SignalCurve` exactly at normalised input `x`. `x` is clamped to `0..1`; `0` returns `0`, `1`
- * returns `1` and non-finite `x` returns `0`. Malformed curves are normalised to `DEFAULT_SIGNAL_CURVE` first;
- * already-normalised curves are evaluated with no allocation (linear scan for up to 8 points, binary search above).
- * Output is always finite and within `0..1` for normalised curves.
+ * Evaluate a `SignalCurve` exactly at normalised input `x`. `x` is clamped to `0..1`; `x <= 0` returns the first
+ * point's y, `x >= 1` returns the last point's y and non-finite `x` returns `0`. Malformed curves are normalised to
+ * `DEFAULT_SIGNAL_CURVE` first; already-normalised curves are evaluated with no allocation (linear scan for up to 8
+ * points, binary search above). Output is always finite and within `0..1` for normalised curves.
  */
 export function evaluateSignalCurve(curve: SignalCurve, x: number): number {
 	if (typeof x !== 'number' || !Number.isFinite(x)) return 0;
-	if (x <= 0) return 0;
-	if (x >= 1) return 1;
 	const valid = isWellFormedCurve(curve) ? curve : normalizeSignalCurve(curve);
+	if (x <= 0) return clamp01(valid.points[0].y);
+	if (x >= 1) return clamp01(valid.points[valid.points.length - 1].y);
 	return evaluateNormalized(valid, x);
 }
 
@@ -389,7 +407,7 @@ function legacyCurveByName(name: 'linear' | 'exp' | 'log' | 'ease' | 'smoothstep
 					{ x: 0, y: 0 },
 					{ x: 1, y: 1 }
 				],
-				segments: [{ curvature: -1 }]
+				segments: [{ curvature: -0.5 }]
 			};
 		case 'log':
 			return {
@@ -397,40 +415,40 @@ function legacyCurveByName(name: 'linear' | 'exp' | 'log' | 'ease' | 'smoothstep
 					{ x: 0, y: 0 },
 					{ x: 1, y: 1 }
 				],
-				segments: [{ curvature: 1 }]
+				segments: [{ curvature: 0.5 }]
 			};
 		case 'ease':
 			return {
 				points: [
 					{ x: 0, y: 0 },
-					{ x: 0.25, y: 0.1582 },
-					{ x: 0.5, y: 0.5005 },
-					{ x: 0.75, y: 0.8431 },
+					{ x: 0.25, y: 0.1563 },
+					{ x: 0.5, y: 0.5 },
+					{ x: 0.75, y: 0.8438 },
 					{ x: 1, y: 1 }
 				],
 				segments: [
-					{ curvature: -0.886 },
-					{ curvature: -0.1615 },
-					{ curvature: 0.1387 },
-					{ curvature: 0.8996 }
+					{ curvature: -0.461 },
+					{ curvature: -0.083 },
+					{ curvature: 0.083 },
+					{ curvature: 0.461 }
 				]
 			};
 		case 'smoothstep':
 			return {
 				points: [
 					{ x: 0, y: 0 },
-					{ x: 0.2, y: 0.0531 },
-					{ x: 0.4, y: 0.3216 },
-					{ x: 0.6, y: 0.6853 },
-					{ x: 0.8, y: 0.9469 },
+					{ x: 0.2, y: 0.0579 },
+					{ x: 0.4, y: 0.3174 },
+					{ x: 0.6, y: 0.6826 },
+					{ x: 0.8, y: 0.9421 },
 					{ x: 1, y: 1 }
 				],
 				segments: [
-					{ curvature: -1 },
-					{ curvature: -0.3008 },
-					{ curvature: -0.0468 },
-					{ curvature: 0.2503 },
-					{ curvature: 1 }
+					{ curvature: -0.633 },
+					{ curvature: -0.216 },
+					{ curvature: 0 },
+					{ curvature: 0.216 },
+					{ curvature: 0.633 }
 				]
 			};
 		default:

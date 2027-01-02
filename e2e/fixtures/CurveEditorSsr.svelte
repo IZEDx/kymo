@@ -7,7 +7,15 @@
 	import CurveEditor from '../../src/lib/svelte/CurveEditor.svelte';
 	import CurvePreview from '../../src/lib/svelte/CurvePreview.svelte';
 
-	let { editable = true }: { editable?: boolean } = $props();
+	let {
+		editable = true,
+		editableEndpoints = true,
+		aspectRatio = undefined
+	}: {
+		editable?: boolean;
+		editableEndpoints?: boolean;
+		aspectRatio?: number | string;
+	} = $props();
 	const curve: SignalCurve = {
 		points: [
 			{ x: 0, y: 0 },
@@ -24,6 +32,8 @@
 		{curve}
 		{bounds}
 		editableBounds={editable}
+		{editableEndpoints}
+		{aspectRatio}
 		label="SSR curve"
 		description="SSR description"
 		onchange={() => undefined}

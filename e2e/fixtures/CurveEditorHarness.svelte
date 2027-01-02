@@ -11,6 +11,9 @@
 	let curve = $state<SignalCurve>(normalizeSignalCurve(DEFAULT_SIGNAL_CURVE));
 	let bounds = $state<SignalCurveBounds>({ input: [0, 1], output: [0, 1] });
 	let editableBounds = $state(false);
+	let editableEndpoints = $state(true);
+	let aspectRatio = $state<number | string | undefined>(undefined);
+	let style = $state('');
 	let disabled = $state(false);
 	let showGrid = $state(true);
 	let changeCount = 0;
@@ -35,6 +38,9 @@
 			setCurve(next: SignalCurve): void;
 			setBounds(next: SignalCurveBounds): void;
 			setEditableBounds(value: boolean): void;
+			setEditableEndpoints(value: boolean): void;
+			setAspectRatio(value: number | string | undefined): void;
+			setStyle(value: string): void;
 			setDisabled(value: boolean): void;
 			setShowGrid(value: boolean): void;
 			curve(): SignalCurve;
@@ -56,6 +62,15 @@
 		},
 		setEditableBounds(value) {
 			editableBounds = value;
+		},
+		setEditableEndpoints(value) {
+			editableEndpoints = value;
+		},
+		setAspectRatio(value) {
+			aspectRatio = value;
+		},
+		setStyle(value) {
+			style = value;
 		},
 		setDisabled(value) {
 			disabled = value;
@@ -86,6 +101,9 @@
 		{curve}
 		{bounds}
 		{editableBounds}
+		{editableEndpoints}
+		{aspectRatio}
+		{style}
 		{disabled}
 		{showGrid}
 		label="Test curve"

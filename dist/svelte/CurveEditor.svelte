@@ -3,7 +3,6 @@
 	import {
 		DEFAULT_SIGNAL_CURVE_BOUNDS,
 		normalizeSignalCurve,
-		normalizeSignalCurveBounds,
 		type SignalCurve,
 		type SignalCurveBounds
 	} from '../core/signal-curve.js';
@@ -30,6 +29,8 @@
 		moveCurveEditorCrosshair,
 		moveCurvePoint,
 		moveCurvePointByKey,
+		normalizeCurveEditorAspectRatio,
+		normalizeCurveEditorBounds,
 		signalCurveBoundsEqual,
 		stepCurveEditorBound,
 		stepCurveSegmentByKey,
@@ -44,6 +45,8 @@
 		curve,
 		bounds = DEFAULT_SIGNAL_CURVE_BOUNDS,
 		editableBounds = false,
+		editableEndpoints = true,
+		aspectRatio = undefined,
 		disabled = false,
 		showGrid = true,
 		label = 'Signal curve',
@@ -70,7 +73,8 @@
 	let boundDraftText = $state('');
 
 	const normalizedCurve = $derived(normalizeSignalCurve(curve));
-	const normalizedBounds = $derived(normalizeSignalCurveBounds(bounds));
+	const normalizedBounds = $derived(normalizeCurveEditorBounds(bounds));
+	const endpointsEditable = $derived(editableEndpoints !== false);
 	const effectiveEditableBounds = $derived(
 		editableBounds && typeof onboundschange === 'function'
 	);
@@ -78,6 +82,14 @@
 	const displayCurve = $derived(draftCurve ?? normalizedCurve);
 	const displayBounds = $derived(draftBounds ?? normalizedBounds);
 	const curvePath = $derived(buildCurveEditorPath(displayCurve));
+	const rootStyle = $derived(
+		(() => {
+			const base = style.trim().replace(/;+\s*$/, '');
+			if (aspectRatio === undefined) return base;
+			const aspect = `--kymo-curve-aspect-ratio: ${normalizeCurveEditorAspectRatio(aspectRatio)}`;
+			return base ? `${base}; ${aspect}` : aspect;
+		})()
+	);
 	const activePointIndex = $derived(selection?.kind === 'point' ? selection.index : null);
 	const activeSegmentIndex = $derived(selection?.kind === 'segment' ? selection.index : null);
 	const liveText = $derived(liveMessage);
@@ -121,7 +133,6 @@
 		startClientY: number;
 		startCurve: SignalCurve;
 		hit: CurveEditorHit;
-		startPointer: { x: number; y: number };
 		startCurvature: number;
 		moved: boolean;
 		changed: boolean;
@@ -135,7 +146,6 @@
 		startClientY: number;
 		startBounds: SignalCurveBounds;
 		lastBounds: SignalCurveBounds;
-		axis: 'x' | 'y';
 		plotAxisPx: number;
 		moved: boolean;
 		lastValue: number;
@@ -183,7 +193,7 @@
 
 	function emitBounds(next: SignalCurveBounds): void {
 		if (!onboundschange) return;
-		const normalized = normalizeSignalCurveBounds(next);
+		const normalized = normalizeCurveEditorBounds(next);
 		onboundschange({
 			input: [normalized.input[0], normalized.input[1]],
 			output: [normalized.output[0], normalized.output[1]]
@@ -250,14 +260,14 @@
 			plotWidth: rect.width,
 			plotHeight: rect.height
 		});
-		if (hit.kind === 'point' && !hit.fixed) {
+		if (hit.kind === 'point' && (!hit.fixed || endpointsEditable)) {
 			selection = { kind: 'point', index: hit.index };
 			focusPoint(hit.index);
 		} else if (hit.kind === 'bend') {
 			selection = { kind: 'segment', index: hit.segmentIndex };
 			focusSegment(hit.segmentIndex);
 		}
-		hoverCursor = curveHitCursor(hit, false);
+		hoverCursor = curveHitCursor(hit, false, endpointsEditable);
 		plotGesture = {
 			kind: hit.kind === 'point' ? 'point' : hit.kind === 'bend' ? 'bend' : 'plot',
 			pointerId: event.pointerId,
@@ -265,7 +275,6 @@
 			startClientY: event.clientY,
 			startCurve: normalizeSignalCurve(displayCurve),
 			hit,
-			startPointer: pointer,
 			startCurvature:
 				hit.kind === 'bend' ? (displayCurve.segments[hit.segmentIndex]?.curvature ?? 0) : 0,
 			moved: false,
@@ -275,16 +284,23 @@
 		event.preventDefault();
 	}
 
-	function applyPlotDragAt(clientX: number, clientY: number, gesture: PlotGesture): void {
+	function applyPlotDragAt(
+		clientX: number,
+		clientY: number,
+		gesture: PlotGesture,
+		snap: boolean
+	): void {
 		const rect = getSurfaceRect();
 		if (!rect) return;
 		const pointer = curvePointerNormalized(clientX, clientY, rect);
-		if (gesture.kind === 'point' && gesture.hit.kind === 'point' && !gesture.hit.fixed) {
+		if (gesture.kind === 'point' && gesture.hit.kind === 'point') {
+			if (gesture.hit.fixed && !endpointsEditable) return;
 			const result = moveCurvePoint(
 				gesture.startCurve,
 				gesture.hit.index,
 				pointer.x,
-				pointer.y
+				pointer.y,
+				{ editableEndpoints: gesture.hit.fixed, snap }
 			);
 			if (result.changed) {
 				gesture.changed = true;
@@ -296,7 +312,7 @@
 				gesture.startCurve,
 				gesture.hit.segmentIndex,
 				pointer,
-				{ curvature: gesture.startCurvature, pointerY: gesture.startPointer.y }
+				{ snap }
 			);
 			if (result.changed) {
 				gesture.changed = true;
@@ -328,8 +344,11 @@
 			}
 			if (!gesture.moved) return;
 			if (gesture.kind === 'plot') return;
-			applyPlotDragAt(event.clientX, event.clientY, gesture);
-			hoverCursor = gesture.kind === 'point' ? 'move' : 'ns-resize';
+			applyPlotDragAt(event.clientX, event.clientY, gesture, event.shiftKey);
+			hoverCursor =
+				gesture.kind === 'point' && !(gesture.hit.kind === 'point' && gesture.hit.fixed)
+					? 'move'
+					: 'ns-resize';
 			return;
 		}
 		const rect = getSurfaceRect();
@@ -341,7 +360,7 @@
 			plotWidth: rect.width,
 			plotHeight: rect.height
 		});
-		hoverCursor = curveHitCursor(hit, false);
+		hoverCursor = curveHitCursor(hit, false, endpointsEditable);
 	}
 
 	function handlePlotClickAt(clientX: number, clientY: number): void {
@@ -362,7 +381,9 @@
 			hitKey: curveEditorHitKey(hit)
 		});
 		lastClick = clickUpdate.state;
-		const result = applyCurveEditorClick(displayCurve, hit, clickUpdate.count, pointer);
+		const result = applyCurveEditorClick(displayCurve, hit, clickUpdate.count, pointer, {
+			editableEndpoints: endpointsEditable
+		});
 		handleCurveClickResult(result);
 	}
 
@@ -372,7 +393,7 @@
 		plotGesture = null;
 		releasePointerCapture(surfaceEl, event.pointerId);
 		if (gesture.moved && gesture.kind !== 'plot') {
-			applyPlotDragAt(event.clientX, event.clientY, gesture);
+			applyPlotDragAt(event.clientX, event.clientY, gesture, event.shiftKey);
 		}
 		if (gesture.moved) {
 			if (gesture.changed) {
@@ -472,7 +493,9 @@
 			return;
 		}
 		if (event.key === 'Escape') return;
-		const moved = moveCurvePointByKey(displayCurve, index, event.key, event.shiftKey);
+		const moved = moveCurvePointByKey(displayCurve, index, event.key, event.shiftKey, {
+			editableEndpoints: endpointsEditable
+		});
 		if (moved.handled) {
 			event.preventDefault();
 			event.stopPropagation();
@@ -609,7 +632,7 @@
 		if (!rect) return;
 		editingBound = null;
 		boundDraftText = '';
-		const startBounds = normalizeSignalCurveBounds(displayBounds);
+		const startBounds = normalizeCurveEditorBounds(displayBounds);
 		boundGesture = {
 			key,
 			pointerId: event.pointerId,
@@ -617,8 +640,7 @@
 			startClientY: event.clientY,
 			startBounds,
 			lastBounds: startBounds,
-			axis: key.startsWith('input') ? 'x' : 'y',
-			plotAxisPx: key.startsWith('input') ? rect.width : rect.height,
+			plotAxisPx: rect.height,
 			moved: false,
 			lastValue: getBoundValue(startBounds, key),
 			lastClamped: false
@@ -627,15 +649,19 @@
 		event.preventDefault();
 	}
 
-	function applyBoundDrag(gesture: BoundGesture, clientX: number, clientY: number): void {
-		const deltaX = clientX - gesture.startClientX;
+	function applyBoundDrag(
+		gesture: BoundGesture,
+		clientX: number,
+		clientY: number,
+		snap: boolean
+	): void {
 		const deltaY = clientY - gesture.startClientY;
-		const deltaAxisPx = gesture.axis === 'x' ? deltaX : -deltaY;
 		const result = dragCurveEditorBound(
 			gesture.startBounds,
 			gesture.key,
-			deltaAxisPx,
-			gesture.plotAxisPx
+			-deltaY,
+			gesture.plotAxisPx,
+			{ snap }
 		);
 		if (!signalCurveBoundsEqual(result.bounds, gesture.lastBounds)) {
 			gesture.lastBounds = result.bounds;
@@ -667,7 +693,7 @@
 			gesture.moved = true;
 		}
 		if (!gesture.moved) return;
-		applyBoundDrag(gesture, event.clientX, event.clientY);
+		applyBoundDrag(gesture, event.clientX, event.clientY, event.shiftKey);
 	}
 
 	function handleBoundPointerUp(key: CurveEditorBoundsKey, event: PointerEvent): void {
@@ -694,7 +720,7 @@
 			}
 			return;
 		}
-		applyBoundDrag(gesture, event.clientX, event.clientY);
+		applyBoundDrag(gesture, event.clientX, event.clientY, event.shiftKey);
 		draftBounds = null;
 		if (!signalCurveBoundsEqual(gesture.lastBounds, gesture.startBounds)) {
 			announce(
@@ -744,9 +770,10 @@
 
 <div
 	class={`kymo-curve-editor${className ? ` ${className}` : ''}`}
-	{style}
+	style={rootStyle}
 	data-disabled={disabled ? 'true' : 'false'}
 	data-editable-bounds={effectiveEditableBounds ? 'true' : 'false'}
+	data-editable-endpoints={endpointsEditable ? 'true' : 'false'}
 	aria-disabled={disabled ? 'true' : undefined}
 >
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -807,7 +834,7 @@
 			{/each}
 
 			{#each pointViews as view (view.index)}
-				{#if view.fixed}
+				{#if view.fixed && !endpointsEditable}
 					<span
 						class="kymo-curve-point"
 						data-fixed="true"
@@ -820,12 +847,16 @@
 					<button
 						type="button"
 						class="kymo-curve-point"
+						data-fixed={view.fixed ? 'true' : undefined}
+						data-editable-endpoint={view.fixed ? 'true' : undefined}
 						data-active={view.active ? 'true' : undefined}
 						style={`left: ${view.point.x * 100}%; top: ${(1 - view.point.y) * 100}%`}
 						role="button"
-						aria-roledescription="curve point"
+						aria-roledescription={view.fixed ? 'curve endpoint' : 'curve point'}
 						aria-label={view.label}
-						aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete Backspace"
+						aria-keyshortcuts={view.fixed
+							? 'ArrowUp ArrowDown'
+							: 'ArrowLeft ArrowRight ArrowUp ArrowDown Delete Backspace'}
 						tabindex={disabled ? -1 : 0}
 						onkeydown={(event) => handlePointKeyDown(event, view.index)}
 						bind:this={pointRefs[view.index]}
@@ -942,8 +973,10 @@
 <style>
 	.kymo-curve-editor {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) var(--kymo-curve-ruler-size, 18px);
-		grid-template-rows: minmax(0, 1fr) var(--kymo-curve-ruler-size, 18px);
+		grid-template-columns: minmax(0, 1fr) var(--kymo-curve-y-ruler-size, 36px);
+		grid-template-rows:
+			auto
+			var(--kymo-curve-x-ruler-size, var(--kymo-curve-ruler-size, 18px));
 		grid-template-areas:
 			'plot y'
 			'x corner';
@@ -960,7 +993,7 @@
 		grid-area: plot;
 		position: relative;
 		min-inline-size: min(100%, var(--kymo-curve-min-size, 96px));
-		min-block-size: min(100%, var(--kymo-curve-min-size, 96px));
+		min-block-size: 0;
 		box-sizing: border-box;
 		padding: var(--kymo-curve-padding, 4px);
 		background: var(--kymo-curve-bg, transparent);
@@ -979,7 +1012,7 @@
 	.kymo-curve-surface {
 		position: relative;
 		inline-size: 100%;
-		block-size: 100%;
+		block-size: auto;
 		aspect-ratio: var(--kymo-curve-aspect-ratio, 1 / 1);
 		min-inline-size: 0;
 		min-block-size: 0;
@@ -1071,6 +1104,10 @@
 		background: var(--kymo-curve-muted, rgba(127, 127, 127, 0.7));
 	}
 
+	.kymo-curve-point[data-editable-endpoint='true'] {
+		cursor: ns-resize;
+	}
+
 	.kymo-curve-point[data-active='true'] {
 		background: var(--kymo-curve-point-active, #7cc4ff);
 	}
@@ -1142,15 +1179,15 @@
 
 	.kymo-curve-ruler-x {
 		grid-area: x;
-		block-size: var(--kymo-curve-ruler-size, 18px);
-		padding-inline: var(--kymo-curve-padding, 4px);
+		block-size: var(--kymo-curve-x-ruler-size, var(--kymo-curve-ruler-size, 18px));
+		padding-inline: calc(var(--kymo-curve-padding, 4px) + 1px);
 		border-radius: var(--kymo-curve-radius, 8px);
 	}
 
 	.kymo-curve-ruler-y {
 		grid-area: y;
-		inline-size: var(--kymo-curve-ruler-size, 18px);
-		padding-block: var(--kymo-curve-padding, 4px);
+		inline-size: var(--kymo-curve-y-ruler-size, 36px);
+		padding-block: calc(var(--kymo-curve-padding, 4px) + 1px);
 		border-radius: var(--kymo-curve-radius, 8px);
 	}
 
@@ -1196,10 +1233,18 @@
 		pointer-events: none;
 	}
 
+	.kymo-curve-editor[data-editable-bounds='true'] .kymo-curve-bound,
+	.kymo-curve-editor[data-editable-bounds='true'] .kymo-curve-bound-input {
+		cursor: ns-resize;
+	}
+
 	.kymo-curve-ruler-x .kymo-curve-bound {
 		top: 0;
 		bottom: 0;
-		inline-size: max(var(--kymo-curve-ruler-size, 18px), var(--kymo-curve-bound-hit, 24px));
+		inline-size: max(
+			var(--kymo-curve-x-ruler-size, var(--kymo-curve-ruler-size, 18px)),
+			var(--kymo-curve-bound-hit, 24px)
+		);
 		block-size: 100%;
 	}
 
@@ -1214,7 +1259,10 @@
 	.kymo-curve-ruler-y .kymo-curve-bound {
 		left: 0;
 		right: 0;
-		block-size: max(var(--kymo-curve-ruler-size, 18px), var(--kymo-curve-bound-hit, 24px));
+		block-size: max(
+			var(--kymo-curve-x-ruler-size, var(--kymo-curve-ruler-size, 18px)),
+			var(--kymo-curve-bound-hit, 24px)
+		);
 	}
 
 	.kymo-curve-ruler-y .kymo-curve-bound[data-bound='output-low'] {
@@ -1277,7 +1325,9 @@
 
 	.kymo-curve-editor[data-disabled='true'] .kymo-curve-point,
 	.kymo-curve-editor[data-disabled='true'] .kymo-curve-bend,
-	.kymo-curve-editor[data-disabled='true'] .kymo-curve-surface {
+	.kymo-curve-editor[data-disabled='true'] .kymo-curve-surface,
+	.kymo-curve-editor[data-disabled='true'] .kymo-curve-bound,
+	.kymo-curve-editor[data-disabled='true'] .kymo-curve-bound-input {
 		cursor: default;
 	}
 </style>

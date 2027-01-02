@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_SIGNAL_CURVE, DEFAULT_SIGNAL_CURVE_BOUNDS, SIGNAL_CURVE_MAX_POINTS, SIGNAL_CURVE_MIN_POINT_GAP, normalizeSignalCurve } from '../core/signal-curve.js';
-import { CURVE_EDITOR_HIT_RADIUS, applyCurveEditorClick, buildCurveEditorPath, commitCurveEditorBoundText, curveBendPoint, curveHitCursor, curveInputValue, curveOutputValue, curvePointAriaLabel, curvePointerNormalized, curveSegmentAriaLabel, deleteCurvePoint, dragCurveEditorBound, dragSegmentCurvature, formatCurveCurvatureText, formatCurveNumber, hitTestCurveEditor, insertCurvePoint, isCurveEditorClick, isUnitSignalCurveBounds, moveCurveEditorCrosshair, moveCurvePoint, moveCurvePointByKey, normalizedFromCurveInput, normalizedFromCurveOutput, parseCurveEditorBoundText, setCurveEditorBound, setSegmentCurvature, signalCurveBoundsEqual, stepCurveEditorBound, stepCurveSegmentByKey, updateCurveEditorClickState } from './curve-editor.js';
+import { CURVE_EDITOR_DEFAULT_ASPECT_RATIO, CURVE_EDITOR_GRID_STEPS, CURVE_EDITOR_HIT_RADIUS, CURVE_EDITOR_SNAP_STEP, applyCurveEditorClick, buildCurveEditorPath, commitCurveEditorBoundText, curveBendPoint, curveHitCursor, curveInputValue, curveOutputValue, curvePointAriaLabel, curvePointerNormalized, curveSegmentAriaLabel, deleteCurvePoint, dragCurveEditorBound, dragSegmentCurvature, formatCurveCurvatureText, formatCurveNumber, hitTestCurveEditor, insertCurvePoint, isCurveEditorClick, isUnitSignalCurveBounds, moveCurveEditorCrosshair, moveCurvePoint, moveCurvePointByKey, normalizeCurveEditorAspectRatio, normalizeCurveEditorBounds, normalizedFromCurveInput, normalizedFromCurveOutput, parseCurveEditorBoundText, setCurveEditorBound, setSegmentCurvature, signalCurveBoundsEqual, snapCurveEditorValue, stepCurveEditorBound, stepCurveSegmentByKey, updateCurveEditorClickState } from './curve-editor.js';
 const linear = DEFAULT_SIGNAL_CURVE;
 const threePoint = {
     points: [
@@ -31,9 +31,33 @@ describe('CurveEditor formatting and labels', () => {
         expect(curvePointAriaLabel(threePoint, 1, { input: [0, 10], output: [1, 2] })).toBe('Point 2 of 3: input 0.5, output 0.5 (signal input 5, signal output 1.5)');
         expect(curveSegmentAriaLabel(0)).toBe('Segment 1 curvature');
         expect(formatCurveCurvatureText(0)).toBe('curvature 0, straight');
-        expect(formatCurveCurvatureText(0.35)).toBe('curvature 0.35, bowed early');
-        expect(formatCurveCurvatureText(-0.5)).toBe('curvature -0.5, bowed late');
-        expect(formatCurveCurvatureText(4)).toBe('curvature 1, bowed early');
+        expect(formatCurveCurvatureText(0.35)).toBe('curvature 0.35, bowed up');
+        expect(formatCurveCurvatureText(-0.5)).toBe('curvature -0.5, bowed down');
+        expect(formatCurveCurvatureText(4)).toBe('curvature 1, bowed up');
+    });
+    test('snap values to the 0.25 grid and normalise aspect ratios/bounds', () => {
+        expect(CURVE_EDITOR_GRID_STEPS).toEqual([0, 0.25, 0.5, 0.75, 1]);
+        expect(CURVE_EDITOR_SNAP_STEP).toBe(0.25);
+        expect(snapCurveEditorValue(0.37)).toBe(0.25);
+        expect(snapCurveEditorValue(0.38)).toBe(0.5);
+        expect(snapCurveEditorValue(-2)).toBe(0);
+        expect(snapCurveEditorValue(Number.NaN)).toBe(0);
+        expect(normalizeCurveEditorAspectRatio(undefined)).toBe(CURVE_EDITOR_DEFAULT_ASPECT_RATIO);
+        expect(normalizeCurveEditorAspectRatio(1.5)).toBe('1.5');
+        expect(normalizeCurveEditorAspectRatio('3/2')).toBe('3 / 2');
+        expect(normalizeCurveEditorAspectRatio(' 3 / 2 ')).toBe('3 / 2');
+        expect(normalizeCurveEditorAspectRatio('2')).toBe('2');
+        expect(normalizeCurveEditorAspectRatio(-2)).toBe('1 / 1');
+        expect(normalizeCurveEditorAspectRatio('0 / 2')).toBe('1 / 1');
+        expect(normalizeCurveEditorAspectRatio('bad')).toBe('1 / 1');
+        expect(normalizeCurveEditorBounds({ input: [10, 0], output: [2, -1] })).toEqual({
+            input: [0, 10],
+            output: [-1, 2]
+        });
+        expect(normalizeCurveEditorBounds({ input: [3, 3], output: [7] })).toEqual({
+            input: [3, 3],
+            output: [7, 7]
+        });
     });
     test('domain mapping helpers support inverted bounds and zero spans', () => {
         const bounds = { input: [10, 0], output: [-2, 2] };
@@ -68,8 +92,16 @@ describe('CurveEditor hit testing and cursors', () => {
         expect(hitTestCurveEditor({ ...plot, pointer: { x: 0.2, y: 0.8 } })).toEqual({
             kind: 'empty'
         });
-        expect(curveBendPoint(bent, 0)).toEqual({ x: 0.5, y: 0.625 });
+        expect(curveBendPoint(bent, 0)).toEqual({ x: 0.5, y: 0.75 });
         expect(curveBendPoint(bent, 2)).toBeNull();
+        const descendingBent = {
+            points: [
+                { x: 0.1, y: 0.8 },
+                { x: 0.9, y: 0.2 }
+            ],
+            segments: [{ curvature: 0.5 }]
+        };
+        expect(curveBendPoint(descendingBent, 0)).toEqual({ x: 0.5, y: 0.65 });
         // Interior point hit wins over bend; radius respects CSS px scaling.
         expect(hitTestCurveEditor({ ...plot, curve: threePoint, pointer: { x: 0.5, y: 0.5 } })).toEqual({ kind: 'point', index: 1, fixed: false });
         const radiusOffset = (CURVE_EDITOR_HIT_RADIUS - 2) / 200;
@@ -82,6 +114,7 @@ describe('CurveEditor hit testing and cursors', () => {
     test('maps hit types to hover cursors and removes them when disabled', () => {
         expect(curveHitCursor({ kind: 'point', index: 1, fixed: false })).toBe('move');
         expect(curveHitCursor({ kind: 'point', index: 0, fixed: true })).toBe('default');
+        expect(curveHitCursor({ kind: 'point', index: 0, fixed: true }, false, true)).toBe('ns-resize');
         expect(curveHitCursor({ kind: 'bend', segmentIndex: 0 })).toBe('ns-resize');
         expect(curveHitCursor({ kind: 'empty' })).toBe('default');
         expect(curveHitCursor({ kind: 'point', index: 1, fixed: false }, true)).toBe('default');
@@ -174,7 +207,7 @@ describe('CurveEditor point and segment edits', () => {
             reason: 'invalid'
         });
     });
-    test('moveCurvePoint clamps to neighbours and 0..1, endpoints fixed', () => {
+    test('moveCurvePoint clamps to neighbours and 0..1, edits endpoints only when enabled and snaps on grid', () => {
         const moved = moveCurvePoint(threePoint, 1, -5, 2);
         expect(moved.changed).toBe(true);
         expect(moved.curve.points[1]).toEqual({
@@ -195,8 +228,31 @@ describe('CurveEditor point and segment edits', () => {
             changed: false,
             reason: 'invalid'
         });
+        // Editable endpoints only move vertically and keep x pinned at 0/1.
+        const endpointStart = moveCurvePoint(threePoint, 0, 0.7, 0.3, {
+            editableEndpoints: true
+        });
+        expect(endpointStart.changed).toBe(true);
+        expect(endpointStart.curve.points[0]).toEqual({ x: 0, y: 0.3 });
+        const endpointEnd = moveCurvePoint(threePoint, 2, 0.2, 0.8, {
+            editableEndpoints: true
+        });
+        expect(endpointEnd.curve.points[2]).toEqual({ x: 1, y: 0.8 });
+        const endpointSnap = moveCurvePoint(threePoint, 2, 0.2, 0.68, {
+            editableEndpoints: true,
+            snap: true
+        });
+        expect(endpointSnap.curve.points[2]).toEqual({ x: 1, y: 0.75 });
+        expect(moveCurvePoint(threePoint, 0, 0.7, 0.68, { editableEndpoints: true, snap: true }).curve
+            .points[0]).toEqual({ x: 0, y: 0.75 });
+        // Interior snapping applies to both axes before neighbour clamping.
+        const snappedInterior = moveCurvePoint(threePoint, 1, 0.38, 0.68, { snap: true });
+        expect(snappedInterior.curve.points[1]).toEqual({ x: 0.5, y: 0.75 });
+        const snappedClamped = moveCurvePoint(threePoint, 1, 0.02, 0.97, { snap: true });
+        expect(snappedClamped.curve.points[1].x).toBe(SIGNAL_CURVE_MIN_POINT_GAP);
+        expect(snappedClamped.curve.points[1].y).toBe(1);
     });
-    test('setSegmentCurvature and dragSegmentCurvature clamp and follow formulas', () => {
+    test('setSegmentCurvature and dragSegmentCurvature follow the geometric symmetric bend formula', () => {
         expect(setSegmentCurvature(threePoint, 0, 2)).toMatchObject({
             changed: true,
             curvature: 1
@@ -207,12 +263,28 @@ describe('CurveEditor point and segment edits', () => {
             changed: false,
             curvature: 0.4
         });
-        // Drag that passes through a pointer point determines curvature from the chord offset.
-        const curved = dragSegmentCurvature(linear, 0, { x: 0.5, y: 0.75 }, { curvature: 0, pointerY: 0.5 });
-        // term = 1 * 0.5 * 0.5 = 0.25; (0.75 - 0.5) / 0.25 = 1.
-        expect(curved.curvature).toBeCloseTo(1, 10);
-        expect(curved.curve.segments[0].curvature).toBeCloseTo(1, 10);
-        // Fallback branch on a flat interior segment: term < 0.005 uses k0 + 4 * (py - py0) / signedDy.
+        // Linear 0..1 segment: half-height pointer (y = 0.75) gives r = 0.5 -> p = 2 -> k = 0.5.
+        const curved = dragSegmentCurvature(linear, 0, { x: 0.1, y: 0.75 });
+        expect(curved.curvature).toBeCloseTo(0.5, 10);
+        expect(curved.curve.segments[0].curvature).toBeCloseTo(0.5, 10);
+        // Symmetric down bend and geometric direction independence for descending segments.
+        expect(dragSegmentCurvature(linear, 0, { x: 0.9, y: 0.25 }).curvature).toBeCloseTo(-0.5, 10);
+        const descending = {
+            points: [
+                { x: 0, y: 1 },
+                { x: 1, y: 0 }
+            ],
+            segments: [{ curvature: 0 }]
+        };
+        expect(dragSegmentCurvature(descending, 0, { x: 0.2, y: 0.75 }).curvature).toBeCloseTo(0.5, 10);
+        expect(dragSegmentCurvature(descending, 0, { x: 0.8, y: 0.25 }).curvature).toBeCloseTo(-0.5, 10);
+        // Pointer at the high/low endpoint height reaches k = +/-1.
+        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 1 }).curvature).toBe(1);
+        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 0 }).curvature).toBe(-1);
+        // Snap option snaps the pointer height to the nearest 0.25 before deriving curvature.
+        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 0.68 }, { snap: true }).curvature).toBe(0.5);
+        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 0.68 }).curvature).not.toBeCloseTo(0.5, 3);
+        // Flat segments have no vertical span and return unchanged.
         const flat = {
             points: [
                 { x: 0, y: 0 },
@@ -220,15 +292,13 @@ describe('CurveEditor point and segment edits', () => {
                 { x: 0.75, y: 0.5 },
                 { x: 1, y: 1 }
             ],
-            segments: [{ curvature: 0 }, { curvature: 0 }, { curvature: 0 }]
+            segments: [{ curvature: 0 }, { curvature: 0.3 }, { curvature: 0 }]
         };
-        // dy = 0, u = 0.5 inside the flat segment, signedDy = 0.05.
-        const fallback = dragSegmentCurvature(flat, 1, { x: 0.5, y: 0.6 }, { curvature: 0, pointerY: 0.5 });
-        expect(fallback.curvature).toBe(1);
-        const fallbackSmall = dragSegmentCurvature(flat, 1, { x: 0.5, y: 0.51 }, { curvature: 0, pointerY: 0.5 });
-        expect(fallbackSmall.curvature).toBeCloseTo(0.8, 10);
-        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 0.5 }, { curvature: 0, pointerY: 0.5 })
-            .changed).toBe(false);
+        const flatDrag = dragSegmentCurvature(flat, 1, { x: 0.5, y: 0.9 });
+        expect(flatDrag.changed).toBe(false);
+        expect(flatDrag.curvature).toBe(0.3);
+        expect(dragSegmentCurvature(flat, 1, { x: 0.5, y: 0.9 }, { snap: true }).changed).toBe(false);
+        expect(dragSegmentCurvature(linear, 0, { x: 0.5, y: 0.5 }).changed).toBe(false);
     });
 });
 describe('CurveEditor clicks and keyboard helpers', () => {
@@ -258,6 +328,11 @@ describe('CurveEditor clicks and keyboard helpers', () => {
         expect(fixed.changed).toBe(false);
         expect(fixed.action).toBe('ignored');
         expect(fixed.announcement).toBe('Fixed endpoints cannot be deleted');
+        // Single click selects an editable endpoint but still does not select a locked one.
+        const endpointSingle = applyCurveEditorClick(threePoint, { kind: 'point', index: 0, fixed: true }, 1, { x: 0, y: 0 }, { editableEndpoints: true });
+        expect(endpointSingle.action).toBe('select-point');
+        expect(endpointSingle.selection).toEqual({ kind: 'point', index: 0 });
+        expect(applyCurveEditorClick(threePoint, { kind: 'point', index: 0, fixed: true }, 1, { x: 0, y: 0 }, { editableEndpoints: false }).action).toBe('ignored');
         const bend = applyCurveEditorClick(threePoint, { kind: 'bend', segmentIndex: 0 }, 2, {
             x: 0.25,
             y: 0.5
@@ -318,6 +393,23 @@ describe('CurveEditor clicks and keyboard helpers', () => {
             handled: false,
             changed: false
         });
+        // Editable endpoints move only y; x arrows are handled no-ops.
+        const endpointUp = moveCurvePointByKey(threePoint, 0, 'ArrowUp', false, {
+            editableEndpoints: true
+        });
+        expect(endpointUp.handled).toBe(true);
+        expect(endpointUp.changed).toBe(true);
+        expect(endpointUp.curve.points[0]).toEqual({ x: 0, y: 0.01 });
+        const endpointLeft = moveCurvePointByKey(threePoint, 0, 'ArrowLeft', false, {
+            editableEndpoints: true
+        });
+        expect(endpointLeft).toMatchObject({ handled: true, changed: false });
+        expect(endpointLeft.curve.points[0].x).toBe(0);
+        const endpointLocked = moveCurvePointByKey(threePoint, 0, 'ArrowUp', false, {
+            editableEndpoints: false
+        });
+        expect(endpointLocked).toMatchObject({ handled: true, changed: false });
+        expect(endpointLocked.curve.points[0].y).toBe(0);
     });
     test('segment keyboard steps clamp, reset and handle Home/End', () => {
         const up = stepCurveSegmentByKey(threePoint, 0, 'ArrowUp');
@@ -349,43 +441,60 @@ describe('CurveEditor bounds editing', () => {
         expect(high.bounds.input[1]).toBeGreaterThan(high.bounds.input[0]);
         expect(high.bounds.input[0]).toBe(0);
     });
-    test('inverted bounds preserve orientation on clamps and drags', () => {
+    test('inverted bounds are sorted ascending and edits clamp low <= high', () => {
         const inverted = {
             input: [10, 0],
             output: [1, -1]
         };
         const lowClamp = setCurveEditorBound(inverted, 'input-low', -5);
-        expect(lowClamp.clamped).toBe(true);
-        expect(lowClamp.bounds.input[0]).toBeGreaterThan(lowClamp.bounds.input[1]);
-        const highClamp = setCurveEditorBound(inverted, 'input-high', 20);
+        expect(lowClamp.clamped).toBe(false);
+        expect(lowClamp.bounds.input).toEqual([-5, 10]);
+        const highClamp = setCurveEditorBound(inverted, 'input-high', -2);
         expect(highClamp.clamped).toBe(true);
-        expect(highClamp.bounds.input[0]).toBe(10);
-        expect(highClamp.bounds.input[1]).toBeLessThan(10);
-        // Editing without crossing keeps values exact.
-        expect(setCurveEditorBound(inverted, 'output-high', -0.5).bounds.output).toEqual([1, -0.5]);
-        // Dragging right on the low endpoint shrinks the inverted span from 10 to 9.
+        expect(highClamp.bounds.input[0]).toBe(0);
+        expect(highClamp.bounds.input[1]).toBeGreaterThan(0);
+        expect(highClamp.bounds.input[1]).toBeLessThan(1e-5);
+        // Editing without crossing keeps values exact on the sorted pair.
+        expect(setCurveEditorBound(inverted, 'output-high', 2).bounds.output).toEqual([-1, 2]);
+        expect(setCurveEditorBound(inverted, 'output-low', -2).bounds.output).toEqual([-2, 1]);
+        // Dragging the sorted low endpoint up increases it and keeps it below high.
         const dragged = dragCurveEditorBound(inverted, 'input-low', 10, 100);
-        expect(dragged.bounds.input[0]).toBeCloseTo(9, 10);
-        expect(dragged.bounds.input[1]).toBe(0);
+        expect(dragged.bounds.input[0]).toBeCloseTo(1, 10);
+        expect(dragged.bounds.input[1]).toBe(10);
     });
-    test('zero-span incoming bounds gain non-zero span without flipping orientation', () => {
+    test('zero-span incoming bounds gain non-zero span with low <= high', () => {
         const zero = { input: [3, 3], output: [0, 1] };
         const result = setCurveEditorBound(zero, 'input-low', 2);
         expect(result.bounds.input).toEqual([2, 3]);
         const stepped = stepCurveEditorBound(zero, 'input-high', 1);
         expect(stepped.bounds.input[1]).toBeGreaterThan(stepped.bounds.input[0]);
         expect(stepped.bounds.input[1] - stepped.bounds.input[0]).toBeGreaterThanOrEqual(1e-6);
+        expect(stepped.bounds.input[1]).toBeGreaterThan(3);
+        expect(stepped.bounds.input[0]).toBe(3);
     });
-    test('dragCurveEditorBound maps signed span and axis delta', () => {
+    test('dragCurveEditorBound maps signed span and vertical axis delta with Shift snapping', () => {
         const bounds = { input: [0, 10], output: [0, 1] };
         const result = dragCurveEditorBound(bounds, 'input-low', 25, 100);
         expect(result.bounds.input[0]).toBeCloseTo(2.5, 10);
-        const inverted = { input: [10, 0], output: [0, 1] };
-        const invertedDrag = dragCurveEditorBound(inverted, 'input-low', 25, 100);
-        // startSpan = -10; 25% of -10 = -2.5 added to 10.
-        expect(invertedDrag.bounds.input[0]).toBeCloseTo(7.5, 10);
+        const unsnappedHigh = dragCurveEditorBound(bounds, 'input-high', 31, 100);
+        expect(unsnappedHigh.bounds.input[1]).toBeCloseTo(13.1, 10);
+        const snappedHigh = dragCurveEditorBound(bounds, 'input-high', 31, 100, { snap: true });
+        expect(snappedHigh.bounds.input[1]).toBeCloseTo(12.5, 10);
+        const snappedLow = dragCurveEditorBound(bounds, 'input-low', 32, 100, { snap: true });
+        expect(snappedLow.bounds.input[0]).toBeCloseTo(2.5, 10);
+        const snappedDown = dragCurveEditorBound(bounds, 'input-low', -32, 100, { snap: true });
+        expect(snappedDown.bounds.input[0]).toBeCloseTo(-2.5, 10);
+        // Snapping to a crossing target still clamps ascending.
+        const snappedClamp = dragCurveEditorBound(bounds, 'input-low', 120, 100, { snap: true });
+        expect(snappedClamp.clamped).toBe(true);
+        expect(snappedClamp.bounds.input[0]).toBeLessThan(10);
+        expect(snappedClamp.bounds.input[1]).toBe(10);
         const noAxis = dragCurveEditorBound(bounds, 'input-high', 25, 0);
         expect(noAxis.changed).toBe(false);
+        // Output high dragging up increases and low dragging down decreases.
+        const output = { input: [0, 10], output: [1, 2] };
+        expect(dragCurveEditorBound(output, 'output-high', 25, 100).bounds.output[1]).toBeCloseTo(2.25, 10);
+        expect(dragCurveEditorBound(output, 'output-low', -25, 100).bounds.output[0]).toBeCloseTo(0.75, 10);
     });
     test('stepCurveEditorBound moves 1% or Shift 10% of current span', () => {
         const bounds = { input: [0, 10], output: [0, 1] };
@@ -415,7 +524,11 @@ describe('CurveEditor bounds editing', () => {
         expect(reverted.changed).toBe(false);
         expect(reverted.bounds).toEqual(bounds);
         expect(reverted.announcement).toBe('Invalid bounds, reverted');
-        expect(commitCurveEditorBoundText(invertedBounds(), 'input-low', '0').bounds.input[0]).toBeGreaterThan(0);
+        const sortedInverted = commitCurveEditorBoundText(invertedBounds(), 'input-low', '20');
+        expect(sortedInverted.clamped).toBe(true);
+        expect(sortedInverted.bounds.input[0]).toBeGreaterThan(0);
+        expect(sortedInverted.bounds.input[0]).toBeLessThan(sortedInverted.bounds.input[1]);
+        expect(sortedInverted.bounds.input[1]).toBe(10);
     });
     test('bounds equality helper compares both pairs', () => {
         expect(signalCurveBoundsEqual(DEFAULT_SIGNAL_CURVE_BOUNDS, { input: [0, 1], output: [0, 1] })).toBe(true);
@@ -426,11 +539,21 @@ function invertedBounds() {
     return { input: [10, 0], output: [0, 1] };
 }
 describe('CurveEditor path builder', () => {
-    test('builds a valid path with fixed endpoints and a point cap', () => {
+    test('builds a valid path with actual endpoint heights and a point cap', () => {
         const path = buildCurveEditorPath(linear);
         expect(path.startsWith('M 0 100')).toBe(true);
         expect(path.endsWith('L 100 0')).toBe(true);
         expect(path).not.toContain('NaN');
+        const freeEndpoints = {
+            points: [
+                { x: 0, y: 0.25 },
+                { x: 1, y: 0.75 }
+            ],
+            segments: [{ curvature: 0 }]
+        };
+        const offsetPath = buildCurveEditorPath(freeEndpoints);
+        expect(offsetPath.startsWith('M 0 75')).toBe(true);
+        expect(offsetPath.endsWith('L 100 25')).toBe(true);
         const many = buildCurveEditorPath(normalizeSignalCurve({
             points: Array.from({ length: 12 }, (_, index) => ({
                 x: index / 11,

@@ -532,19 +532,39 @@ export type SignalProps = {
  * call `onchange`/`onboundschange` with normalised copies. During an active pointer drag or bound scrub an internal
  * draft renders immediately and emits live; on release the draft waits for the parent's props and is discarded if
  * the parent does not update. Double-click empty space adds a point, double-click a point deletes it, drag moves
- * points, bend-handle drag changes segment curvature and ruler bound controls edit bounds when `editableBounds` is
- * true. No heading, preset row, probe or extra chrome is rendered; `label`/`description` are accessibility-only.
+ * points, bend-handle drag changes segment curvature (holding Shift snaps to the 0.25 grid), endpoint heights are
+ * editable when `editableEndpoints` is true, and ruler bound controls edit ascending bounds when `editableBounds`
+ * is true. No heading, preset row, probe or extra chrome is rendered; `label`/`description` are accessibility-only.
  */
 export type CurveEditorProps = {
 	/** Required controlled `SignalCurve`; malformed values normalise to the linear preset for display/editing. */
 	curve: SignalCurve;
-	/** Optional controlled bounds pair, default `DEFAULT_SIGNAL_CURVE_BOUNDS`; inverted pairs are preserved as-is. */
+	/**
+	 * Optional controlled bounds pair, default `DEFAULT_SIGNAL_CURVE_BOUNDS`. The editor sorts incoming pairs
+	 * ascending (`low <= high`; output low bottom, output high top; input low left, input high right) and clamps
+	 * edits to keep `low <= high` with a non-zero span; core `normalizeSignalCurveBounds` still preserves inversion
+	 * for reaction/migration APIs.
+	 */
 	bounds?: SignalCurveBounds;
 	/**
-	 * When true (and `onboundschange` is supplied) rulers become editable numeric fields with drag-scrub, typing
-	 * commit/revert and arrow steps; when false (default) rulers are display-only non-focusable labels.
+	 * When true (and `onboundschange` is supplied) rulers become editable numeric fields with vertical drag-scrub
+	 * (`ns-resize`, drag up increases the value, drag down decreases it, Shift snaps to quarter steps of the
+	 * gesture-start span), typing commit/revert and arrow steps; when false (default) rulers are display-only
+	 * non-focusable labels.
 	 */
 	editableBounds?: boolean;
+	/**
+	 * When true (default) the first and last points' output height `y` is editable by vertical pointer drag
+	 * (`ns-resize`, x pinned at `0`/`1`) and ArrowUp/Down keyboard steps; endpoints remain undeletable. When false
+	 * endpoints are locked/display-only with default cursor and no y edit.
+	 */
+	editableEndpoints?: boolean;
+	/**
+	 * Plot aspect ratio (width / height) applied through `--kymo-curve-aspect-ratio`; accepts a positive number
+	 * (for example `1.5`) or ratio string (`'3 / 2'`). Default `1 / 1`; a direct `--kymo-curve-aspect-ratio` CSS
+	 * variable in `style` works when this prop is omitted.
+	 */
+	aspectRatio?: number | string;
 	/** When true removes tab stops, ignores pointer/keyboard edits and shows default cursors; default `false`. */
 	disabled?: boolean;
 	/** When true draws a subtle normalised grid inside the plot; default `true`. */

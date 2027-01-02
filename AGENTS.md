@@ -65,13 +65,15 @@ cursors, rotate-button combo arrays with modifier matching/camera arbitration, h
 event streams (`subscribeLayerMove`/`subscribeLayerResize`, `<Scene onlayermove onlayerresize>`) with guide payloads,
 3D-only muted scene-bounds outlines per visible outlined layer, the `/manipulation` demo (guide lines and 3D
 scene bounds), the arbitrary signal curve model and mapping (pure Node-safe `src/lib/core/signal-curve.ts` with
-fixed endpoints, sorted control points and per-segment signed curvature `v = u + k·u(1-u)`; exact evaluation;
-bounds coercion; legacy curve migration/serialization; frozen `src/lib/core/signal-curve-presets.ts` catalogue
-`linear`/`exp`/`log`/`ease`/`smoothstep`/`step`/`gate`/`steep` plus deterministic SVG icon paths exported from
-`kymo` and `kymo/presets`; reactions using `input`/`curve`/`output`/`attack`/`release` with `ReactionSignalState`
-holding only `envelope`; compact controlled `<CurveEditor>` and Lucide-style `<CurvePreview>` from `kymo/svelte` with
-pure helpers in `src/lib/svelte/curve-editor.ts`; and the `/curve` demo with insert-only preset previews), tests and
-benchmarks. All
+free endpoint heights, sorted control points and geometric per-segment curvature `p = 1/(1-|k|)`,
+`v = q >= 0 ? 1 - (1-u)^p : u^p`; exact evaluation; bounds coercion; legacy curve migration/serialization; frozen
+`src/lib/core/signal-curve-presets.ts` catalogue `linear`/`exp`/`log`/`ease`/`smoothstep`/`step`/`gate`/`steep` plus
+deterministic SVG icon paths exported from `kymo` and `kymo/presets`; reactions using
+`input`/`curve`/`output`/`attack`/`release` with `ReactionSignalState` holding only `envelope`; compact controlled
+`<CurveEditor>` (editable endpoints default on, ascending bounds, vertical bounds scrub, Shift grid snap,
+aspect-ratio prop/CSS variable) and Lucide-style `<CurvePreview>` from `kymo/svelte` with pure helpers in
+`src/lib/svelte/curve-editor.ts`; and the `/curve` demo with a 3/2 editor, insert-only preset previews and toggles),
+tests and benchmarks. All
 completed specifications, including this signal curve mapping round, the positioning/manipulation round, the
 type-surface compatibility decisions, the multi-signal reaction and `energy` refactor and layer ordering, have been
 promoted into the architecture, decisions, conventions and guides and deleted. The active specification is
@@ -332,31 +334,47 @@ drawingBufferHeight, drawCalls, triangles, geometries, textures, renderer }`) re
   re-adds the reaction resetting per-signal `envelope`. `bandEnergy` is removed; `energy` takes optional
   `minHz`/`maxHz` bounds, and canonical signal ref keys share cache/handles/trigger state.
 - Signal curves and Svelte components: `DEFAULT_SIGNAL_CURVE` is linear `[(0,0),(1,1)]`/`[0]`; model invariants are
-  fixed endpoints, sorted strictly increasing `x` (gap `0.005`, 2..64 points), interior `y` in `0..1`, curvature
-  clamped `-1..1`, exact segment evaluation `y = y0 + (y1-y0)·v`, `v = u + k·u(1-u)`, x clamped `0..1` (non-finite
-  `0`), ≤8-point linear scan then binary search, no LUT/cubic solver in the frame loop. `normalizeSignalCurve`,
-  `evaluateSignalCurve`, `signalCurvesEqual`, `normalizeSignalCurveBounds` (order/inversion/zero spans preserved,
-  finite fallbacks only), `buildSignalCurveIconPath`, `migrateSignalMapping`, `serializeSignalMapping`,
+  endpoint x fixed at `0`/`1` with free endpoint y in `0..1`, sorted strictly increasing `x` (gap `0.005`, 2..64
+  points), interior `y` in `0..1`, curvature clamped `-1..1`, exact geometric segment evaluation:
+  `u = (x-x0)/(x1-x0)`, `dy = y1-y0`; flat (`dy = 0`) stays `y0`; else `p = 1/(1-|k|)` capped finite (10000 at
+  `|k| = 1`), `s = sign(dy)`, `q = k·s`, `v = q >= 0 ? 1 - (1-u)^p : u^p`, `y = y0 + dy·v`. Positive curvature
+  bends toward `max(y0,y1)`, negative toward `min(y0,y1)`, `|k| -> 1` hugs that endpoint height, equal magnitudes
+  are symmetric, and segments stay monotone within endpoint y values. `x <= 0` returns first y, `x >= 1` returns
+  last y, non-finite x returns `0`, ≤8-point linear scan then binary search, no LUT/cubic solver in the frame loop.
+  `normalizeSignalCurve` clamps endpoint y `0..1` without pinning; `isWellFormedCurve` accepts free endpoint y.
+  `normalizeSignalCurve`, `evaluateSignalCurve`, `signalCurvesEqual`, `normalizeSignalCurveBounds`
+  (order/inversion/zero spans preserved, finite fallbacks only; editor UI sorts ascending separately),
+  `buildSignalCurveIconPath` (actual endpoint y), `migrateSignalMapping`, `serializeSignalMapping`,
   `DEFAULT_SIGNAL_CURVE_BOUNDS`, `SIGNAL_CURVE_*`/`SIGNAL_MAPPING_VERSION` constants and types/helpers export from
   `kymo`; `SIGNAL_CURVE_PRESETS`/`listSignalCurvePresets`/`getSignalCurvePreset`/`buildSignalCurveIconPath` and
-  `SignalCurvePreset` also export from `kymo/presets`. Preset `iconPath`s are deterministic outputs of
-  `buildSignalCurveIconPath` (24×24, padding 3, 24 samples); there is no preset matching/active-selection helper or
-  preset-row component (QDD builds insert-only preset buttons). `<CurveEditor>` is controlled
-  (`curve`, `bounds`, `editableBounds` default false, `disabled`, `showGrid` default true, `label`, `description`,
-  `class`, `style`, required `onchange`, optional `onboundschange`) with only plot + bottom X + right Y rulers;
-  `editableBounds` requires `onboundschange` (else display-only). Double-click empty adds, double-click interior
-  point deletes (fixed endpoints ignored/announced), single click never adds, point drag `move`, bend drag
-  `ns-resize` changes curvature, Escape restores drag/scub start; bounds edit inside rulers (click selects all/type
-  commit on Enter/blur, invalid reverts `Invalid bounds, reverted`, arrows step 1%/10%, drag scrubs signed span,
-  orientation and min span preserved). A11y: plot `role="group"` `aria-roledescription="curve editor"` tabindex 0
-  crosshair + Enter/Space add; points `role="button"`; segments `role="slider"`; bound inputs `Input low`/etc; live
-  region `.kymo-curve-live`. CSS hooks/classes/variables per docs (`--kymo-curve-*`, `.kymo-curve-*`,
-  data-bound/data-fixed/data-active, data-disabled/data-editable-bounds); no title/preset row/extra chrome and no
-  icon package imports in `src/lib/**`. `<CurvePreview>` takes `curve`, `size` (24), `color` (`currentColor`),
-  `strokeWidth` (2), `absoluteStrokeWidth` (false) plus forwarded SVG attrs (owned svg attrs not overridden),
-  `aria-hidden="true"` by default unless role/aria-label/labelledby supplied (explicit wins), SSR-safe. Pure
-  interaction/formatting/label/path helpers live in `src/lib/svelte/curve-editor.ts` and export from `kymo/svelte`;
-  `/curve/` demo shows editor, bounds toggle, insert-only preset previews and live mapping.
+  `SignalCurvePreset` also export from `kymo/presets` (`exp`=`x²` k=-0.5, `log`=`2x-x²` k=+0.5, ease/smoothstep
+  refitted to the new bend within `0.01`, migration keeps `(0,0)`/`(1,1)` endpoints). Preset `iconPath`s are
+  deterministic outputs of `buildSignalCurveIconPath` (24×24, padding 3, 24 samples); there is no preset
+  matching/active-selection helper or preset-row component (QDD builds insert-only preset buttons).
+  `<CurveEditor>` is controlled (`curve`, `bounds`, `editableBounds` default false, `editableEndpoints` default
+  true, `aspectRatio` default `1 / 1` accepting positive number or ratio string, `disabled`, `showGrid` default
+  true, `label`, `description`, `class`, `style`, required `onchange`, optional `onboundschange`) with only plot +
+  bottom X + right Y rulers; `editableBounds` requires `onboundschange` (else display-only), sorts incoming bounds
+  ascending (`low <= high`), top=high/bottom=low and left=low/right=high, clamps edits to ascending non-zero span.
+  Double-click empty adds, double-click interior point deletes (fixed endpoints ignored/announced), single click
+  never adds, point drag `move`, editable endpoint drag `ns-resize` vertical y only with x pinned, bend drag
+  `ns-resize` changes curvature (symmetric analytic inverse, handle at segment midpoint x and actual curve midpoint
+  y), Escape restores drag/scrub start. Shift drag snaps point x/y, endpoint y and bend pointer height to the 0.25
+  grid and bounds drag to quarter gesture-start span steps; bounds drag is vertical for both axes (`ns-resize`, up
+  increases, down decreases) and bounds edit inside rulers (click selects all/type commit on Enter/blur, invalid
+  reverts `Invalid bounds, reverted`, arrows step 1%/10%). A11y: plot `role="group"`
+  `aria-roledescription="curve editor"` tabindex 0 crosshair + Enter/Space add; points/endpoints `role="button"`
+  (endpoints `aria-roledescription="curve endpoint"`), segments `role="slider"` (value text `bowed up`, `bowed down`
+  or `straight`), bound inputs `Input low`/etc; live region `.kymo-curve-live`. CSS hooks/classes/variables per
+  docs (`--kymo-curve-*` including `--kymo-curve-x-ruler-size` default 18px, `--kymo-curve-y-ruler-size` default
+  36px, `--kymo-curve-aspect-ratio`; `.kymo-curve-*`; data-bound/data-fixed/data-active/data-editable-endpoint,
+  data-disabled/data-editable-bounds/data-editable-endpoints); no title/preset row/extra chrome and no icon package
+  imports in `src/lib/**`. `<CurvePreview>` takes `curve`, `size` (24), `color` (`currentColor`), `strokeWidth`
+  (2), `absoluteStrokeWidth` (false) plus forwarded SVG attrs (owned svg attrs not overridden), `aria-hidden="true"`
+  by default unless role/aria-label/labelledby supplied (explicit wins), SSR-safe. Pure
+  interaction/formatting/label/path/bounds/snap/aspect helpers live in `src/lib/svelte/curve-editor.ts` and export
+  from `kymo/svelte`; `/curve/` demo shows a 3/2 editor, editable bounds/endpoints toggles, insert-only preset
+  previews and live mapping.
 - `beatPhase` is removed from `SignalParamsMap`, `BUILTIN_SIGNAL_NAMES`, the analyzer and `LayerFrame` (no alias; use
   `'lfo'` default rate `'1'`/shape `'saw-up'` or `frame.signal('lfo')`). `lfo` takes optional `rate`
   (`LFO_RATES` `'1/8'`..`'8'` cycles per beat, default `'1'`) and `shape` (`LFO_SHAPES` `'saw-up'`/`'saw-down'`/

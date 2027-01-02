@@ -36,14 +36,14 @@ const expCurve: SignalCurve = {
 		{ x: 0, y: 0 },
 		{ x: 1, y: 1 }
 	],
-	segments: [{ curvature: -1 }]
+	segments: [{ curvature: -0.5 }]
 };
 const logCurve: SignalCurve = {
 	points: [
 		{ x: 0, y: 0 },
 		{ x: 1, y: 1 }
 	],
-	segments: [{ curvature: 1 }]
+	segments: [{ curvature: 0.5 }]
 };
 
 function legacyApply(name: 'linear' | 'exp' | 'log' | 'ease' | 'smoothstep', x: number): number {
@@ -98,14 +98,14 @@ describe('SignalCurve model and evaluation', () => {
 		expect(SIGNAL_MAPPING_VERSION).toBe(2);
 	});
 
-	test('evaluates exact endpoints, midpoint, signs and multi-point curves', () => {
+	test('evaluates exact endpoints, geometric symmetric bends and multi-point curves', () => {
 		expect(evaluateSignalCurve(linear, 0)).toBe(0);
 		expect(evaluateSignalCurve(linear, 1)).toBe(1);
 		expect(evaluateSignalCurve(expCurve, 0.5)).toBeCloseTo(0.25, 12);
 		expect(evaluateSignalCurve(logCurve, 0.5)).toBeCloseTo(0.75, 12);
 		expect(evaluateSignalCurve(expCurve, 0.25)).toBeCloseTo(0.0625, 12);
 		expect(evaluateSignalCurve(logCurve, 0.25)).toBeCloseTo(0.4375, 12);
-		// v(0.5) = 0.5 + k / 4, so a half-chord segment shifts midpoint by k/4 of dy.
+		// |k| = 0.5 gives p = 2: positive bends toward the higher endpoint (y = 0.75), negative toward the lower.
 		const bow: SignalCurve = {
 			points: [
 				{ x: 0, y: 0 },
@@ -113,7 +113,8 @@ describe('SignalCurve model and evaluation', () => {
 			],
 			segments: [{ curvature: 0.5 }]
 		};
-		expect(evaluateSignalCurve(bow, 0.5)).toBeCloseTo(0.5 + 0.5 / 4, 12);
+		expect(evaluateSignalCurve(bow, 0.5)).toBeCloseTo(0.75, 12);
+		expect(evaluateSignalCurve(bow, 0.25)).toBeCloseTo(0.4375, 12);
 		const negative: SignalCurve = {
 			points: [
 				{ x: 0, y: 0 },
@@ -121,7 +122,71 @@ describe('SignalCurve model and evaluation', () => {
 			],
 			segments: [{ curvature: -0.5 }]
 		};
-		expect(evaluateSignalCurve(negative, 0.5)).toBeCloseTo(0.5 - 0.5 / 4, 12);
+		expect(evaluateSignalCurve(negative, 0.5)).toBeCloseTo(0.25, 12);
+		expect(evaluateSignalCurve(negative, 0.25)).toBeCloseTo(0.0625, 12);
+		// Sign is geometric: descending segments still bend toward max/min endpoint height with equal displacement.
+		const descendingHigh: SignalCurve = {
+			points: [
+				{ x: 0, y: 1 },
+				{ x: 1, y: 0 }
+			],
+			segments: [{ curvature: 0.5 }]
+		};
+		const descendingLow: SignalCurve = {
+			points: [
+				{ x: 0, y: 1 },
+				{ x: 1, y: 0 }
+			],
+			segments: [{ curvature: -0.5 }]
+		};
+		expect(evaluateSignalCurve(descendingHigh, 0.5)).toBeCloseTo(0.75, 12);
+		expect(evaluateSignalCurve(descendingLow, 0.5)).toBeCloseTo(0.25, 12);
+		// |k| = 1 hugs the higher/lower endpoint height and stays endpoint-exact and finite.
+		const maxBend: SignalCurve = {
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 1, y: 1 }
+			],
+			segments: [{ curvature: 1 }]
+		};
+		const minBend: SignalCurve = {
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 1, y: 1 }
+			],
+			segments: [{ curvature: -1 }]
+		};
+		expect(evaluateSignalCurve(maxBend, 0)).toBe(0);
+		expect(evaluateSignalCurve(maxBend, 1)).toBe(1);
+		expect(evaluateSignalCurve(maxBend, 0.01)).toBeCloseTo(1, 6);
+		expect(evaluateSignalCurve(minBend, 0.99)).toBeCloseTo(0, 6);
+		expect(evaluateSignalCurve(minBend, 1)).toBe(1);
+		// Flat segments have no vertical span regardless of curvature.
+		const flat: SignalCurve = {
+			points: [
+				{ x: 0, y: 0.3 },
+				{ x: 0.5, y: 0.3 },
+				{ x: 1, y: 0.8 }
+			],
+			segments: [{ curvature: 1 }, { curvature: -0.5 }]
+		};
+		expect(evaluateSignalCurve(flat, 0.25)).toBeCloseTo(0.3, 12);
+		expect(evaluateSignalCurve(flat, 0.5)).toBeCloseTo(0.3, 12);
+		// Free endpoint heights are returned at/ outside the domain and interpolated normally inside.
+		const offset: SignalCurve = {
+			points: [
+				{ x: 0, y: 0.2 },
+				{ x: 0.5, y: 0.6 },
+				{ x: 1, y: 0.4 }
+			],
+			segments: [{ curvature: 0 }, { curvature: 0 }]
+		};
+		expect(evaluateSignalCurve(offset, -1)).toBeCloseTo(0.2, 12);
+		expect(evaluateSignalCurve(offset, 0)).toBeCloseTo(0.2, 12);
+		expect(evaluateSignalCurve(offset, 0.25)).toBeCloseTo(0.4, 12);
+		expect(evaluateSignalCurve(offset, 0.75)).toBeCloseTo(0.5, 12);
+		expect(evaluateSignalCurve(offset, 1)).toBeCloseTo(0.4, 12);
+		expect(evaluateSignalCurve(offset, 2)).toBeCloseTo(0.4, 12);
 		// Interior dips/plateaus are allowed; segments remain monotone within their endpoint values.
 		const dip: SignalCurve = {
 			points: [
@@ -132,13 +197,33 @@ describe('SignalCurve model and evaluation', () => {
 			],
 			segments: [{ curvature: 0.2 }, { curvature: -0.4 }, { curvature: 1 }]
 		};
+		expect(evaluateSignalCurve(dip, 0.0)).toBeCloseTo(0, 12);
 		expect(evaluateSignalCurve(dip, 0.3)).toBeCloseTo(0.6, 12);
 		expect(evaluateSignalCurve(dip, 0.6)).toBeCloseTo(0.1, 12);
+		expect(evaluateSignalCurve(dip, 1.0)).toBeCloseTo(1, 12);
 		for (let index = 0; index <= 200; index += 1) {
 			const value = evaluateSignalCurve(dip, index / 200);
 			expect(Number.isFinite(value)).toBe(true);
 			expect(value).toBeGreaterThanOrEqual(0);
 			expect(value).toBeLessThanOrEqual(1);
+		}
+		// Monotone segments stay within their endpoint y values for every curvature.
+		for (const k of [-1, -0.9, -0.5, 0, 0.5, 0.9, 1]) {
+			const rising: SignalCurve = {
+				points: [
+					{ x: 0, y: 0.4 },
+					{ x: 1, y: 0.6 }
+				],
+				segments: [{ curvature: k }]
+			};
+			let previous = -Infinity;
+			for (let index = 0; index <= 100; index += 1) {
+				const value = evaluateSignalCurve(rising, index / 100);
+				expect(value).toBeGreaterThanOrEqual(0.4 - 1e-12);
+				expect(value).toBeLessThanOrEqual(0.6 + 1e-12);
+				expect(value).toBeGreaterThanOrEqual(previous - 1e-12);
+				previous = value;
+			}
 		}
 	});
 
@@ -168,13 +253,25 @@ describe('SignalCurve model and evaluation', () => {
 		}
 	});
 
-	test('normalizeSignalCurve sorts, drops invalid/duplicate points, pins endpoints, clamps and caps', () => {
+	test('normalizeSignalCurve sorts, drops invalid/duplicate points, pins endpoint x, clamps and caps', () => {
 		const copy = normalizeSignalCurve(linear);
 		expect(copy).toEqual(linear);
 		expect(copy).not.toBe(DEFAULT_SIGNAL_CURVE);
 		expect(normalizeSignalCurve(null)).toEqual(linear);
 		expect(normalizeSignalCurve('exp')).toEqual(linear);
 		expect(normalizeSignalCurve({ points: [{ x: 0, y: 0 }] })).toEqual(linear);
+
+		const freeEndpoints = normalizeSignalCurve({
+			points: [
+				{ x: 0, y: 0.2 },
+				{ x: 1, y: 0.8 }
+			],
+			segments: [{ curvature: 0 }]
+		});
+		expect(freeEndpoints.points).toEqual([
+			{ x: 0, y: 0.2 },
+			{ x: 1, y: 0.8 }
+		]);
 
 		const messy = normalizeSignalCurve({
 			points: [
@@ -197,8 +294,8 @@ describe('SignalCurve model and evaluation', () => {
 				{ curvature: 0.7 }
 			]
 		});
-		expect(messy.points[0]).toEqual({ x: 0, y: 0 });
-		expect(messy.points[messy.points.length - 1]).toEqual({ x: 1, y: 1 });
+		expect(messy.points[0]).toEqual({ x: 0, y: 1 });
+		expect(messy.points[messy.points.length - 1]).toEqual({ x: 1, y: 0 });
 		expect(messy.points.map((point) => point.x)).toEqual([0, 0.005, 0.2, 0.8, 1]);
 		expect(messy.points[3].y).toBe(1);
 		expect(messy.points[2].y).toBe(0.25);
@@ -364,18 +461,31 @@ describe('SignalCurve presets and icon paths', () => {
 		}
 		expect(getSignalCurvePreset('ease')!.curve.points).toEqual([
 			{ x: 0, y: 0 },
-			{ x: 0.25, y: 0.1582 },
-			{ x: 0.5, y: 0.5005 },
-			{ x: 0.75, y: 0.8431 },
+			{ x: 0.25, y: 0.1563 },
+			{ x: 0.5, y: 0.5 },
+			{ x: 0.75, y: 0.8438 },
 			{ x: 1, y: 1 }
+		]);
+		expect(getSignalCurvePreset('ease')!.curve.segments).toEqual([
+			{ curvature: -0.461 },
+			{ curvature: -0.083 },
+			{ curvature: 0.083 },
+			{ curvature: 0.461 }
 		]);
 		expect(getSignalCurvePreset('smoothstep')!.curve.points).toEqual([
 			{ x: 0, y: 0 },
-			{ x: 0.2, y: 0.0531 },
-			{ x: 0.4, y: 0.3216 },
-			{ x: 0.6, y: 0.6853 },
-			{ x: 0.8, y: 0.9469 },
+			{ x: 0.2, y: 0.0579 },
+			{ x: 0.4, y: 0.3174 },
+			{ x: 0.6, y: 0.6826 },
+			{ x: 0.8, y: 0.9421 },
 			{ x: 1, y: 1 }
+		]);
+		expect(getSignalCurvePreset('smoothstep')!.curve.segments).toEqual([
+			{ curvature: -0.633 },
+			{ curvature: -0.216 },
+			{ curvature: 0 },
+			{ curvature: 0.216 },
+			{ curvature: 0.633 }
 		]);
 		const step = getSignalCurvePreset('step')!.curve;
 		expect(evaluateSignalCurve(step, 0.4)).toBe(0);
@@ -407,13 +517,13 @@ describe('SignalCurve presets and icon paths', () => {
 		const literal: Record<string, string> = {
 			linear: 'M3 21 L3.75 20.25 L4.5 19.5 L5.25 18.75 L6 18 L6.75 17.25 L7.5 16.5 L8.25 15.75 L9 15 L9.75 14.25 L10.5 13.5 L11.25 12.75 L12 12 L12.75 11.25 L13.5 10.5 L14.25 9.75 L15 9 L15.75 8.25 L16.5 7.5 L17.25 6.75 L18 6 L18.75 5.25 L19.5 4.5 L20.25 3.75 L21 3',
 			exp: 'M3 21 L3.75 20.97 L4.5 20.88 L5.25 20.72 L6 20.5 L6.75 20.22 L7.5 19.88 L8.25 19.47 L9 19 L9.75 18.47 L10.5 17.88 L11.25 17.22 L12 16.5 L12.75 15.72 L13.5 14.88 L14.25 13.97 L15 13 L15.75 11.97 L16.5 10.88 L17.25 9.72 L18 8.5 L18.75 7.22 L19.5 5.88 L20.25 4.47 L21 3',
-			log: 'M3 21 L3.75 19.53 L4.5 18.13 L5.25 16.78 L6 15.5 L6.75 14.28 L7.5 13.13 L8.25 12.03 L9 11 L9.75 10.03 L10.5 9.13 L11.25 8.28 L12 7.5 L12.75 6.78 L13.5 6.12 L14.25 5.53 L15 5 L15.75 4.53 L16.5 4.13 L17.25 3.78 L18 3.5 L18.75 3.28 L19.5 3.13 L20.25 3.03 L21 3',
-			ease: 'M3 21 L3.75 20.88 L4.5 20.61 L5.25 20.21 L6 19.66 L6.75 18.98 L7.5 18.15 L8.25 17.26 L9 16.32 L9.75 15.32 L10.5 14.27 L11.25 13.16 L12 11.99 L12.75 10.84 L13.5 9.75 L14.25 8.69 L15 7.69 L15.75 6.73 L16.5 5.82 L17.25 5 L18 4.32 L18.75 3.78 L19.5 3.38 L20.25 3.12 L21 3',
+			log: 'M3 21 L3.75 19.53 L4.5 18.13 L5.25 16.78 L6 15.5 L6.75 14.28 L7.5 13.13 L8.25 12.03 L9 11 L9.75 10.03 L10.5 9.12 L11.25 8.28 L12 7.5 L12.75 6.78 L13.5 6.12 L14.25 5.53 L15 5 L15.75 4.53 L16.5 4.13 L17.25 3.78 L18 3.5 L18.75 3.28 L19.5 3.13 L20.25 3.03 L21 3',
+			ease: 'M3 21 L3.75 20.9 L4.5 20.63 L5.25 20.22 L6 19.67 L6.75 18.99 L7.5 18.19 L8.25 17.31 L9 16.32 L9.75 15.28 L10.5 14.21 L11.25 13.12 L12 12 L12.75 10.88 L13.5 9.79 L14.25 8.72 L15 7.68 L15.75 6.69 L16.5 5.81 L17.25 5 L18 4.33 L18.75 3.78 L19.5 3.37 L20.25 3.1 L21 3',
 			smoothstep:
-				'M3 21 L3.75 20.96 L4.5 20.83 L5.25 20.63 L6 20.34 L6.75 19.9 L7.5 19.11 L8.25 18.19 L9 17.15 L9.75 15.97 L10.5 14.69 L11.25 13.37 L12 12.01 L12.75 10.64 L13.5 9.23 L14.25 7.95 L15 6.83 L15.75 5.82 L16.5 4.91 L17.25 4.1 L18 3.66 L18.75 3.37 L19.5 3.17 L20.25 3.04 L21 3',
+				'M3 21 L3.75 20.99 L4.5 20.9 L5.25 20.71 L6 20.37 L6.75 19.88 L7.5 19.16 L8.25 18.23 L9 17.17 L9.75 16.02 L10.5 14.74 L11.25 13.37 L12 12 L12.75 10.63 L13.5 9.26 L14.25 7.98 L15 6.83 L15.75 5.77 L16.5 4.84 L17.25 4.12 L18 3.63 L18.75 3.29 L19.5 3.1 L20.25 3.01 L21 3',
 			step: 'M3 21 L3.75 21 L4.5 21 L5.25 21 L6 21 L6.75 21 L7.5 21 L8.25 21 L9 21 L9.75 21 L10.5 21 L11.25 21 L12 21 L12.75 3 L13.5 3 L14.25 3 L15 3 L15.75 3 L16.5 3 L17.25 3 L18 3 L18.75 3 L19.5 3 L20.25 3 L21 3',
 			gate: 'M3 21 L3.75 21 L4.5 21 L5.25 21 L6 21 L6.75 21 L7.5 21 L8.25 21 L9 21 L9.75 21 L10.5 21 L11.25 19.5 L12 12 L12.75 4.5 L13.5 3 L14.25 3 L15 3 L15.75 3 L16.5 3 L17.25 3 L18 3 L18.75 3 L19.5 3 L20.25 3 L21 3',
-			steep: 'M3 21 L3.75 20.94 L4.5 20.75 L5.25 20.44 L6 20 L6.75 19.44 L7.5 18.75 L8.25 17.94 L9 17 L9.75 15.94 L10.5 14.75 L11.25 13.44 L12 12 L12.75 10.56 L13.5 9.25 L14.25 8.06 L15 7 L15.75 6.06 L16.5 5.25 L17.25 4.56 L18 4 L18.75 3.56 L19.5 3.25 L20.25 3.06 L21 3'
+			steep: 'M3 21 L3.75 21 L4.5 21 L5.25 21 L6 21 L6.75 21 L7.5 21 L8.25 21 L9 21 L9.75 21 L10.5 21 L11.25 21 L12 12 L12.75 3 L13.5 3 L14.25 3 L15 3 L15.75 3 L16.5 3 L17.25 3 L18 3 L18.75 3 L19.5 3 L20.25 3 L21 3'
 		};
 		for (const [id, path] of Object.entries(literal)) {
 			expect(getSignalCurvePreset(id)?.iconPath).toBe(path);
